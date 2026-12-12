@@ -64,6 +64,49 @@ try {
     await hit('Rapid line')
     await button('Rapid line · Installing').waitFor()
     assert.equal(await button('Buffer bay').isDisabled(), true)
+    await hit('Close')
+    await hit('Menu')
+    await hit('Return to title')
+    await button('New Universe').waitFor()
+    const names = await page.evaluate(async () => {
+      const { createWorld } = await import('/src/sim.ts')
+      const { saveWorld, newSlot, releaseWorld } = await import('/src/archive.ts')
+      const { buildings } = await import('/src/data.ts')
+      const { spawn } = await import('/src/model.ts')
+      const w = createWorld({ seed: 'gallery', aggression: 0 })
+      const f = w.factions.p
+      f.age = 5
+      const names = [w.entities[f.temple].name]
+      for (const [type, def] of Object.entries(buildings)) {
+        if (type === 'temple') continue
+        const i = names.length
+        const b = spawn(w, {
+          kind: 'building', type, owner: f.id, home: f.temple, name: def.name,
+          x: (i % 5 - 2) * 40, y: 55 + Math.floor(i / 5) * 40, r: def.r,
+        })
+        if (type === 'hub') b.home = b.id
+        names.push(def.name)
+      }
+      await saveWorld(newSlot(), w, {}, true)
+      releaseWorld()
+      return names
+    })
+    await page.reload()
+    await hit('Continue')
+    await hit('Resume')
+    await hit('Civilization')
+    await hit('Buildings')
+    const sheet = page.locator('#sheet')
+    for (const name of names) {
+      const search = sheet.getByRole('searchbox')
+      await search.fill(name)
+      await hit(sheet.getByRole('button', { name, exact: true }))
+      await sheet.locator('.inspect-grid').first().waitFor()
+      await fits()
+      await hit('Back')
+      assert.equal(await search.inputValue(), name)
+    }
+    console.log('Inspected all', names.length, 'building types', width, height)
     assert.deepEqual(errors, [])
     console.log('Build, tier preview, material links and refit passed', width, height)
     await page.close()

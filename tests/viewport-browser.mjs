@@ -36,6 +36,7 @@ async function gestureTest(page) {
   await page.setViewportSize({width:390,height:844})
   await page.waitForTimeout(250)
   await page.touchscreen.tap(195+64*1.88,422-26*1.88)
+  await page.locator('#sheet [data-a=mine]').tap()
   await page.waitForFunction(() => document.querySelector('.unit').innerText.includes('Mining'))
 }
 

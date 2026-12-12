@@ -93,7 +93,7 @@ export function cmdWar(w: World, f: Faction, a: string, p: any): string | undefi
       return ''
   }
 }
-function targetable(w: World, e: Entity) {
+export function targetable(w: World, e: Entity) {
   const f = w.factions[e.owner]
   return (
     !e.dead &&

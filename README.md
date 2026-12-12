@@ -10,7 +10,7 @@ Votive is a single-player, real-time settlement game. Every cargo load has a car
 
 Start **New Universe** and choose a color. Enter `candle` for the map used in the progression study, or keep the generated seed. To learn in peace, set rival aggression to zero. Productivity and resource abundance are independent.
 
-1. **Give someone a name.** Tap the iron seam to the right of the temple. Once the ship holds eight ore, choose **Create dot**. Fabrication also costs eight mana. Use the star button to follow your first worker and watch it deliver four ore to First Light. Find it in **Civilization → People** to rename it and inspect its record. G returns to your god.
+1. **Give someone a name.** Tap the iron seam to the right of the temple and choose **Mine with God**. Once the ship holds eight ore, choose **Create dot**. Fabrication also costs eight mana. Use the star button to follow your first worker and watch it deliver four ore to First Light. Find it in **Civilization → People** to rename it and inspect its record. G returns to your god.
 2. **Get a foundry running.** Make more workers. Choose a depot for shorter mining trips or a habitat for more beds. Place solar and a foundry close together, near stock. Workers supply and build the outlines. A working line needs an operator, carriers and more than one long-distance miner. Select the foundry to see its first constraint. Tap the people count to open **Labor**. Use + and − to assign workers, including one to prayer when you need mana.
 3. **Choose how to advance.** Open **Ages**. Industry requires two worker-produced alloy batches delivered by dots, an autonomous temple ore receipt, and a depot, habitat or relay. For Coordination, survey crystal, harvest ice and make coolant. Try cooled smelting, research or a first blessing. The alternative you finish first counts automatically.
 4. **Build a second home.** In **Explore**, survey renewable ore well beyond the capital. A trade dock can stage the hub manifest before Expansion. Send a pioneer and carriers. The hub needs 48 ore, 24 alloy, 8 coolant and 8 circuits. Once it opens, let it mine and fabricate locally. A locally supplied support building or useful imports consumed by two batches can prove the final alternative.
@@ -19,15 +19,23 @@ Start **New Universe** and choose a color. Enter `candle` for the map used in th
 
 There is no compulsory ending after Constellation. Keep growing, revisit a worker or build the Meridian Array, Pilgrim Way and Archive of Colors.
 
+### Inspect and manage
+
+Hover over an object for a preview, or focus the map and use Tab to preview nearby objects. Click, tap or press Enter to open its bottom panel. Expand for more room. **Back** returns to the previous panel and scroll position. **Close** returns to the compact command bar. The game continues at your chosen speed. While paused, orders wait for resume and can be reviewed under the clock.
+
+The top bar shows the settlement, ore and alloy across its completed stores, idle workers, mana and time. Open **Civilization** for settlement, production and trade, progress and world tools. Use **Focus** to check your map coordinates and region.
+
+Select a **Research hall** to see current research, the next two queue slots and the local researcher. **Assign best** selects an eligible local worker above the settlement reserve. **Choose worker** lets you review a named worker. A carrier finishes the delivery before taking the post. **Release to Auto** returns the worker to automatic labor. Halls and the temple share a knowledge bank and one queue for discoveries and spells. Use **Browse research** to add an item, then **Back** to return to the hall.
+
 ### Command a dot
 
-Tap a dot to see its role, health, cargo and current task. Tap open space to move and hold, a surveyed seam to mine and deliver repeatedly, an unfinished site to supply and build it, or a vacant processor to operate it. Tap a store to unload. **Auto** returns the dot to work. **Release** frees a civilian from a post. Give soldiers orders through **Company**. Tap the name on the compact card for the full record.
+Tap a dot to take control and see its role, health, cargo and task. Tap open space to move and hold while its own panel is open or the command bar is compact. With another panel open, an empty tap dismisses it first. Select a surveyed seam, unfinished site, store or vacant processor and use **Mine**, **Build**, **Deliver** or **Operate** in the panel. On desktop you can right-click a valid target to give an immediate order. **Auto** returns the dot to work. **Release** frees a civilian from a post. Give soldiers orders through **Company**. Tap the name on the compact card for the full record.
 
 To grow automatically, select a workshop and turn on **Auto-create dots**. Set **Residents** or use **Fill beds**, then set an iron reserve under **Keep ore**. Workshops share a settlement target and count births already underway.
 
 ### Prayer and spells
 
-Switching to a dot puts the god on autopilot. It finishes its order, helps near home, defends the temple and retreats for repairs at 40% health. Select the god for close combat. Tap an enemy to focus fire. Ember Strike costs eight mana inside 30 units. Tide Bolt costs five and loses damage with distance out to 95 units. **Research** offers an upgrade to each school in every age from II to V.
+Switching to a dot puts the god on autopilot. It finishes its order, helps near home, defends the temple and retreats for repairs at 40% health. Select the god for close combat. Select a visible enemy and choose **Attack with God** to focus fire. Ember Strike costs eight mana inside 30 units. Tide Bolt costs five and loses damage with distance out to 95 units. **Research** offers an upgrade to each school in every age from II to V.
 
 Flight costs half a mana per second. Mining costs one per unit, a cargo transfer costs one, construction costs one per second and a survey costs three. Tap the mana gauge to manage prayer. One dot at the temple restores two mana per second. Two, three and four dots restore a total of three, three and a half and four respectively. A powered Conduit adds 25%. Temple reservoirs raise the cap from 100 to 125 and then 150.
 
@@ -80,6 +88,7 @@ node tests/steward-browser.mjs
 node tests/archive-browser.mjs
 node tests/archive-ui.mjs
 node tests/civic-browser.mjs
+node tests/inspector-browser.mjs
 node tests/war-browser.mjs
 node scripts/playthrough.ts candle industry --works
 node scripts/playthrough.ts candle industry --exchange

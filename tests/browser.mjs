@@ -59,6 +59,7 @@ try {
     if (!process.env.QUICK || width === 1366 || width === 390) {
       const z = Math.max(0.94, Math.min(3.3, width / 455, height / 328))
       await at(width / 2 + 64 * z, height / 2 - 26 * z)
+      await hit('#sheet [data-a=mine]')
       await hit('button[data-p*="time"]')
       await btn('4×')
       await p.locator('button[data-a="birth"]:enabled').first().waitFor()

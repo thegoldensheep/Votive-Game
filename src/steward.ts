@@ -9,6 +9,8 @@ import {
   cmdEconomy,
   connected,
   constructionCost,
+  covering,
+  canDirect,
   cycleTicks,
   housing,
   jobs,
@@ -22,10 +24,15 @@ import {
   room,
   birth,
 } from './economy'
-import { bonus } from './civic'
+import { bonus, landmarks, powerInfo } from './civic'
+import { hallOverview, siteStaff } from './civicPanel'
+import { contextOrders } from './orders'
+import { routes } from './frontier'
+import { military } from './military'
+import { solar, sight } from './regions'
 import { changeStaff, finishPost, workforce } from './labor'
-import { shipBirthCost } from './mana'
-import { numerals } from './discoveries'
+import { canRekindle, manaCap, manaRate, shipBirthCost } from './mana'
+import { numerals, works, stageBill } from './discoveries'
 import { known, visible } from './vision'
 
 type Site = Point & {
@@ -555,7 +562,7 @@ function cargo(u: UI) {
     target = e.id
   const entries = raw.filter((g) => count(e.inv, g))
   const storage = buildings[e.type]?.storage
-  const cap = e.kind === 'building' ? storage : capacity(w, e)
+  const cap = e.kind === 'building' ? storage : e.kind === 'cache' ? 0 : capacity(w, e)
   const lines = entries
     .map((g) => {
       const n = count(e.inv, g)
@@ -588,48 +595,95 @@ function cargo(u: UI) {
           `<p>Each action destroys one available unit permanently.</p><div class="row">${entries.map((g) => btn('Discard 1 ' + g, 'discard', { target, g, n: 1 }, 'danger')).join('')}</div>`,
         )
       : ''
-  return `<h3>${e.kind === 'building' ? 'On site' : 'Hold'} · ${count(e.inv)}${cap ? ' / ' + cap : ''}</h3>
+  return `<h3>${e.kind === 'building' ? 'On site' : e.kind === 'cache' ? 'Salvage' : 'Hold'} · ${count(e.inv)}${cap ? ' / ' + cap : ''}</h3>
  ${lines}${storage && e.built ? tab('Receiving room', room(w, e)) : ''}${entries.length ? trace : ''}${load}${discard}`
 }
-function birthUI(u: UI) {
-  const { e, w } = u
-  const ore = available(w, e, 'O')
+// Each section has a stable position as the simulation changes its content.
+const columns = (...sections: string[]) =>
+  '<div class="inspect-grid">' + sections.map((body) => '<section>' + body + '</section>').join('') + '</div>'
+const row = (...actions: string[]) => actions.some(Boolean) ? '<div class="row">' + actions.join('') + '</div>' : ''
+const progress = (label: string, now: number, total: number) =>
+  tab(label, percent(now, total) + '%') + meter(now, total)
+
+function birthUI({ e, w, f }: UI) {
+  if (e.fab)
+    return progress('Fabricating · ' + round((e.fab.duration - e.fab.progress) / 20) + 's', e.fab.progress, e.fab.duration)
   const ship = e.kind === 'god'
-  const home = w.entities[e.home] || u.city
-  const free = beds(w, home)
-  const cost = ship ? shipBirthCost(u.f) : 0
-  const short = ship && ((u.f.charge ?? 100) + (u.f.kindling || 0) < cost)
-  return e.fab
-    ? `<p>Fabricating · ${round((e.fab.duration - e.fab.progress) / 20)}s</p>${meter(e.fab.progress, e.fab.duration)}`
-    : `<div>${btn('Create dot · 8 ore' + (ship ? ' + ' + cost + ' mana' : ''), 'birth', { target: e.id }, 'primary', short || ore < 8 || (!ship && free < 1))}<p>${ship ? 'Ship' : 'Local'} stock · ${ore} ore · ${free} open beds</p></div>`
-}
-function career(u: UI) {
-  const { w, e, f } = u,
-    target = e.id
-  const home = w.entities[e.home]
-  const soldier = e.role === 'soldier'
-  const task = e.task
-  const station = w.entities[task?.src]
-  const receiver = w.entities[task?.dest]
-  const loop =
-    station?.type === 'O' && receiver && e.role === 'mine'
-      ? (2 * dist(station, receiver)) / 55 + capacity(w, e) + 1
-      : 0
-  const assignment = task
-    ? `<h3>${esc(task.phase)}${task.g ? ' · ' + esc(task.n ?? '') + ' ' + goods[task.g as Good] : ''}</h3><div class="row">${goto(w.entities[task.src])}${task.src && task.dest ? ' → ' : ''}${goto(w.entities[task.dest])}</div>`
+  const home = w.entities[ship ? covering(w, f, e)?.home ?? '' : e.home]
+  const ore = available(w, e, 'O')
+  const cost = ship ? shipBirthCost(f) : 0
+  const free = home ? beds(w, home) : 0
+  const missing = !home ? 'Return to a service area'
+    : free < 1 ? 'No open beds'
+    : e.paused ? 'Fabricator paused'
+    : e.type === 'workshop' && !e.powered ? 'Workshop offline'
+    : ore < 8 ? 'Needs ' + (8 - ore) + ' more ore'
+    : ship && (f.charge ?? 100) + (home.id === f.temple ? f.kindling || 0 : 0) < cost ? 'Assign temple prayer'
     : ''
-  return `<div class="row">${btn(e.star ? '★ Saved' : '☆ Save', 'bookmark', { target })}${btn('Follow', 'follow', { id: target })}${pin(u)}${soldier ? nav('Company', 'army', target) : ''}</div>
- ${assignment}
- ${loop ? '<p>Estimated loop · ' + round(loop) + 's · ' + round((60 * capacity(w, e)) / loop) + ' ore/min before queues.</p>' : ''}
- ${cargo(u)}
- ${
-   !soldier
-     ? `<label class="between">Lock job ${control('pinJob', { target }, 'Lock job', ['', 'Mine', 'Haul', 'Build', 'Operate', 'Repair', 'Recover'], e.pinJob || '')}</label>
- <div class="row">${task ? btn('Release job', 'stop', { target }) : ''}${nav('Priorities', 'labor', home?.id)}${nav('Study', 'research', target)}${nav('Pray', 'worship', target)}${f.age >= 2 ? nav('Enlist', 'army', target) : ''}</div>`
-     : ''
- }
- <h3>Home</h3>${goto(home)}${sheet('Rename', rename(e))}`
+  return row(btn('Create dot · 8 ore' + (ship ? ' + ' + cost + ' mana' : ''), 'birth', { target: e.id }, 'primary', !!missing)) +
+    '<small>' + (ship ? 'Ship' : 'Local') + ' stock · ' + ore + ' ore' +
+    (home ? ' · ' + free + ' open beds' : '') + '</small>' +
+    (missing ? '<p class="warn">' + missing + '</p>' : '') +
+    (home && free < 1 ? aim('Place habitat', 'place', { type: 'habitat' }) : '')
 }
+
+function unitActivity({ e, w }: UI) {
+  const task = e.task
+  const source = w.entities[task?.src]
+  const dest = w.entities[task?.dest ?? e.civicHost ?? e.nextPost?.site ?? e.voyage?.to ?? e.service?.ground ?? e.draft?.ground]
+  const links = [source, dest].filter((v) => v && v !== e)
+  const loop = source?.type === 'O' && dest && e.role === 'mine'
+    ? (2 * dist(source, dest)) / 55 + capacity(w, e) + 1
+    : 0
+  return '<h3>Current task</h3><strong>' + esc(e.status) + '</strong>' +
+    (task?.g ? '<p>' + esc(task.phase) + ' · ' + esc(task.n ?? '') + ' ' + goods[task.g as Good] + '</p>' : '') +
+    row(links.map(goto).join(' → ')) +
+    (loop ? '<small>Estimated loop · ' + round(loop) + 's · ' + round((60 * capacity(w, e)) / loop) + ' ore/min before queues.</small>' : '')
+}
+
+function follow(u: UI) {
+  return u.view.follow === u.e.id ? btn('Stop following', 'unfollow') : btn('Follow', 'follow', { id: u.e.id })
+}
+
+function career(u: UI) {
+  const { w, e, f } = u
+  const target = e.id
+  const posted = ['study', 'pray', 'project'].includes(e.role)
+  const service = e.role === 'soldier' || e.draft || e.service
+  const duty = posted ? btn('Release post', 'unpost', { target })
+    : e.manual ? btn('Auto', 'dotOrder', { actor: target, kind: 'auto' }, 'primary')
+    : e.pinJob ? btn('Release job', 'pinJob', { target, value: '' })
+    : canDirect(e) && e.task ? btn('Release job', 'stop', { target }) : ''
+  const jobs = service ? nav('Company', 'army', target)
+    : e.route ? btn('View route', 'panel', { panel: 'routes', routeFocus: e.route })
+    : (canDirect(e)
+      ? '<label class="between">Lock job ' +
+        control('pinJob', { target }, 'Lock job', ['', 'Mine', 'Haul', 'Build', 'Operate', 'Repair', 'Recover'], e.pinJob || '') +
+        '</label>' : '') +
+      row(nav('Priorities', 'labor', e.home), nav('Study', 'research', target), nav('Pray', 'worship', target),
+        f.age >= 2 ? nav('Enlist', 'army', target) : '')
+  return columns(
+    unitActivity(u) + row(duty, follow(u), pin(u), btn(e.star ? '★ Saved' : '☆ Save', 'bookmark', { target })),
+    '<h3>Assignment</h3>' + jobs + row('<span>Home</span>', goto(w.entities[e.home])),
+    cargo(u) + sheet('Rename', rename(e)),
+  )
+}
+
+function shipUI(u: UI) {
+  const { w, e, f } = u
+  const powers = (f.equipped ?? []).map((name: string) => {
+    const cost = powerInfo(w, f, name)
+    return btn(name + ' · ' + (cost.error || cost.price + ' mana'), 'power', { name }, '', !!cost.error)
+  }).join('')
+  return columns(
+    unitActivity(u) + row(btn('Stop', 'stop', { target: e.id }), follow(u), pin(u)) + birthUI(u),
+    cargo(u) + row(btn('Return & unload', 'unload', {}, '', !count(e.inv))),
+    '<h3>Divine power</h3>' + tab('Mana', Math.floor(f.charge ?? 100) + ' / ' + manaCap(f) + ' · +' + manaRate(f) + '/s') +
+      row(powers, canRekindle(w, f) ? btn('Rekindle', 'rekindle', {}, 'primary') : '') +
+      row(nav('Worship', 'worship'), nav('Research', 'research'), nav('If I fall', 'ritual')),
+  )
+}
+
 const rename = (e: Entity) =>
   `<label>New name <input aria-label="Name" type="text" maxlength="32" ${attr('rename', { target: e.id })} value="${esc(e.name)}"></label>`
 function settings(u: UI) {
@@ -637,7 +691,7 @@ function settings(u: UI) {
     target = e.id
   const b = buildings[e.type]
   const controls = `<div class="between">Priority ${priority('priority', { target }, 'Priority', e.priority)}</div>
- <div class="row">${btn(e.paused ? 'Resume' : 'Pause', 'paused', { target, value: !e.paused })}
+ <div class="row">${e.paused ? '' : btn('Pause building', 'paused', { target, value: true })}
  ${btn(e.focusUntil ? 'End focus · ' + Math.ceil((e.focusUntil - w.tick) / 20) + 's' : 'Focus · 60s', 'focusSite', { target })}
  ${f.age >= 3 ? nav('Copy cluster', 'plans', target) : ''}</div>`
   const removal =
@@ -707,136 +761,290 @@ function specialization({ e, f }: UI) {
       (e.type === 'foundry' ? ' Replaces coolant while installed.' : '')),
   )
 }
-function buildingUI(u: UI) {
-  const { e, w, f } = u,
-    target = e.id
-  const b = buildings[e.type],
-    r = recipes[e.type]
-  const local = owned(w, f)
-  const waiting = Object.values<ID[]>(e.berths ?? {})
-    .flat()
-    .filter((id) => w.entities[id]?.task?.berth === target)
-  const assigned = local.filter((d) => d.task?.dest === target || d.task?.src === target)
-  const contact = (title: string, id: ID) =>
-    w.entities[id] ? `<div class="between">${esc(title)} ${goto(w.entities[id])}</div>` : ''
-  let actions = ''
-  if (!e.built) {
-    actions = `<p>${labelCost(constructionCost(e))} · ${b.time}s work</p>
-  ${meter(e.work || 0, b.time * 20)}
-  <div class="row">${btn('Supply with ship', 'assist', { target })}${btn(e.local ? 'Local only ✓' : 'Use local materials', 'local', { target, value: !e.local })}</div>`
+function constructionUI(u: UI, team: Entity[]) {
+  const { e, f } = u
+  const cost = constructionCost(e)
+  const builders = team.filter((d) => d.task?.dest === e.id && d.task.phase === 'build')
+  const needed = buildings[e.type].time * 20 * (1 - bonus(f, 'i5') / 100)
+  return columns(
+    '<h3>' + (e.foundation ? 'Founding a colony' : 'Construction') + '</h3>' +
+      progress('Work complete', e.work || 0, needed) +
+      row(e.foundation ? nav('Founding convoy', 'routes', e.id) :
+        btn(e.local ? 'Local only ✓' : 'Use local materials', 'local', { target: e.id, value: !e.local })),
+    '<h3>Materials delivered</h3>' + raw.filter((g) => cost[g]).map((g) =>
+      tab(goods[g], count(e.inv, g) + ' / ' + cost[g])).join(''),
+    e.foundation ? routeSummary(u)
+      : '<h3>Builders · ' + builders.length + ' / 3</h3>' +
+        (builders.length ? row(builders.map(goto).join('')) : '<p>Builders start once all materials arrive.</p>') +
+        shortages(u, team),
+  )
+}
+
+function productionUI(u: UI, team: Entity[]) {
+  const { e, f } = u
+  const r = recipes[e.type]
+  const duration = e.cycle?.duration ?? cycleTicks(f, e.type, e.upgrade === 'rapid')
+  let batch = '<h3>Production</h3><strong>' + (labelCost(r.input) || 'Active rift') +
+    ' → 2 ' + goods[r.g].toLowerCase() + '</strong>' + progress('Batch · ' + round(duration / 20) + 's', e.cycle?.progress || 0, duration)
+  if (e.type === 'foundry' && f.age >= 2 && e.upgrade !== 'rapid')
+    batch += row(btn(e.cool ? 'Stop cooling' : 'Enable cooling', 'cool', { target: e.id, value: !e.cool })) +
+      '<small>1 coolant · 3 batches at ' + round(cycleTicks(f, e.type, true) / 20) + 's each · ' + (e.cooled || 0) + ' charges left</small>'
+  if (e.type === 'foundry' && f.age === 1)
+    batch += '<small>One batch every 8s takes 30 ore/min. A 110-unit mine loop brings about 27 ore/min before queues.</small>'
+  return columns(
+    batch + row(materialLink(r.g, 'Uses for ' + goods[r.g].toLowerCase())) +
+      (f.age >= 3 && productionOrder.includes(e.type) ? specialization(u) : ''),
+    siteStaff(u, 'operate') + bottleneck(u),
+    cargo(u) + shortages(u, team) + (f.age >= 2 ? bands(u) : ''),
+  )
+}
+
+function routeSummary({ w, e, f }: UI) {
+  const links = routes(w).filter((r) => r.f === f.id && (r.a === e.id || r.b === e.id))
+  return '<h3>Routes · ' + links.length + '</h3>' + links.map((r) => {
+    const outbound = e.id === r.a
+    const destination = w.entities[outbound ? r.b : r.a]
+    const shipment = r.founding ? 'Founding convoy' : goods[r.g]
+    return btn(shipment + (outbound ? ' to ' : ' from ') + destination?.name, 'panel', { panel: 'routes', routeFocus: r.id }) +
+      '<p>' + esc(r.retire ? 'Returning' : r.paused ? 'Suspended' : r.status) + ' · ' +
+      r.crew.length + ' carriers · ' + r.delivered + ' delivered</p>' +
+      row(...r.crew.map((id) => goto(w.entities[id]))) +
+      (r.retire ? '' : row(btn(r.paused ? 'Resume' : 'Suspend', 'suspend', { target: r.id }),
+        btn('Add carrier', 'crew', { target: r.id }, '', r.crew.length >= 12)))
+  }).join('') + (e.foundation ? '' : row(nav('Transfers', 'routes', e.id)))
+}
+
+function storageUI(u: UI, team: Entity[]) {
+  const { f, e, w } = u
+  const manifest = !e.expedition && e.type === 'dock'
+    ? btn(e.staging ? 'Stop staging' : 'Stage manifest', e.staging ? 'unstage' : 'stage', { target: e.id }) : ''
+  const stock = cargo(u) + bands(u)
+  if (!isRoot(e)) return columns(
+    stock,
+    routeSummary(u),
+    (e.type === 'dock' ? '<h3>Expeditions</h3>' +
+      row(nav('Expedition', 'frontier', e.id), manifest) : '<h3>Deliveries</h3>' + nav('Local stores', 'stock', e.id)) +
+      tab('In transit by route', e.incomingRoute || 0) + shortages(u, team),
+  )
+  const population = localCount(team, e)
+  const fabrication = '<h3>Population</h3>' +
+    tab('Residents', population.residents + ' / ' + housing(w, e) + ' beds') + birthUI(u) +
+    (f.age >= 2 ? census(w, e) : '') +
+    (e.type === 'hub' && !e.census
+      ? btn(e.autoStart ? 'Cancel pioneer birth' : 'Make first dot at 8 ore', 'hubBirth', { target: e.id }) : '')
+  const civic = e.type === 'temple' ?
+    '<h3>Temple</h3>' + tab('Mana', Math.floor(f.charge ?? 100) + ' / ' + manaCap(f) + ' · +' + manaRate(f) + '/s') +
+    tab('Prayer', (f.templePrayers || 0) + ' / 4') +
+    row(nav('Worship', 'worship'), nav('Research', 'research'), nav('Civic ages', 'ages'), nav('If I fall', 'ritual')) +
+    sheet('Temple staff', siteStaff(u, 'pray') + siteStaff(u, 'study'))
+    : routeSummary(u)
+  return columns(fabrication, civic, stock + (e.type === 'temple' ? row(nav('Transfers', 'routes', e.id)) : '') + shortages(u, team))
+}
+
+function workshopUI(u: UI, team: Entity[]) {
+  const { e, w, f, city } = u
+  const auto = f.age >= 2 && city && isRoot(city)
+  return columns(
+    '<h3>Fabrication</h3>' + birthUI(u) + (auto ? row(btn('Auto-create dots · ' + (e.autoBirth ? 'On' : 'Off'),
+      'autoBirth', { target: e.id, value: !e.autoBirth }, e.autoBirth ? 'primary' : '')) : ''),
+    '<h3>Settlement target</h3>' +
+      (auto ? '<p>' + esc(e.autoBirth ? autoBlock(w, e, city, team) || 'Ready to fabricate' : 'Automatic creation is off') +
+        '</p>' + census(w, city, true) : '<p>Requires an active settlement in Industry.</p>'),
+    cargo(u) + row(materialLink('O', 'Find iron ore')),
+  )
+}
+
+function trainingUI(u: UI, team: Entity[]) {
+  const { e } = u
+  const attendees = team.filter((d) => d.service?.ground === e.id || d.draft?.ground === e.id)
+  const active = attendees.filter((d) => d.service?.paid)
+  return columns(
+    '<h3>Training bays · ' + active.length + ' / ' + military.slots + '</h3>' +
+      active.map((d) => {
+        const s = d.service
+        const time = s.action === 'enlist' ? military.enlist : s.action === 'release' ? military.release : military.refit
+        return row(goto(d), esc(d.status)) + meter(s.work, time * 1000)
+      }).join('') + row(nav('Company', 'army', e.id)),
+    '<h3>Waiting · ' + (attendees.length - active.length) + '</h3>' +
+      attendees.filter((d) => !d.service?.paid).map((d) => row(goto(d), esc(d.status))).join('') +
+      '<small>Enlistment uses 2 alloy per recruit.</small>',
+    cargo(u) + shortages(u, team),
+  )
+}
+
+function assemblyUI(u: UI, team: Entity[]) {
+  const { w, e } = u
+  const project = landmarks(w).find((m) => m.host === e.id && m.stage < 3)
+  const work = project
+    ? '<strong>' + works[project.i] + '</strong>' + progress('Stage ' + (project.stage + 1) + ' of 3', project.work, 24000) +
+      '<p>' + (project.paused ? 'Project paused' : !project.active ? 'Settlement inactive' :
+        project.funded ? 'Materials installed' : labelCost(stageBill(project.i, project.stage, project.legacyBill))) + '</p>' +
+      row(btn(project.paused ? 'Resume project' : 'Pause project', 'holdWork', { target: e.id }),
+        btn(project.local ? 'Allow imports' : 'Use local materials', 'localWork', { target: e.id }))
+    : '<p>Choose an enduring work for this hall.</p>'
+  return columns(
+    '<h3>Current project</h3>' + work + row(nav('Enduring works', 'works', e.id)),
+    cargo(u) + shortages(u, team),
+    project ? siteStaff(u, 'project') : '<h3>Builders</h3><p>Start a project to assign builders.</p>',
+  )
+}
+
+function surveyUI(u: UI) {
+  const { w, e, f } = u
+  const deposits = live(w).filter((v) => v.kind === 'resource' && v.seen?.[f.id] !== undefined)
+  const open = deposits.filter((v) => !v.scanned?.[f.id]).sort((a, b) => dist(e, a) - dist(e, b))
+  const god = w.entities[f.god]
+  return columns(
+    '<h3>Surveys</h3>' + tab('Surveyed', (deposits.length - open.length) + ' / ' + deposits.length) + row(nav('Explore', 'frontier')),
+    '<h3>Nearest opportunities</h3>' + (open.length ? row(...open.slice(0, 3).map(goto)) : '<p>All known deposits surveyed.</p>'),
+    '<h3>Dispatch</h3>' + (god.role === 'survey'
+      ? '<p>' + esc(god.status) + '</p>' + goto(w.entities[god.scan])
+      : open[0] ? btn('Survey ' + open[0].name + ' with god', 'survey', { target: open[0].id }) : '') + row(nav('Scouts', 'army')),
+  )
+}
+
+function supportUI(u: UI, team: Entity[]) {
+  const { e, f, city, w } = u
+  let overview = '', summary = '', actions = ''
+  if (e.type === 'habitat') {
+    const total = housing(w, city)
+    overview = tab('Beds provided', buildings[e.type].beds + bonus(f, 's1'))
+    summary = '<h3>Settlement housing</h3>' + tab('Open beds', beds(w, city) + ' / ' + total) +
+      meter(Math.max(0, total - beds(w, city)), total)
+    actions = row(nav('People', 'people'), aim('Place habitat', 'place', { type: 'habitat' }))
+  } else if (e.type === 'garden') {
+    overview = tab('Healing radius', 65) + tab('Healing available', round(e.healing || 0) + ' HP')
+    summary = cargo(u) + shortages(u, team)
+    actions = row(materialLink('K', 'Find coolant'))
+  } else if (['solar', 'relay', 'accumulator'].includes(e.type)) {
+    if (e.type === 'accumulator')
+      overview = tab('Power reserve', round(e.charge || 0) + ' / 600') + meter(e.charge || 0, 600)
+    else if (e.type === 'solar') overview = tab('Generating', e.paused ? 0 : solar(w, e))
+    else overview = tab('Relay radius', 220)
+    summary = gridStatus(e)
+    actions = row(aim('Place solar', 'place', { type: 'solar' }), aim('Place relay', 'place', { type: 'relay' }))
   } else {
-    if (isRoot(e) || e.type === 'workshop') actions += birthUI(u)
-    if (isRoot(e) && f.age >= 2) actions += census(w, e)
-    if (e.type === 'workshop' && f.age >= 2) {
-      const city = w.entities[e.home]
-      if (city && isRoot(city)) {
-        const reason = autoBlock(w, e, city, local)
-        actions += btn('Auto-create dots · ' + (e.autoBirth ? 'On' : 'Off'), 'autoBirth',
-          { target, value: !e.autoBirth }, e.autoBirth ? 'primary' : '')
-        if (e.autoBirth) actions += `<p>${esc(reason || 'Ready to fabricate')}</p>${census(w, city, true)}`
-      }
-    }
-    if (e.type === 'temple')
-      actions += `<div class="row">${nav('Civic ages', 'ages')}${nav('Research', 'research')}${nav('If I fall', 'ritual')}${nav('Worship', 'worship')}</div>`
-    if (b.storage)
-      actions += `<div class="row">${btn('Unload ship', 'unload', { target })}${nav('Transfers', 'routes', target)}${e.type === 'dock' ? nav('Expedition', 'frontier', target) : ''}</div>`
-    if (e.type === 'hub' && !e.census)
-      actions += btn(e.autoStart ? 'Cancel pioneer birth' : 'Make first dot at 8 ore', 'hubBirth', { target })
-    if (e.type === 'accumulator') actions += tab('Power reserve', round(e.charge || 0) + ' / 600')
-    if (e.type === 'training') actions += nav('Company', 'army', target)
-    if (e.type === 'hall') actions += nav('Research', 'research')
-    if (e.type === 'court') actions += nav('Worship', 'worship')
-    if (e.type === 'assembly') actions += nav('Enduring works', 'works')
-    if (e.type === 'observatory') actions += nav('Survey', 'frontier')
-    if (r) {
-      actions += `<p>${labelCost(r.input) || 'Active rift'} → 2 ${goods[r.g].toLowerCase()} · ${e.cycle ? round(e.cycle.duration / 20) + 's' : 'base ' + r.time + 's'}</p>`
-      actions += materialLink(r.g, 'Uses for ' + goods[r.g].toLowerCase())
-      if (e.cycle) actions += meter(e.cycle.progress, e.cycle.duration)
-      actions += contact('Operator', e.operator) || '<p>Operator absent</p>'
-      if (e.type === 'foundry' && f.age === 1)
-        actions +=
-          '<p>One batch every 8s takes 30 ore/min. A 110-unit mine loop brings about 27 ore/min before queues.</p>'
-      if (e.type === 'foundry' && f.age >= 2 && e.upgrade !== 'rapid') {
-        const cooled = cycleTicks(f, e.type, true) / 20
-        actions += `<p>1 coolant · 3 batches at ${round(cooled)}s each. ${Number(e.cooled) || 0} charges left.</p>${btn(e.cool ? 'Stop cooling' : 'Enable cooling', 'cool', { target, value: !e.cool })}`
-      }
-      if (f.age >= 3 && productionOrder.includes(e.type)) actions += specialization(u)
-    }
+    const radius = e.type === 'defense' ? military.ring.range : round(e.mappedR ?? (e.type === 'watch' ? 275 : 480) * sight(w, e))
+    overview = tab(e.type === 'defense' ? 'Coverage radius' : 'Sight radius', radius)
+    const contacts = live(w).filter((other) => other.owner && other.owner !== f.id && visible(w, f, other) &&
+      dist(e, other) <= radius && (other.kind === 'god' || other.kind === 'dot'))
+    summary = '<h3>In range</h3>' + (contacts.length
+      ? row(...contacts.slice(0, 4).map(goto)) + tab('Visible rivals', contacts.length)
+      : '<p>No visible rivals in range.</p>')
+    actions = row(nav('Companies', 'army'), nav('Explore', 'frontier'))
   }
+  return columns('<h3>Function</h3><p>' + esc(buildings[e.type].desc) + '</p>' + overview,
+    summary, '<h3>Actions</h3>' + actions)
+}
+
+function gridStatus(e: Entity) {
+  return '<h3>Power grid</h3>' + (e.generation !== undefined
+    ? tab('Grid load', (e.gridUse ?? 0) + ' / ' + e.generation) + tab('Requested', e.demand ?? 0)
+    : '<p>No grid connection</p>')
+}
+
+function operations(u: UI, team: Entity[]) {
+  const { e, f } = u
+  if (!e.built) return constructionUI(u, team)
+  if (e.type === 'hall') return hallOverview(u)
+  if (recipes[e.type]) return productionUI(u, team)
+  if (buildings[e.type].storage) return storageUI(u, team)
+  if (e.type === 'workshop') return workshopUI(u, team)
+  if (e.type === 'training') return trainingUI(u, team)
+  if (e.type === 'assembly') return assemblyUI(u, team)
+  if (e.type === 'observatory') return surveyUI(u)
+  if (e.type === 'court') return columns(
+    '<h3>Devotion</h3>' + tab('Civilization total', f.devotion) + tab('Praying across all sites', f.worshippers || 0) +
+      '<small>Each active worshipper earns 1 devotion every 10 seconds. Mana comes from the temple.</small>',
+    siteStaff(u, 'pray'), '<h3>Blessings</h3>' + row(nav('Worship', 'worship')),
+  )
+  return supportUI(u, team)
+}
+
+function shortages({ e, w }: UI, team: Entity[]) {
+  const r = recipes[e.type]
   const need = !e.built ? constructionCost(e) : e.upgrading ? refitCost(e)
     : e.request ?? (r && e.want && !e.cycle ? r.input : {})
   const missing = raw.filter((g) => count(e.inv, g) < (need[g] ?? 0))
-  const shortage = missing
-    .map((g) => {
-      const src = nearest(
-        e,
-        local.filter(
-          (s) =>
-            s !== e &&
-            s.kind === 'building' &&
-            s.built &&
-            s.home === e.home &&
-            supply(w, s, g) > 0,
-        ),
-      )
-      return `<p>Needs ${need[g]! - count(e.inv, g)} ${goods[g].toLowerCase()} · ${src ? goto(src) : materialLink(g, 'Find supply')}</p>`
-    })
-    .join('')
-  return `<p>${esc(b.desc)} · ${connected(w, e) ? 'In service' : 'Outside service'}</p>
- ${e.generation !== undefined ? tab('Grid load', (e.gridUse ?? 0) + ' / ' + e.generation + ' · ' + (e.demand ?? 0) + ' requested') : ''}
- ${e.built && e.type !== 'temple' && e.hp < e.maxHp ? btn(e.repair ? 'Pause repair' : 'Repair · 1 A per 30', 'restore', { target: e.id }) : ''}
- ${b.power > 0 ? tab('Power', (e.draw ?? b.power) + (e.powered ? ' · connected' : ' · offline')) : ''}
- ${e.built && !e.powered && b.power > 0 ? aim('Place solar', 'place', { type: 'solar' }) : ''}
- ${actions}${shortage}${bottleneck(u)}
- ${b.storage || r || count(e.inv) || !e.built ? cargo(u) : ''}
- ${e.built && (b.storage || (f.age >= 2 && r)) ? bands(u) : ''}
- <h3>Assigned · ${assigned.length}</h3>
- ${waiting.length ? '<p>Dock queue · ' + waiting.map((id) => name(w, id)).join(' → ') + '</p>' : ''}
- ${e.arrivalID ? contact('Last arrival · ' + e.arrivalQty + ' ' + (e.arrivalGood ?? ''), e.arrivalID) : ''}
- ${assigned
-   .slice(0, 10)
-   .map((d) => contact(d.task.phase + ' ' + (d.task.g || ''), d.id))
-   .join('')}
- <div class="row">${nav('Labor priorities', 'labor', e.home)}${pin(u)}</div>
- ${rateHistory(w, e)}
- ${contact('Builder', e.builder)}${contact('First operator', e.firstOperator)}${contact('First carrier', e.firstCarrier)}
- ${e.installed?.length ? sheet('Installed lots', e.installed.map((l: any) => `<p>${l.n} ${goods[l.g as Good]} · ${name(w, l.origin)} · ${esc(l.batch || 'raw')}</p>`).join('')) : ''}
- ${settings(u)}`
+  return missing.map((g) => {
+    const src = nearest(e, team.filter((s) => s !== e && s.kind === 'building' && s.built && s.home === e.home && supply(w, s, g) > 0))
+    return row('Needs ' + (need[g]! - count(e.inv, g)) + ' ' + goods[g].toLowerCase(), src ? goto(src) : materialLink(g, 'Find supply'))
+  }).join('')
 }
+
+function buildingUI(u: UI) {
+  const { e, w, f } = u
+  const target = e.id
+  const b = buildings[e.type]
+  const team = owned(w, f)
+  const online = connected(w, e)
+  const offline = e.built && !e.paused && !e.powered && b.power > 0
+  const state = e.paused ? 'Paused' : offline ? 'No power'
+    : e.type === 'hall' && e.built && !team.some((d) => d.civicHost === target || d.nextPost?.site === target)
+      ? 'Needs a researcher'
+      : e.status === 'Idle' && e.built ? 'Operational' : e.status
+  const issues = row(
+    '<strong class="' + (e.paused || offline || !online || /waiting|needs|full/i.test(state) ? 'warn' : 'good') + '">' +
+      esc(state) + '</strong>',
+    !online && !e.foundation ? 'Outside service' : '',
+    e.built && b.power ? '<small>' + (e.draw ?? b.power) + ' power</small>' : '',
+    e.paused ? btn('Resume', 'paused', { target, value: false }) : contextOrders(u),
+    offline ? aim('Place solar', 'place', { type: 'solar' }) : '',
+    !online && !e.foundation ? aim('Place relay', 'place', { type: 'relay' }) : '',
+    e.built && e.type !== 'temple' && e.hp < e.maxHp
+      ? btn(e.repair ? 'Pause repair' : 'Repair · 1 alloy per 30 HP', 'restore', { target }) : '',
+  )
+  const body = operations(u, team)
+  if (e.foundation) return issues + body
+  const waiting = Object.values<ID[]>(e.berths ?? {}).flat().filter((id) => w.entities[id]?.task?.berth === target)
+  const carriers = team.filter((d) => d.task && ['pick', 'deliver', 'mine'].includes(d.task.phase) &&
+    (d.task.dest === target || d.task.src === target))
+  const contact = (title: string, id: ID) =>
+    w.entities[id] ? '<div class="between">' + esc(title) + goto(w.entities[id]) + '</div>' : ''
+  const logistics = (waiting.length ? '<p>Dock queue · ' + waiting.map((id) => name(w, id)).join(' → ') + '</p>' : '') +
+    carriers.map((d) => contact(d.task.phase + ' ' + (d.task.g ? goods[d.task.g as Good] : ''), d.id)).join('') +
+    (e.arrivalID ? contact('Last arrival · ' + e.arrivalQty + ' ' + (e.arrivalGood ?? ''), e.arrivalID) : '')
+  const history = contact('Builder', e.builder) + contact('First operator', e.firstOperator) + contact('First carrier', e.firstCarrier)
+  const installed = e.installed?.length
+    ? sheet('Installed lots', e.installed.map((l: any) => '<p>' + l.n + ' ' + goods[l.g as Good] + ' · ' +
+        name(w, l.origin) + ' · ' + esc(l.batch || 'raw') + '</p>').join(''))
+    : ''
+  const supplyDetails = (!e.built || (count(e.inv) && !b.storage && !recipes[e.type] &&
+    !['training', 'assembly', 'workshop', 'garden'].includes(e.type))) ? sheet('Inventory details', cargo(u)) : ''
+  return issues + body + columns(
+    '<h3>Building settings</h3>' + settings(u),
+    '<h3>Logistics</h3>' + row(nav('Labor priorities', 'labor', e.home), pin(u)) +
+      (logistics ? sheet('Deliveries · ' + carriers.length, logistics) : '') + supplyDetails + rateHistory(w, e),
+    '<h3>Details</h3>' + tab('Service area', online ? 'Connected' : 'Outside service') +
+      tab(e.built ? 'Established' : 'Planned', timestamp(e.completed ?? e.born)) +
+      (!e.built || !['habitat','garden','solar','relay','accumulator','watch','tower','defense'].includes(e.type)
+        ? '<p>' + esc(b.desc) + '</p>' : '') +
+      (e.generation !== undefined && b.power > 0 ? gridStatus(e) : '') +
+      (history ? sheet('Milestones', history) : '') + installed,
+  )
+}
+
 function inspect(u: UI) {
   const { e, w, f } = u
-  const header = `<h3>${esc(e.name)} · ${esc(e.id)}</h3>`
   if (e.owner !== f.id) {
-    if (!visible(w, f, e)) return '<p>Outside sight.</p>'
+    if (!visible(w, f, e) || e.dead) return '<p>Outside sight.</p>'
     const extinct = w.factions[e.owner]?.state === 'Extinct'
     const near = owned(w, f).some((d) => dist(e, d) < 110)
-    return (
-      header +
-      `<p>${esc(w.factions[e.owner]?.name)} · ${esc(e.role)} · ${round(e.hp)} integrity</p>` +
-      (extinct || e.kind === 'relic'
+    return columns(
+      '<h3>Contact</h3><strong>' + esc(w.factions[e.owner]?.name) + '</strong><p>' +
+        esc(buildings[e.type]?.name ?? e.role) + '</p>',
+      '<h3>Cargo</h3>' + (near ? e.inv.map((l) => tab(goods[l.g], l.n)).join('') || '<p>Empty</p>' : '<p>Outside inspection range</p>'),
+      '<h3>Actions</h3>' + (extinct || e.kind === 'relic'
         ? nav('Investigate', 'ritual', e.id)
-        : nav('Company orders', 'army') +
-          (e.kind === 'cache' || (e.type === 'temple' && w.factions[e.owner]?.state !== 'Fallen')
-            ? ''
-            : btn('Focus fire', 'attack', { target: e.id }))) +
-      (near ? '<p>' + e.inv.map((l) => l.n + ' ' + goods[l.g]).join(' · ') + '</p>' : '')
+        : row(contextOrders(u), nav('Company orders', 'army'))),
     )
   }
-  const memories = e.history.length
-    ? `<h3>Record · ${timestamp(e.born)}</h3>` + e.history.map((s) => '<p>' + esc(s) + '</p>').join('')
-    : ''
-  if (e.dead) return header + '<p>In memory</p>' + memories
-  let body = ''
-  if (e.kind === 'building' && e.foundation) body = nav('Founding convoy', 'routes', e.id)
-  else if (e.kind === 'building') body = buildingUI(u)
-  else if (e.kind === 'god')
-    body =
-      birthUI(u) +
-      cargo(u) +
-      `<div class="row">${btn('Return & unload', 'unload')}${btn('Stop', 'stop', { target: e.id })}${btn('Follow', 'follow', { id: e.id })}${nav('If I fall', 'ritual')}</div>`
-  else if (e.kind === 'dot') body = career(u)
-  else body = cargo(u)
-  return header + `<p>${esc(e.status)} · ${round(e.hp)} / ${e.maxHp} HP</p>` + body + memories
+  const memories = e.history.map((s) => '<p>' + esc(s) + '</p>').join('')
+  if (e.dead) return '<h3>In memory</h3>' + memories
+  const body = e.kind === 'building' ? buildingUI(u) : e.kind === 'god' ? shipUI(u) : e.kind === 'dot' ? career(u) :
+    columns(cargo(u), '<h3>Recovery</h3><p>Load available goods onto the ship or let civilian workers recover them.</p>' +
+      nav('Labor priorities', 'labor', e.home), '<h3>Home</h3>' + goto(w.entities[e.home]))
+  return body + (memories ? sheet('History · ' + timestamp(e.born), memories) : '')
 }
 export function panelSteward(u: UI): string {
   switch (u.panel) {

@@ -23,7 +23,7 @@ import {
   stageBill,
   Bill,
 } from './discoveries'
-import { labor } from './labor'
+import { labor, siteJobs, siteStaffing, type SiteRole } from './labor'
 import { key, signatures } from './regions'
 import { codes, count } from './stock'
 const pick = (text: string, key: string, value: string | number, on = false) =>
@@ -177,6 +177,134 @@ function roster(u: UI, role: 'study' | 'pray' | 'project') {
     h4(title + ' · ' + (posts.length + pending.length) + ' / ' + sites.length * total) + body + (opening.length ? open : ''),
   )
 }
+const postTitles = { study: 'Researchers', pray: 'Worshippers', project: 'Builders', operate: 'Operator' }
+const siteRoleLabel = (role: string) =>
+  ({ auto: 'Idle', mine: 'Mining', haul: 'Hauling', build: 'Building', operate: 'Operating', recover: 'Recovering' }[role] ?? role)
+function workerImpact({ w, f, city }: UI, d: Entity, role: SiteRole) {
+  const to = { study: 'research', pray: 'prayer', project: 'project work', operate: 'manual operation' }[role]
+  const last = d.task && !live(w, f.id).some((other) =>
+    other !== d && other.kind === 'dot' && other.home === d.home && other.role === d.role)
+  const transition = d.inv.length ? 'after delivery' : d.task ? 'leaves current job' : 'available now'
+  const enable = (role === 'pray' && !city.jobs?.Pray) || (role === 'study' && city.jobs?.Research === 0)
+  const warning = (last ? 'Last on duty. ' : '') + (enable ? siteJobs[role] + ' priority will switch to Normal.' : '')
+  return small(esc(d.name + ' · ' + siteRoleLabel(d.role)) + ' → ' + to + ' · ' + transition) +
+    (warning ? '<small class="warn"> ' + warning + '</small>' : '')
+}
+
+export function siteStaff(u: UI, role: SiteRole): string {
+  const { w, f, e, view } = u
+  const { posts, pending, capacity, reason, candidates } = siteStaffing(w, f, e, role)
+  const args = { target: e.home, site: e.id, job: siteJobs[role] }
+  const occupied = [...posts, ...pending]
+  let body = h(postTitles[role] + ' · ' + occupied.length + '/' + capacity)
+  for (const d of occupied) {
+    const automatic = role === 'operate' && !d.manual
+    const status = pending.includes(d) ? 'Finishing delivery' : d.status
+    body += row(nav(d.name, 'inspect', d.id) +
+      btn(automatic ? 'Stop job' : 'Release to Auto', 'workforce', { ...args, worker: d.id, delta: -1 })) +
+      small(esc((automatic ? 'Automatic · ' : '') + status))
+  }
+  if (occupied.length >= capacity) return body
+  if (reason) return body + p(reason)
+  const assign = (label: string, worker?: string) =>
+    btn(label, 'workforce', { ...args, worker, delta: 1 }, 'primary')
+  const picker = role + e.id
+  if (view.choosingStaff !== picker)
+    return body + workerImpact(u, candidates[0], role) +
+      row(assign('Assign best') + pick('Choose worker', 'choosingStaff', picker))
+
+  const chosen = candidates.find((d) => d.id === view.chosenWorker)
+  const options = candidates.map((d) =>
+    '<option value="' + esc(d.id) + '"' + (chosen === d ? ' selected' : '') + '>' +
+    esc(d.name + ' · ' + siteRoleLabel(d.role)) + '</option>').join('')
+  return body +
+    row('<select class="wide" aria-label="Choose local worker" ' + attr('set', { key: 'chosenWorker' }) +
+      '><option value="">Choose a local worker</option>' + options + '</select>') +
+    (chosen ? workerImpact(u, chosen, role) : small('Available local workers above reserve.')) +
+    row((chosen ? assign('Assign ' + chosen.name, chosen.id) : '') + pick('Cancel', 'choosingStaff', ''))
+}
+
+function allResearchers(u: UI) {
+  const { w, f, e, view } = u
+  const posts = staff(w, f).filter((d) => d.role === 'study')
+  const pending = pendingPosts(w, f, 'study')
+  const all = [...posts, ...pending]
+  const open = view.allResearchers === e.id
+  const title = 'All researchers · ' + posts.length + (pending.length ? ' + ' + pending.length + ' pending' : '')
+  const toggle = pick(title, 'allResearchers', open ? '' : e.id, open)
+  if (!open) return row(toggle)
+  return row(toggle) + (all.length ? all.map((d) => {
+    const waiting = pending.includes(d)
+    const site = w.entities[waiting ? d.nextPost.site : d.civicHost]
+    return row(nav(d.name, 'inspect', d.id) + (site ? nav(site.name, 'inspect', site.id) : '')) +
+      small(waiting ? 'Finishing delivery' : esc(d.status))
+  }).join('') : small('No researchers assigned.'))
+}
+
+function spellEffect(id: string) {
+  const { rank, school } = spellLesson(id)
+  const ember = school === 'ember'
+  const damage = ember ? String(30 + 6 * rank) : (10 + 2 * rank) + ' → ' + (2 + rank)
+  const extra = Math.floor((rank - 1) / 2)
+  return damage + ' damage' + (extra ? ' · ' + (ember ? 'Splash' : 'Chain') + ' 25% to ' + extra + ' more' : '')
+}
+
+const researchName = (id: string) => isSpell(id) ? spellLesson(id).name : tech[id][0]
+function queueAction(id: string, move = false) {
+  const label = move ? 'Move ' + researchName(id) + ' earlier' : 'Remove ' + researchName(id)
+  return '<button aria-label="' + esc(label) + '" ' +
+    attr(move ? 'earlier' : 'unlearnQueue', { target: id }) + '>' + (move ? 'Move earlier' : 'Remove') + '</button>'
+}
+
+function currentResearch({ w, f }: UI) {
+  const id = f.learnQueue?.[0]
+  const rate = f.studyRate ?? 0
+  const speed = ' · +' + Number(rate.toFixed(3)) + '/s'
+  const heading = h('Current research')
+  const bank = Math.floor(f.knowledge)
+  if (!id) return heading + h4('No active research') + small(bank + ' knowledge' + speed)
+  const spell = isSpell(id) ? spellLesson(id) : undefined
+  const cost = spell?.knowledge ?? prices[+id[1]]
+  const effect = spell ? spellEffect(id) : tech[id][1].replace('#', String(tech[id][2]))
+  const blockers: string[] = []
+  const age = spell?.rank ?? +id[1]
+  if (f.age < age) blockers.push('Requires Age ' + numerals[age])
+  if (spell) {
+    if (spell.requires && !f.tech.includes(spell.requires)) blockers.push('Needs ' + researchName(spell.requires))
+    for (const [key, n] of Object.entries(spell.cost)) {
+      const g = key as Good
+      const stock = count(w.entities[f.temple].inv, g)
+      if (stock < n) blockers.push(stock + '/' + n + ' ' + goods[g] + ' at temple')
+    }
+  } else if (!prerequisite(id, f.tech)) {
+    blockers.push('Needs ' + researchName(id[0] + (age - 1)) + ' or two Age ' + numerals[age - 1] + ' discoveries')
+  }
+  const left = cost - f.knowledge
+  if (left > 0 && !rate) blockers.push('No active researchers')
+  const status = blockers.length ? blockers.join(' · ') : left > 0 ? time(left / rate) + ' left' : 'Ready'
+  return heading + '<strong>' + researchName(id) + '</strong>' + p(effect) +
+    small(bank + '/' + cost + ' knowledge' + speed) + meter(f.knowledge / cost) +
+    row(small(status) + queueAction(id))
+}
+
+function upNext(f: Faction, browse = '') {
+  const queue: string[] = f.learnQueue ?? []
+  const title = h('Up next') + small('Shared queue · ' + queue.length + '/3 including current')
+  const header = browse ? '<div class="between" style="margin-top:0"><div>' + title + '</div>' + browse + '</div>' : title
+  return header +
+    (queue.length < 2 ? p('Nothing waiting') : queue.slice(1).map((id) =>
+      '<div class="between"><strong>' + researchName(id) + '</strong><span>' +
+        queueAction(id, true) + ' ' + queueAction(id) + '</span></div>',
+    ).join(''))
+}
+
+export function hallOverview(u: UI): string {
+  return '<div class="inspect-grid"><section>' + currentResearch(u) +
+    '</section><section>' + upNext(u.f, btn(u.f.learnQueue?.length ? 'Browse research' : 'Choose research', 'panel',
+      { panel: 'research', id: u.e.id }, u.f.learnQueue?.length ? '' : 'primary')) +
+    '</section><section>' + siteStaff(u, 'study') + allResearchers(u) + '</section></div>'
+}
+
 function spellResearch(u: UI, queue: string[]) {
   const { w, f } = u
   const school = spellPaths[u.view.school === 'tide' ? 1 : 0]
@@ -191,12 +319,10 @@ function spellResearch(u: UI, queue: string[]) {
       const known = rank === 1 || f.tech.includes(id)
       const ready = !lesson.requires || [...f.tech, ...queue].includes(lesson.requires)
       const locked = rank > f.age || !ready
-      const damage = ember ? String(30 + 6 * rank) : (10 + 2 * rank) + ' → ' + (2 + rank)
-      const extra = Math.floor((rank - 1) / 2)
       const material = Object.entries(lesson.cost).map(([g, n]) =>
         ' · ' + count(w.entities[f.temple].inv, g as Good) + '/' + n + ' ' + goods[g as Good]).join('')
       return card(h4(lesson.name + (known ? ' ✓' : '')) +
-        p(damage + ' damage' + (extra ? ' · ' + (ember ? 'Splash' : 'Chain') + ' 25% to ' + extra + ' more' : '')) +
+        p(spellEffect(id)) +
         (known ? '' : small(lesson.knowledge + ' knowledge' + material) +
           row(btn(queue.includes(id) ? 'Queued' : rank > f.age ? 'Age ' + numerals[rank] :
             !ready ? 'Needs ' + spellLesson(lesson.requires).name : 'Queue ' + lesson.name,
@@ -208,14 +334,6 @@ function research(u: UI) {
   const { w, f, view } = u,
     queue: string[] = f.learnQueue ?? [],
     rate = f.studyRate ?? 0
-  const queued = queue
-    .map((id, i) =>
-      row(
-        (i ? btn('↑', 'earlier', { target: id }) : '') +
-          btn((isSpell(id) ? spellLesson(id).name : tech[id][0]) + ' ×', 'unlearnQueue', { target: id }),
-      ),
-    )
-    .join('')
   const search = u.q.toLowerCase()
   const selected = Object.hasOwn(tech, view.techNode) ? view.techNode : 'i1'
   const graph = rows
@@ -289,12 +407,11 @@ function research(u: UI) {
     )
   }
   const flat = view.techList || search
-  return (
-    h(Math.floor(f.knowledge) + ' knowledge') +
-    p('+' + Number(rate.toFixed(3)) + '/s · ' + queue.length + '/3 queued') +
-    queued +
+  const fromHall = u.e.owner === f.id && u.e.type === 'hall' && u.e.built && !u.e.dead
+  const overview = currentResearch(u) + upNext(f) +
     (f.switching ? p('Focusing ' + tech[f.switching.id][0] + ' · ' + time(f.switching.left / 20)) : '') +
-    roster(u, 'study') +
+    (fromHall ? h(esc(u.e.name)) + siteStaff(u, 'study') + allResearchers(u) : roster(u, 'study'))
+  const browser = (
     row(pick('Discoveries', 'spellBook', 0, !view.spellBook) + pick('Spells', 'spellBook', 1, !!view.spellBook)) +
     (view.spellBook ? spellResearch(u, queue) : p(
       'Each age opens a column. Learn the previous discovery in its row, or any two in the previous column. Pay on completion.',
@@ -313,6 +430,9 @@ function research(u: UI) {
           .join('')
       : graph + program(selected)))
   )
+  // When coming from a hall, put the new choices first on small screens.
+  return '<div class="research-layout' + (fromHall ? ' from-hall' : '') + '">' +
+    '<section>' + overview + '</section><section>' + browser + '</section></div>'
 }
 function manaWork(u: UI) {
   const {w, f} = u

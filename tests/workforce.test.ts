@@ -4,6 +4,7 @@ import { spawn, live } from '../src/model'
 import { count } from '../src/stock'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { panelSteward, tickSteward } from '../src/steward'
+import { siteStaff } from '../src/civicPanel'
 
 function fixture() {
   const w = createWorld({ seed: 'assembly', aggression: 0 })
@@ -64,6 +65,78 @@ it('reserves civic seats while in transit and posts the actual carrier after unl
   expect(count(next.entities[t.id].inv, 'O')).toBeGreaterThanOrEqual(4)
   expect(command(next, 'workforce', { target: t.id, job: 'Research', delta: -1 })).toBe('')
   expect(next.entities[carrier.id].role).toBe('auto')
+})
+
+it('assigns only the inspected hall, rechecks paused orders and never releases another hall’s researcher', () => {
+  const { w, t, building, dot } = fixture()
+  const east = building('hall', 70), west = building('hall', -70)
+  const first = dot('First'), best = dot('Near west'), remote = dot('Remote')
+  best.x = -68
+  remote.home = building('hub').id
+  const post = { target: t.id, site: west.id, job: 'Research', delta: 1 }
+  expect(command(w, 'workforce', { ...post, worker: remote.id })).toMatch(/civilian/)
+  t.reserve = 2
+  expect(command(w, 'workforce', post)).toMatch(/reserve/)
+  t.reserve = 0
+  west.paused = true
+  expect(command(w, 'workforce', post)).toMatch(/Resume/)
+  west.paused = false
+  west.powered = false
+  expect(command(w, 'workforce', post)).toMatch(/power/)
+  west.powered = true
+  w.plans.push({ type: 'workforce', p: { ...post, worker: first.id } })
+  expect(command(w, 'workforce', post)).toBe('')
+  expect(best.civicHost).toBe(west.id)
+  expect(command(w, 'workforce', { ...post, site: east.id, worker: best.id, delta: -1 })).toMatch(/matching/)
+  step(w)
+  expect(first.civicHost).toBeUndefined()
+  expect(best.civicHost).toBe(west.id)
+  expect(command(w, 'workforce', { ...post, worker: best.id, delta: -1 })).toBe('')
+  expect(best.role).toBe('auto')
+})
+
+it('shows only eligible candidates and cancels the exact study reservation without losing cargo', () => {
+  const { w, f, t, building, dot, ore } = fixture()
+  const hall = building('hall'), courier = dot('Carrier')
+  courier.inv = [ore(2)]
+  dot('Under orders').manual = { kind: 'hold' }
+  dot('Locked').pinJob = 'Mine'
+  const view = { choosingStaff: 'study' + hall.id, chosenWorker: courier.id }
+  const ui = () => siteStaff({ w, f, e: hall, selected: hall.id, city: t, panel: 'inspect', view, q: '', filter: '' }, 'study')
+  const post = { target: t.id, site: hall.id, job: 'Research', delta: 1, worker: courier.id }
+  expect(ui()).toContain('Assign Carrier')
+  expect(ui()).toContain('after delivery')
+  expect(ui()).not.toMatch(/Under orders|Locked/)
+  expect(command(w, 'workforce', post)).toBe('')
+  expect(ui()).toContain('Finishing delivery')
+  expect(ui()).toContain('Researchers · 1/1')
+  expect(command(w, 'workforce', { ...post, site: t.id, delta: -1 })).toMatch(/matching/)
+  expect(command(w, 'workforce', { ...post, delta: -1 })).toBe('')
+  expect(courier.nextPost).toBeUndefined()
+  expect(count(courier.inv)).toBe(2)
+})
+
+it('targets a specific production line, prayer court or active project with the existing orders', () => {
+  const { w, f, t, building, dot } = fixture()
+  const line = building('foundry'), court = building('court'), assembly = building('assembly')
+  const d = dot('Vera')
+  const post = (site: string, job: string, delta = 1) =>
+    command(w, 'workforce', { site, job, worker: d.id, target: t.id, delta })
+  expect(post(line.id, 'Operate')).toBe('')
+  expect(d.manual).toEqual({ kind: 'operate', target: line.id })
+  expect(post(line.id, 'Operate', -1)).toBe('')
+  expect(d.manual).toBeUndefined()
+  expect(post(court.id, 'Pray')).toBe('')
+  expect(d.civicHost).toBe(court.id)
+  expect(post(court.id, 'Pray', -1)).toBe('')
+  f.age = 5
+  expect(post(assembly.id, 'Build')).toMatch(/Start a work/)
+  w.landmarks = [{ host: assembly.id, stage: 0, owner: 'p' }]
+  expect(post(assembly.id, 'Build')).toBe('')
+  expect(d.role).toBe('project')
+  expect(d.civicHost).toBe(assembly.id)
+  expect(post(assembly.id, 'Build', -1)).toBe('')
+  expect(d.role).toBe('auto')
 })
 
 it('assigns actual temple prayers in Age I and releases them', () => {

@@ -140,7 +140,7 @@ function coverage(w: World, f: Faction) {
       }
   return roots
 }
-function covering(w: World, f: Faction, p: Point) {
+export function covering(w: World, f: Faction, p: Point) {
   return coverage(w, f)
     .filter((b) => dist(p, b) <= (b.type === 'relay' ? 220 : 360))
     .sort((a, b) => dist(p, a) - dist(p, b))[0]

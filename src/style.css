@@ -486,16 +486,6 @@ input[type='range'] {
   height: 100%;
   background: var(--tone);
 }
-header,
-.orders {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  position: absolute;
-  top: var(--top);
-  left: var(--edge);
-  right: var(--edge);
-}
 .strip {
   padding: 3px;
   display: flex;
@@ -557,29 +547,9 @@ header,
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.orders {
-  bottom: var(--bottom);
-  top: auto;
-  align-items: flex-end;
-}
-.hold {
-  flex-direction: column;
-  gap: 0 !important;
-}
-.objective,
-.zoom,
 .aim,
-.following,
 .ritualbar {
   position: absolute;
-}
-.objective {
-  display: flex;
-  align-items: start;
-  gap: 8px;
-  top: calc(var(--top) + max(60px, 3.8rem));
-  left: var(--edge);
-  max-width: calc(100% - 2 * var(--edge));
 }
 .hint {
   display: flex;
@@ -593,19 +563,6 @@ header,
 .hint .act svg,
 .mainbar svg {
   color: var(--gold);
-}
-.zoom {
-  display: flex;
-  flex-direction: column;
-  right: var(--edge);
-  bottom: calc(var(--bottom) + 76px);
-}
-.left .zoom {
-  right: auto;
-  left: var(--edge);
-}
-.left .orders {
-  flex-direction: row-reverse;
 }
 .aim,
 .ritualbar {
@@ -624,27 +581,6 @@ header,
 }
 .aim .row {
   margin-bottom: 0;
-}
-.following {
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(var(--bottom) + 82px);
-}
-.open header,
-.open .orders {
-  right: calc(var(--pane) + var(--edge) * 2);
-}
-.open .zoom,
-.open .following {
-  display: none;
-}
-.open .objective {
-  max-width: calc(100% - var(--pane) - 3 * var(--edge));
-}
-.open .ritualbar {
-  transform: none;
-  left: var(--edge);
-  max-width: calc(100% - var(--pane) - 3 * var(--edge));
 }
 #notice {
   position: fixed;
@@ -665,39 +601,9 @@ header,
 #notice:empty {
   display: none;
 }
-@media (max-width: 1190px) {
-  .open .mainbar,
-  .open .secondary {
-    display: none;
-  }
-  .open .orders {
-    flex-wrap: wrap;
-  }
-}
 @media (max-width: 940px) {
-  .open header,
-  .open .orders,
-  .open .objective {
-    display: none;
-  }
-  .orders {
-    flex-direction: column-reverse;
-    align-items: flex-start;
-    gap: 6px;
-  }
-  .zoom {
-    bottom: calc(var(--bottom) + 82px);
-  }
   .intro {
     left: 6%;
-  }
-  .mainbar {
-    max-width: 100%;
-    overflow: auto;
-  }
-  .left .orders {
-    flex-direction: column-reverse;
-    align-items: flex-end;
   }
 }
 @media (max-width: 700px) {
@@ -714,48 +620,6 @@ header,
   aside.solo {
     left: 50%;
     transform: translate(-50%, -50%);
-  }
-  .subject span,
-  .town span,
-  .subject small,
-  .town small {
-    max-width: 24vw;
-  }
-  .strip {
-    padding: 2px;
-  }
-  .strip button {
-    padding: 6px 8px;
-    min-width: 44px;
-  }
-  .strip .town,
-  .strip .subject {
-    gap: 6px;
-  }
-  .strip .town svg {
-    display: none;
-  }
-  .mainbar {
-    max-width: calc(100% - 52px);
-  }
-  .unit {
-    width: 100%;
-  }
-  .unit button.primary {
-    margin-left: auto;
-  }
-  .orders .subject {
-    flex: 1;
-    justify-content: start;
-  }
-  .following {
-    bottom: calc(var(--bottom) + 142px);
-  }
-  header {
-    gap: 3px;
-  }
-  .open .ritualbar {
-    max-width: calc(100% - var(--edge) * 2);
   }
 }
 @media (max-width: 700px) and (orientation: portrait) {
@@ -786,12 +650,6 @@ header,
     transform: translateX(-50%);
     width: max-content;
   }
-  aside {
-    left: var(--edge);
-    top: auto;
-    width: auto;
-    max-height: 65dvh;
-  }
   aside.solo {
     width: calc(100% - 2 * var(--edge));
   }
@@ -810,45 +668,9 @@ header,
     margin-bottom: 6px;
   }
 }
-@media (max-width: 385px) {
-  .strip button {
-    gap: 3px;
-    padding: 5px;
-  }
-  .town span,
-  .town small {
-    max-width: 18vw;
-  }
-  .subject svg {
-    display: none;
-  }
-  .stat {
-    gap: 3px;
-  }
-  .unit button,
-  .town span {
-    font-size: 0.81rem;
-  }
-  .strip small {
-    font-size: 0.69rem;
-  }
-  .strip .town {
-    min-width: 51px;
-  }
-  .strip .ib {
-    width: 44px;
-  }
-}
 @media (max-height: 530px) and (orientation: landscape) {
   .mark {
     display: none;
-  }
-  .following {
-    right: var(--edge);
-    left: auto;
-    transform: none;
-    bottom: calc(var(--bottom) + 60px);
-    max-width: 34vw;
   }
   .launch {
     min-height: 44px;
@@ -863,22 +685,6 @@ header,
   }
   .foot {
     bottom: 4px;
-  }
-  .zoom {
-    flex-direction: row;
-    bottom: var(--bottom);
-  }
-  .orders {
-    right: 165px;
-  }
-  .orders .unit {
-    width: auto;
-  }
-  .objective {
-    top: calc(var(--top) + 62px);
-  }
-  .strip .town small {
-    display: none;
   }
   .aim {
     max-width: 50vw;
@@ -966,31 +772,6 @@ header,
     top: 48%;
   }
 }
-@media (max-width: 420px) {
-  .strip .town small {
-    font-size: 0.68rem;
-  }
-  .town span,
-  .town small {
-    max-width: calc(100vw - 289px);
-  }
-  .town span,
-  .town small {
-    min-width: 55px;
-  }
-}
-@media (max-width: 360px) {
-  .orders .unit .hold small {
-    font-size: 0.64rem;
-  }
-  .unit button {
-    padding-inline: 4px;
-  }
-  .unit .subject span,
-  .unit .subject small {
-    max-width: 15vw;
-  }
-}
 @media (max-height: 400px) and (orientation: landscape) {
   .intro {
     top: 45%;
@@ -999,9 +780,6 @@ header,
     bottom: 0;
   }
   .aim {
-    max-width: 43vw;
-  }
-  .objective {
     max-width: 43vw;
   }
 }
@@ -1039,154 +817,3 @@ header,
 .workforce-row > div button { padding-inline: 6px; font-size: 1.1rem }
 .workforce-row > span { min-width: 0 }
 .workforce-note { color: var(--muted); font-size: .85rem }
-.mana {
-  color: #9fdafa;
-  display: flex;
-  flex: none;
-  overflow: hidden;
-}
-.mana > button:first-child {
-  background: transparent;
-  color: inherit;
-  position: relative;
-  border: 0;
-  font-size: .87rem;
-  gap: 6px;
-  padding: 4px 10px 6px;
-  white-space: nowrap;
-}
-.mana.low { color: #ffac87 }
-.mana small { color: inherit; font-size: .76rem }
-.mana i {
-  position: absolute;
-  background: currentColor;
-  bottom: 0;
-  left: 0;
-  height: 3px;
-}
-.hint { min-width: 0 }
-.hint .act { min-width: 0; font-size: .9rem; padding: 6px 9px }
-.hint .act span { overflow-wrap: anywhere }
-.unit .subject > span { display: grid; min-width: 0; gap: 1px; max-width: 24vw }
-.unit .subject :is(small,strong) {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-.unit .subject small { font-size: .79rem }
-.unit .subject :is(.vitals, .brief) { color: var(--tone); text-transform: capitalize }
-.town b, .unit .subject .brief { display: none }
-.unit .create { flex-direction: column; gap: 2px; min-height: 52px }
-.unit .create small { color: inherit; font-size: .73rem }
-.orders .zoom {
-  top: auto;
-  bottom: calc(100% + 12px);
-  right: 0;
-}
-.left .orders .zoom { left: 0; right: auto }
-#app .orders, #app header, #app .objective {
-  left: max(var(--edge), env(safe-area-inset-left));
-}
-#app:not(.open) :is(.orders, header) {
-  right: max(var(--edge), env(safe-area-inset-right));
-}
-#app .strip .ib { padding: 0 }
-#app .mainbar .act span { white-space: nowrap }
-@media (min-width: 941px) {
-  .unit { max-width: 58% }
-  .unit .subject > span { min-width: 10rem }
-  .open .unit { max-width: 100% }
-  .open .orders .mainbar { display: none }
-}
-@media (max-width: 1190px) {
-  #app .mainbar .act { padding: 5px 8px }
-  .mainbar.equipped .act span { display: none }
-  .unit .subject > span { min-width: 0 }
-}
-@media (max-width: 940px) {
-  #app:not(.open) .orders {
-    display: grid;
-    grid-template-columns: minmax(0,1fr) auto;
-    align-items: center;
-    gap: 6px 4px;
-  }
-  .orders .unit { grid-row: 2; grid-column: 1 / -1; justify-self: start; width: min(100%, 490px) }
-  .orders .subject { flex: 1; justify-content: start }
-  .orders .unit .subject > span { max-width: 100%; min-width: 0 }
-  #app .orders .mainbar { grid-row: 1; grid-column: 1; justify-self: start; max-width: 100% }
-  .orders .zoom { position: static; grid-row: 1; grid-column: 2; flex-direction: row }
-  .left .orders .unit { justify-self: end }
-  #app.left:not(.open) .orders { grid-template-columns: auto minmax(0,1fr) }
-  #app.left .orders .mainbar { grid-column: 2; justify-self: end }
-  .left .orders .zoom { grid-column: 1 }
-}
-@media (max-width: 560px), (max-height: 530px) {
-  #app .strip button { padding: 5px; gap: 4px }
-  #app .strip { padding: 2px }
-  #app .unit .subject { padding: 4px 6px; font-size: .9rem }
-  #app .unit .subject svg, #app .secondary { display: none }
-  .orders .mainbar .act span { display: none }
-  .orders .mainbar { overflow: visible }
-  #app .unit .create { padding-inline: 6px; font-size: .84rem; gap: 0 }
-  #app .unit .create small, #app .strip small { font-size: .73rem }
-  #app .hint .act { font-size: .84rem; gap: 4px }
-  #app .hint svg:not(.ib svg) { display: none }
-  #app .hint .act span { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden }
-  #app .town span, #app .town small { min-width: 0; max-width: 100% }
-  .strip .town { flex: 1 }
-  header .strip:first-child { flex: 1 }
-  header .strip:last-child { flex-shrink: 0 }
-  .strip .town svg { display: none }
-}
-@media (max-width: 390px) {
-  #app .objective { gap: 4px }
-  #app .mana svg { width: 13px }
-  #app .mana > button:first-child { gap: 2px }
-  #app .mana > button:first-child { padding-inline: 6px }
-  #app .orders:has(.mainbar.equipped) .zoom [title^="Zoom"] { display: none }
-  #app header .stat svg, #app header .strip:first-child button:nth-child(3) svg { width: 14px }
-  #app .town { font-size: .8rem }
-}
-@media (max-height: 530px) and (orientation: landscape) {
-  #app:not(.open) .orders { display: flex; flex-direction: row; align-items: end }
-  #app .orders .unit { width: auto; flex: 1; max-width: 480px }
-  #app .orders .zoom { order: 3; flex: none }
-  #app.left .orders .zoom { order: -1 }
-  #app .orders .mainbar { flex: none }
-  #app .objective { max-width: calc(100% - var(--edge) * 2) }
-  #app .pilot .subject .vitals { display: none }
-  #app.open aside { max-width: 56vw }
-}
-@media (max-height: 530px) and (max-width: 745px) {
-  #app .zoom [title^="Zoom"] { display: none }
-  #app .unit .create small { display: none }
-}
-@media (max-width: 390px) {
-  #app .town span { display: none }
-  #app .town b { display: block; color: var(--gold) }
-  #app .strip .town { padding-inline: 2px }
-}
-@media (max-height: 530px) and (orientation: landscape) {
-  header .strip:first-child { flex: initial; max-width: 60% }
-  #app .strip .town { flex: initial }
-  #app .town span { max-width: 22vw }
-}
-
-@media (max-width: 440px) {
-  #app.large .create small, #app.large .subject .vitals { display: none }
-  #app.large .subject .brief { display: block }
-  #app.large .create { max-width: 5.3rem; text-align: center }
-  #app.large .unit .subject { padding-inline: 3px }
-  #app.large .mana svg { display: none }
-  #app.large .town span { display: none }
-  #app.large .town b { display: block; color: var(--gold) }
-  #app .hint:has(small) { padding: 4px }
-  #app .mana:has(.primary) + .hint:not(:has(small)) { display: none }
-}
-@media (max-width: 360px) {
-  #app.large .create { max-width: 4.1rem }
-  #app.large header .strip:first-child > button:not(.town) { flex-direction: column; gap: 1px; font-size: .8rem }
-  #app.large header button { padding-inline: 2px }
-  #app.large header .strip:last-child button { font-size: .78rem }
-}

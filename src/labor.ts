@@ -2,6 +2,7 @@ import { Entity, Faction, ID, dist, live, log, World } from './model'
 import { forecast } from './ritual'
 import { bonus, cmdCivic, halls, pendingPosts, staff } from './civic'
 import { cmdEconomy, cycleTicks, jobs, local, recipes } from './economy'
+import { cmdDirect } from './direct'
 import { changeService, recruit, type Company } from './companies'
 import { military } from './military'
 import { goods } from './data'
@@ -90,10 +91,11 @@ function openSite(w: World, f: Faction, city: Entity, job: Job, team: Entity[]) 
 function pool(team: Entity[], city: Entity) {
   return team.filter((d) => d.home === city.id && free(d))
 }
-function bestWorker(workers: Entity[], at: Entity) {
+function ranked(workers: Entity[], at: Entity) {
   const rank = (d: Entity) => (d.inv.length ? 2 : d.task ? 1 : 0)
-  return [...workers].sort((a, b) => rank(a) - rank(b) || dist(a, at) - dist(b, at))[0]
+  return [...workers].sort((a, b) => rank(a) - rank(b) || dist(a, at) - dist(b, at))
 }
+const bestWorker = (workers: Entity[], at: Entity) => ranked(workers, at)[0]
 function assigned(d: Entity, job: Job) {
   if (d.manual) return false
   if (job === 'Military') return !!d.draft || (d.role === 'soldier' && d.service?.action !== 'release')
@@ -103,9 +105,69 @@ function releasable(d: Entity, job: Job) {
   return assigned(d, job) && !d.service && !d.draft
 }
 
+export const siteJobs = { study: 'Research', pray: 'Pray', project: 'Build', operate: 'Operate' } as const
+export type SiteRole = keyof typeof siteJobs
+
+// The inspector and the command (possibly replayed after a pause) must agree on
+// this exact post. An operator is reserved before arriving at the machine.
+export function siteStaffing(w: World, f: Faction, b: Entity, role: SiteRole) {
+  const city = w.entities[b.home]
+  const team = live(w, f.id)
+  const capacity = role === 'pray' ? 4 : role === 'project' ? 3 : 1
+  const posts = role === 'operate'
+    ? team.filter((d) => d.kind === 'dot' && (
+      (d.manual?.kind === 'operate' && d.manual.target === b.id) ||
+      (d.task?.phase === 'operate' && d.task.dest === b.id)))
+    : staff(w, f).filter((d) => d.role === role && d.civicHost === b.id)
+  const pending = pendingPosts(w, f, role).filter((d) => d.nextPost.site === b.id)
+  const room = capacity - posts.length - pending.length
+  const workers = city ? pool(team, city) : []
+  const eligible = role === 'project' ? workers.filter((d) => !d.inv.length) : workers
+  const site = role === 'operate' ? recipes[b.type] : halls(w, f, role).includes(b)
+  const reason =
+    !city || b.owner !== f.id || b.dead || !b.built || b.foundation || b.kind !== 'building' ? 'Post unavailable.' :
+    !site || (role === 'project' && f.age < 5) ? (role === 'project' ? 'Start a work here first.' : 'No matching post.') :
+    room <= 0 ? 'Post already filled.' :
+    b.paused ? 'Resume this building first.' :
+    !b.powered ? 'Waiting for power.' :
+    !workers.length ? 'No available local workers.' :
+    workers.length <= (city.reserve || 0) ? 'No free workers above your reserve.' :
+    !eligible.length ? 'Waiting for a worker to unload.' : ''
+  return { posts, pending, capacity, reason, candidates: reason ? [] : ranked(eligible, b) }
+}
+
+function changeSiteStaff(w: World, f: Faction, city: Entity, p: any) {
+  const b = w.entities[p.site]
+  const role = (Object.keys(siteJobs) as SiteRole[]).find((r) => siteJobs[r] === p.job)
+  if (!b || !role || b.dead || b.owner !== f.id || b.home !== city.id) return 'Choose a local post.'
+  const { posts, pending, candidates, reason } = siteStaffing(w, f, b, role)
+  if (p.delta === -1) {
+    const d = w.entities[p.worker]
+    if (pending.includes(d)) return cmdEconomy(w, f, 'pinJob', { target: d.id, value: '' })
+    if (!posts.includes(d)) return 'No matching assignment to release.'
+    if (role !== 'operate') return cmdCivic(w, f, 'unpost', { target: d.id })
+    if (d.manual) return cmdDirect(w, f, 'dotOrder', { actor: d.id, kind: 'auto' })
+    return cmdEconomy(w, f, 'stop', { target: d.id })
+  }
+  if (reason) return reason
+  const d = p.worker ? w.entities[p.worker] : candidates[0]
+  if (!candidates.includes(d)) return 'Assignment changed. Choose an available civilian.'
+  if (role === 'operate') return cmdDirect(w, f, 'dotOrder', { actor: d.id, kind: role, target: b.id })
+  return postWorker(w, f, d, b, role)
+}
+
+function postWorker(w: World, f: Faction, d: Entity, b: Entity, role: string) {
+  if (!d.inv.length || role === 'project') return cmdCivic(w, f, role, { target: d.id, site: b.id })
+  const job = role === 'study' ? 'Research' : 'Pray'
+  d.pinJob = job
+  d.nextPost = { job, site: b.id }
+  return ''
+}
+
 export function changeStaff(w: World, f: Faction, city: Entity, p: any) {
   if (typeof p.job !== 'string' || !Object.hasOwn(labels, p.job) || ![1, -1].includes(p.delta))
     return 'Choose a workforce role.'
+  if (p.site !== undefined) return changeSiteStaff(w, f, city, p)
   const job: Job = p.job
   const team = live(w, f.id)
   const workers = pool(team, city)
@@ -133,12 +195,7 @@ export function changeStaff(w: World, f: Faction, city: Entity, p: any) {
     )
     return recruit(w, f, b.id, [d.id], city.reserve || 0, unit?.id)
   }
-  if (civic(job)) {
-    if (!d.inv.length) return cmdCivic(w, f, role(job), { target: d.id, site: b.id })
-    d.pinJob = job
-    d.nextPost = { job, site: b.id }
-    return ''
-  }
+  if (civic(job)) return postWorker(w, f, d, b, role(job))
   const result = cmdEconomy(w, f, 'pinJob', { target: d.id, value: job })
   if (!result && !jobs(city)[job]) jobs(city)[job] = 2
   return result

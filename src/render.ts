@@ -23,19 +23,57 @@ import {
 import { Entity, Point, World, dist, live } from './model'
 import { Session } from './display'
 import { visible, known } from './vision'
-import { biome, flare, eclipse } from './regions'
+import { biome, flare } from './regions'
 import { buildings, goods } from './data'
 import { placement } from './economy'
 import { previewPlan } from './steward'
 import { closeRange, farRange, spellStats } from './mana'
 import { powerInfo } from './civic'
 const danger = '#ff806b'
+// Measure on sheet changes, not for each projected object. The panel can
+// expand and the HUD wraps at large text sizes.
+let observedSheet: HTMLElement | null = null
+let bounds: (Point & { top: number; bottom: number }) | undefined
+const sheetResize = new ResizeObserver(() => { bounds = undefined })
+export function playfield(s: Session, refresh = false) {
+  const sheet = s.v.panel && s.w ? document.getElementById('sheet') : null
+  if (!refresh && sheet && sheet === observedSheet && bounds) return bounds
+  const header = document.querySelector<HTMLElement>('#app header')
+  if (sheet !== observedSheet) {
+    sheetResize.disconnect()
+    observedSheet = sheet
+    if (sheet) sheetResize.observe(sheet)
+    if (header) sheetResize.observe(header)
+  }
+  const bottom = sheet?.offsetTop ?? document.querySelector<HTMLElement>('#app .orders')?.offsetTop ?? H
+  const top = header ? Math.min(header.offsetTop + header.offsetHeight, bottom) : 0
+  bounds = { top, bottom, x: W / 2, y: sheet ? (top + bottom) / 2 : H / 2 }
+  return bounds
+}
 export function center(s: Session) {
-  if (s.v.panel && s.w) {
-    if (W <= 700 && W < H) return { x: W / 2, y: H * 0.19 }
-    return { x: (W - Math.min(W - 20, Math.max(340, Math.min(W * 0.29, 450)))) / 2, y: H / 2 }
+  if (s.v.panel && s.w) return playfield(s)
+  if (observedSheet) {
+    sheetResize.disconnect()
+    observedSheet = null
   }
   return { x: W / 2, y: H / 2 }
+}
+export function revealSelection(s: Session) {
+  const { v, w } = s
+  const e = w?.entities[v.selected]
+  if (!w || !e || e.dead || !viewed(w, e)) return
+  const { top, bottom, x, y } = playfield(s, true)
+  const { camera } = v
+  const margin = Math.max(12, e.r * camera.z + 10)
+  // Pan only enough to put a hidden subject back in view.
+  const dx = (e.x - camera.x) * camera.z, dy = (e.y - camera.y) * camera.z
+  const over = (d: number, half: number) =>
+    Math.sign(d) * Math.max(0, Math.abs(d) - Math.max(0, half - margin))
+  const px = over(dx, x), py = over(dy, (bottom - top) / 2)
+  if (!px && !py) return
+  v.previousCamera = { ...camera }
+  camera.x += px / camera.z
+  camera.y += py / camera.z
 }
 export function screen(s: Session, p: Point) {
   const a = s.v.camera,
@@ -51,11 +89,12 @@ export function viewed(w: World, e: Entity) {
   const f = w.factions.p
   return e.owner === 'p' || (e.kind === 'resource' ? e.seen?.p !== undefined : visible(w, f, e))
 }
+const hitRadius = (e: Entity, zoom: number, pad: number) => Math.max(e.r * zoom + 5, pad)
 export function picks(s: Session, p: Point, r = 22) {
   const w = s.w!,
     z = s.v.camera.z
   return live(w)
-    .filter((e) => viewed(w, e) && dist(e, p) * z < Math.max(e.r * z + 5, r))
+    .filter((e) => dist(e, p) * z < hitRadius(e, z, r) && viewed(w, e))
     .sort((a, b) => dist(p, a) - dist(p, b))
 }
 function label(x: number, y: number, text: string, col = ivory, size = 11) {
@@ -256,7 +295,17 @@ function renderMap(s: Session, t: number, alpha: number) {
     seen = all.filter(
       (e) => Math.abs(e.x - cam.x) * z < W + 100 && Math.abs(e.y - cam.y) * z < H + 100 && viewed(w, e),
     )
-  const at = (p: Point) => screen(s, p)
+  const origin = center(s)
+  const at = (p: Point) => ({ x: origin.x + (p.x - cam.x) * z, y: origin.y + (p.y - cam.y) * z })
+  // A worker can leave the pointer even when the mouse is stationary.
+  if (v.hover) {
+    const target = w.entities[v.hover]
+    if (!target || target.dead || !viewed(w, target) ||
+        (v.hoverPoint && dist(at(target), v.hoverPoint) >= hitRadius(target, z, 12))) {
+      delete v.hover
+      delete v.hoverPoint
+    }
+  }
   sky({ x: cam.x * z, y: cam.y * z }, t)
   if (regional || v.panel === 'frontier') {
     for (const key of Object.keys(w.chunks ?? {})) {
@@ -477,6 +526,7 @@ function renderMap(s: Session, t: number, alpha: number) {
     }
     if (enemy && s.pref.insignia) line(x - 4, y + r + 5, x + 4, y + r + 5, danger, 2)
     if (active || v.pin === e.id || f.mark === e.id) outline(x, y, r + 7, active ? ivory : gold)
+    if (v.hover === e.id && !aim) outline(x, y, r + 11, f.color)
     if (e.hp < e.maxHp && e.kind !== 'resource') {
       line(x - 10, y + r + 10, x + 10, y + r + 10, '#344050', 2)
       line(x - 10, y + r + 10, x - 10 + (20 * e.hp) / e.maxHp, y + r + 10, danger, 2)
@@ -537,20 +587,6 @@ function renderMap(s: Session, t: number, alpha: number) {
       arc(x, y, 7, f.color, 1.5)
       label(x, y + 23, 'GOD', f.color)
     }
-  }
-  if (!v.panel && W > 900 && !aim && !regional && f.state === 'Alive') {
-    const b = known(w, f, cam) ? biome(w, cam) : 'Uncharted'
-    label(
-      W / 2,
-      H - 34,
-      b +
-        (b === 'Solar Reach' && eclipse(w) ? ' · Eclipse' : '') +
-        '   /   ' +
-        Math.round(cam.x) +
-        '  ' +
-        Math.round(cam.y),
-      '#8792a6',
-    )
   }
 }
 export function draw(s: Session, ms: number, p: Point, alpha: number) {

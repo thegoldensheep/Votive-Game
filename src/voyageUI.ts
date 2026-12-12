@@ -1,20 +1,22 @@
 import { Entity, ID, dist, live } from './model'
-import { ages, goods, buildings, uses, canMine, mineAge } from './data'
+import { ages, goods, buildings, uses, mineAge } from './data'
 import { codes, count } from './stock'
 import { bonus, way, rawBudget } from './civic'
 import { bills } from './discoveries'
-import { routes, store, candidates } from './frontier'
+import { routes, store, candidates, type Route } from './frontier'
 import { known, site, visible } from './vision'
 import { biome, eclipse, regionGuide, rift, solar, transit } from './regions'
 import { labor } from './labor'
 import { materialLink, supply } from './materialUI'
-import { canDirect } from './economy'
+import { contextOrders } from './orders'
 import { UI, attr, btn, esc, focus, nav } from './ui'
 
 const row = (s: string) => '<div class="row">' + s + '</div>'
 const card = (s: string) => '<div class="card">' + s + '</div>'
 const para = (s: string) => '<p>' + s + '</p>'
 const int = (n: number) => Math.round(n)
+const meter = (n: number, max: number) =>
+  max > 0 ? `<div class="meter" aria-hidden="true"><i style="width:${Math.min(100, 100 * n / max)}%"></i></div>` : ''
 function choose(key: string, name: string, items: string[][], selected: string) {
   return (
     '<label>' +
@@ -72,47 +74,41 @@ function resource(u: UI) {
   const { f, w, e } = u
   if (e.kind !== 'resource' || e.seen?.[f.id] === undefined) return para('No recorded reading.')
   const god = w.entities[f.god],
-    actor = w.entities[f.controlled] ?? god,
     target = e.id,
     scanned = e.scanned[f.id],
-    seen = visible(w, f, e)
-  const eligible = e.surveyed[f.id],
-    out: string[] = []
-  out.push(region(u, e))
-  const amount = seen ? e.stock : e.lastStock?.[f.id]
-  out.push('<h4>' + esc(e.name) + '</h4>')
-  out.push(para(uses[e.type as keyof typeof uses]))
-  if (mineAge[e.type] > f.age) out.push(para('Extraction unlocks in ' + ages[mineAge[e.type]] + '.'))
+    eligible = e.surveyed[f.id],
+    seen = visible(w, f, e),
+    amount = seen ? e.stock : e.lastStock?.[f.id],
+    g = e.type as keyof typeof goods
+  let reading = ''
   if (e.type === 'F') {
     const active = rift(w, e)
-    out.push(
-      para(
-        (active ? 'Active for ' : 'Reopens in ') +
-          Math.ceil(((active ? 1200 : 1800) - (w.tick % 1800)) / 20) +
-          ' s · 60 s bloom · Position a staffed Age IV collector within 80.',
-      ),
-    )
-  } else if (eligible) {
-    out.push(
-      para(
-        (seen ? 'Available' : 'At ' + int(e.seen[f.id] / 20) + ' s') +
-          ' · ' +
-          amount +
-          ' / ' +
-          e.cap +
-          '<br>Renewal ' +
-          Math.round(e.regen * 600) / 10 +
-          ' / min · ' +
-          Math.ceil((e.cap - amount) / e.regen) +
-          ' s to recover',
-      ),
-    )
-  } else out.push(para('Survey this deposit with the god or a scout before mining.'))
+    const seconds = Math.ceil(((active ? 1200 : 1800) - (w.tick % 1800)) / 20)
+    reading = `<h3>Flux bloom</h3><strong>${active ? 'Active for' : 'Reopens in'} ${seconds} s</strong>
+      <p>${eligible ? 'Place a staffed Age IV collector within 80 units.' : 'Survey the rift to place a collector.'}</p>`
+    if (eligible && f.age >= buildings.collector.age)
+      reading += btn('Place flux collector', 'aim', { action: 'place', params: { type: 'collector' }, label: buildings.collector.name })
+  } else {
+    reading = '<h3>Extraction</h3>'
+    if (!eligible) reading += para('Survey with the god or a scout before mining.')
+    else if (!Number.isFinite(amount)) reading += para('Outside sight · no stock reading.')
+    else {
+      // Fogged deposits only have a historical reading. Never estimate live stock from it.
+      const when = seen ? 'Available' : 'Last seen ' + int((w.tick - e.seen[f.id]) / 20) + ' s ago'
+      reading += `<strong>${amount} / ${e.cap}</strong> · ${when}${meter(amount, e.cap)}`
+      if (e.regen > 0)
+        reading += para('Renews ' + Math.round(e.regen * 600) / 10 + ' / min' +
+          (seen && amount < e.cap ? ' · ' + Math.ceil((e.cap - amount) / e.regen) + ' s to refill' : ''))
+    }
+    if (mineAge[e.type] > f.age) reading += para('Extraction unlocks in ' + ages[mineAge[e.type]] + '.')
+    reading += contextOrders(u)
+  }
+  const survey = ['<h3>Survey</h3>']
   if (scanned) {
-    out.push(para('Survey complete · ' + int(dist(e, w.entities[f.temple])) + ' from capital'))
-    if (site(w, f, e)) out.push(para('Viable settlement site') + row(nav('Compare sites', 'frontier')))
+    survey.push(para('Complete · ' + int(dist(e, w.entities[f.temple])) + ' units from capital'))
+    if (site(w, f, e)) survey.push(para('Viable settlement site') + row(nav('Compare sites', 'frontier')))
     if (e.type === 'O' && f.age >= 3)
-      out.push(
+      survey.push(
         row(
           btn('Mark site', 'aim', {
             action: 'propose',
@@ -121,22 +117,15 @@ function resource(u: UI) {
           }) + (f.outpost?.ore === e.id ? btn('Clear site', 'propose', { clear: true }) : ''),
         ),
       )
-  } else if (god.role === 'survey' && god.scan === e.id) out.push(para(esc(god.status)))
-  else out.push(btn('Send god to survey', 'survey', { target }, 'primary'))
-  out.push(
-    row(
-      (eligible && canMine(e.type, f.age)
-        ? canDirect(actor)
-          ? btn('Mine with ' + actor.name, 'dotOrder', { actor: actor.id, kind: 'mine', target }, 'primary')
-          : btn(actor === god ? 'Mine ' + goods[e.type as keyof typeof goods].toLowerCase() : 'Send god to mine',
-            'mine', { target }, 'primary')
-        : '') +
-        focus('Focus', target) +
-        btn(f.mark === target ? 'Unpin' : 'Pin', 'pinSurvey', { target }),
-    ),
-  )
-  out.push(row(materialLink(e.type as keyof typeof goods, 'Materials') + nav('All surveys', 'frontier') + nav('Transport', 'routes')))
-  return out.join('')
+  } else if (god.role === 'survey' && god.scan === e.id) survey.push(para(esc(god.status)))
+  else survey.push(para('Full survey · 3 mana'), btn('Send god to survey', 'survey', { target }, eligible ? '' : 'primary'))
+  survey.push(row(focus('Focus', target) + btn(f.mark === target ? 'Unpin' : 'Pin', 'pinSurvey', { target }) +
+    nav('All surveys', 'frontier')))
+  return `<div class="inspect-grid">
+    <section>${reading}</section>
+    <section>${survey.join('')}</section>
+    <section><h3>Uses</h3>${para(uses[g])}${row(materialLink(g, 'Materials') + nav('Transport', 'routes'))}</section>
+  </div><details><summary>Regional conditions</summary>${region(u, e)}</details>`
 }
 function expedition(u: UI, docks: Entity[], deposits: Entity[]) {
   const { w, f, view } = u
@@ -377,8 +366,63 @@ function comparison({ w, f }: UI, a: Entity, b: Entity, target: ID) {
   }
   return out.join('')
 }
+const allRoutes = () => btn('All routes', 'panel', { panel: 'routes', all: true })
+
+function routeOverview(u: UI, r: Route) {
+  const { w, f } = u
+  const a = w.entities[r.a], b = w.entities[r.b], target = r.id
+  const recent = r.shots.reduce((n, t, i) => (i % 2 && r.shots[i - 1] > w.tick - 1200 ? n + t : n), 0)
+  const crew = r.crew.map((id) => w.entities[id]).filter((e) => e && !e.dead && e.route === target)
+  const lead = crew[0]
+  const inTransit = crew.reduce((total, e) => total + count(e.inv), 0)
+  const status = r.retire ? 'Returning' : r.paused ? 'Suspended' : !lead ? 'Needs a carrier' : r.status
+  const policy = r.founding
+    ? b.built ? 'Colony founded' : b.dead ? 'Founding interrupted' : 'Founding · ' + b.status
+    : goods[r.g] + ' · keep ' + r.keep + ' at origin' + (r.back ? ' · ' + goods[r.back] + ' back' : '')
+  const stock = r.founding ? count(b.inv) : count(b.inv, r.g)
+  const goal = r.founding ? 88 : r.goal
+  const progress = r.retire ? '' :
+    `<strong>${esc(stock)} / ${goal}</strong> ${r.founding ? 'goods at foundation' : 'at destination'}${meter(stock, goal)}`
+  const escort = lead && !r.retire
+    ? (f.companies ?? [])
+        .filter((c: any) => c.members.length > 0)
+        .map((c: any) => btn(c.name + ' escort ' + lead.name, 'objective', {
+          company: c.id, target: lead.id, x: lead.x, y: lead.y, objective: 'Escort', stance: 'Balanced',
+        }))
+        .join('')
+    : ''
+  const extra = r.retire ? '' : row(
+    btn('Set waypoint', 'aim', { action: 'waypoint', params: { target }, label: 'Via this point' }) +
+    (r.waypoint ? btn('Direct', 'waypoint', { target, clear: true }) : '') + nav('Escort', 'army') + escort,
+  ) + comparison(u, a, b, target)
+  const carriers = crew.map((e) => btn(e.name + ' · ' + e.status, 'follow', { id: e.id })).join('')
+  const controls = r.retire ? '' : btn(r.paused ? 'Resume' : 'Suspend', 'suspend', { target }) +
+    btn('Recall', 'withdraw', { target })
+  const metrics = para(esc(r.loads + ' loads · ' + recent + ' goods in last 60 s · ' + inTransit + ' in transit'))
+  return `<div class="inspect-grid" id="route-${esc(target)}">
+    <section><h3>${esc(a.name)} → ${esc(b.name)}</h3>
+      <strong>${esc(status)}</strong>
+      ${row(controls + (u.view.routeFocus ? allRoutes() : ''))}
+      ${row(focus('Origin', r.a) + focus('Destination', r.b))}
+    </section>
+    <section><h3>Cargo</h3>${para(esc(policy))}${progress}${metrics}</section>
+    <section><h3>Carriers · ${crew.length}${r.lost ? ' · ' + esc(r.lost) + ' lost' : ''}</h3>
+      ${r.retire ? '' : btn('Add carrier', 'crew', { target }, '', crew.length >= 12)}
+      ${carriers ? row(carriers) : ''}
+    </section>
+  </div>
+  ${extra || r.last || r.longest ? `<details><summary>Route details</summary>
+    ${r.last ? para(esc(r.last)) : ''}
+    ${r.longest ? row(focus('Slowest leg · ' + int(r.longest.ticks / 20) + ' s', r.longest.id)) : ''}
+    ${extra}</details>` : ''}`
+}
+
 function service(u: UI) {
   const { f, w, view } = u
+  if (view.routeFocus) {
+    const route = routes(w).find((r) => r.f === f.id && r.id === view.routeFocus && !r.closed)
+    return route ? routeOverview(u, route) : para('This route has ended.') + allRoutes()
+  }
   const own = live(w, f.id),
     stores = own.filter((e) => store(f, e))
   const out = [row(nav('Explore & found', 'frontier') + nav('Industry', 'buildings'))]
@@ -411,81 +455,8 @@ function service(u: UI) {
     )
   }
   for (const r of routes(w).filter((r) => r.f === f.id)) {
-    const a = w.entities[r.a],
-      b = w.entities[r.b],
-      target = r.id
-    const name = a.name + ' → ' + b.name
-    if (u.q && !name.toLowerCase().includes(u.q.toLowerCase())) continue
-    const n = r.shots.reduce((n, t, i) => (i % 2 && r.shots[i - 1] > w.tick - 1200 ? n + t : n), 0)
-    const lead = w.entities[r.crew[0]]
-    const escort = lead
-      ? (f.companies ?? [])
-          .filter((c: any) => c.members.length > 0)
-          .map((c: any) =>
-            btn(c.name + ' escort ' + lead.name, 'objective', {
-              company: c.id,
-              target: lead.id,
-              x: lead.x,
-              y: lead.y,
-              objective: 'Escort',
-              stance: 'Balanced',
-            }),
-          )
-          .join('')
-      : ''
-    out.push(
-      card(
-        '<h3 id="route-' +
-          esc(target) +
-          '">' +
-          esc(name) +
-          '</h3>' +
-          para(
-            (r.founding
-              ? 'Founding · ' + count(b.inv) + ' / 88 · ' + esc(b.status)
-              : goods[r.g] +
-                ' to ' +
-                r.goal +
-                ' · retain ' +
-                r.keep +
-                (r.back ? ' · ' + goods[r.back] + ' back' : '')) +
-              '<br>' +
-              r.loads +
-              ' loads · ' +
-              n +
-              ' in last 60 s · ' +
-              r.lost +
-              ' lost',
-          ) +
-          para(esc(r.retire ? 'Returning' : r.paused ? 'Suspended' : r.status)) +
-          (r.last ? para(esc(r.last)) : '') +
-          (r.longest ? row(focus('Slowest leg · ' + int(r.longest.ticks / 20) + ' s', r.longest.id)) : '') +
-          (escort ? row(escort) : '') +
-          row(
-            r.crew
-              .map((id) => btn(w.entities[id].name + ' · ' + w.entities[id].status, 'follow', { id }))
-              .join(''),
-          ) +
-          (!r.retire
-            ? row(
-                btn(r.paused ? 'Resume' : 'Suspend', 'suspend', { target }) +
-                  btn('Add carrier', 'crew', { target }) +
-                  btn('Recall', 'withdraw', { target }),
-              ) +
-              row(
-                btn('Set waypoint', 'aim', {
-                  action: 'waypoint',
-                  params: { target },
-                  label: 'Via this point',
-                }) +
-                  (r.waypoint ? btn('Direct', 'waypoint', { target, clear: true }) : '') +
-                  nav('Escort', 'army'),
-              )
-            : '') +
-          row(focus('Origin', r.a) + focus('Destination', r.b)) +
-          (!r.retire ? comparison(u, a, b, target) : ''),
-      ),
-    )
+    const name = w.entities[r.a].name + ' → ' + w.entities[r.b].name
+    if (!u.q || name.toLowerCase().includes(u.q.toLowerCase())) out.push(card(routeOverview(u, r)))
   }
   if (stores.length < 2) return out.join('') + para('Build a depot to move surplus between stores.')
   const a = stores.find((e) => e.id === view.source) ?? stores[0],

@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createWorld } from '../src/sim'
+import { hallOverview } from '../src/civicPanel'
 import { spawn, Good, Lot, Entity } from '../src/model'
 import {
   onBuild,
@@ -196,6 +197,56 @@ describe('capability evidence', () => {
   })
 })
 describe('civic life', () => {
+  it('shows shared research progress and queue controls separately from each hall’s staff', () => {
+    const { w, f, t, make, dot, issue, tick } = society()
+    const west = make('hall'), east = make('hall')
+    const inspect = (e: Entity, view = {}) =>
+      hallOverview({ w, f, e, city: t, panel: 'inspect', selected: e.id, q: '', filter: '', view })
+    f.age = 2
+    dot.name = 'Reed <A>'
+    expect(inspect(west)).toContain('No active research')
+    expect(issue('learn', 'i1')).toBe('')
+    expect(issue('learn', 'i2')).toBe('')
+    expect(issue('learn', 's1')).toBe('')
+    expect(inspect(west)).toContain('No active researchers')
+    expect(issue('study', dot.id, { site: west.id })).toBe('')
+    tick(20)
+    f.knowledge = 5
+    const body = inspect(west)
+    expect(body).toContain('Efficient holds')
+    expect(body).toContain('+1 worker capacity')
+    expect(body).toContain('5/20 knowledge · +0.5/s')
+    expect(body).toContain('width:25%')
+    expect(body).toContain('30 s left')
+    expect(body).toContain('3/3 including current')
+    expect(body).toContain('Move Smelting rhythm earlier')
+    expect(body).toContain('Remove Shared quarters')
+    expect(body).toContain('Browse research')
+    expect(body).toContain('Reed &#60;A&#62;')
+    expect(body).toContain('Release to Auto')
+    expect(inspect(east)).not.toContain('Release to Auto')
+    expect(inspect(east)).toContain('All researchers · 1')
+    expect(inspect(east, { allResearchers: east.id })).toContain('Reed &#60;A&#62;')
+    expect(issue('unlearnQueue', 'i1')).toBe('')
+    expect(inspect(east)).toContain('Needs Efficient holds')
+    expect(f.knowledge).toBe(5)
+  })
+  it('shows missing temple crystals instead of predicting a spell will complete without them', () => {
+    const { w, f, t, make, issue, lot } = society()
+    const e = make('hall')
+    f.age = 3
+    f.knowledge = 120
+    f.tech = ['ember2']
+    expect(issue('learn', 'ember3')).toBe('')
+    const inspect = () =>
+      hallOverview({ w, f, e, city: t, panel: 'inspect', selected: e.id, q: '', filter: '', view: {} })
+    expect(inspect()).toContain('Ember III')
+    expect(inspect()).toContain('48 damage')
+    expect(inspect()).toContain('0/2 Ember crystal at temple')
+    expect(inspect()).not.toContain('No active researchers')
+    t.inv.push(lot('R', 2))
+    expect(inspect()).toContain('Ready')
+  })
   it('finds least-cost backfill and grants four full paths', () => {
     expect(pathCost(pathTo('g5', []))).toBe(8270)
     expect(pathTo('g3', ['l2', 'i2'])).toEqual(['g3'])
