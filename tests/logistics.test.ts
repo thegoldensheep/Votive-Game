@@ -8,6 +8,8 @@ function setup() {
   const f = w.factions.p,
     home = w.entities[f.temple],
     god = w.entities[f.god]
+  f.autoSpawn = false // These scenarios control the exact crew and iron supply.
+  command(w, 'hold')
   const resources = live(w).filter((e) => e.kind === 'resource')
   const ore = resources.find((e) => e.type === 'O')!
   const worker = () => spawn(w, { x: 35, y: 0, kind: 'dot', owner: f.id, home: f.temple })
@@ -16,7 +18,7 @@ function setup() {
   return { w, f, home, god, ore, worker, resources, order }
 }
 
-it('requires an explicit god survey per deposit and the material unlock, including automatic workers', () => {
+it('requires a god survey per deposit and the material unlock, including automatic workers', () => {
   const { w, f, home, god, resources, worker, order } = setup()
   const dot = worker()
   step(w, 200)
@@ -65,14 +67,14 @@ it('recovers an exhausted god through construction and feeding, while restrictin
   god.x = 500
   expect(command(w, 'rekindle')).toBe('')
   expect(command(w, 'move', { x: 40, y: 0 })).toBeTruthy()
-  step(w, 150)
+  for (let i = 0; i < 150 && god.task; i++) step(w)
   expect(dist(god, home)).toBeLessThan(45)
   const x = god.x
   expect(command(w, 'move', { x: 80, y: 0 })).toBe('')
   step(w, 20)
   expect(god.x).toBe(x)
   expect(order('survey', ore)).toBe('')
-  step(w, 100)
+  for (let i = 0; i < 100 && god.task; i++) step(w)
   expect(order('mine', ore)).toBe('')
   step(w, 200)
   expect(god.inv.O).toBe(16)
@@ -83,7 +85,7 @@ it('recovers an exhausted god through construction and feeding, while restrictin
   expect(command(w, 'build', { type: 'ironPlant', x: -80, y: 0 })).toBe('')
   const plant = live(w).find((b) => b.type === 'ironPlant')!
   expect(order('assist', plant)).toBe('')
-  step(w, 200)
+  for (let i = 0; i < 200 && god.task; i++) step(w)
   expect(plant.built).toBe(true)
   expect(god.inv.O).toBe(8)
   expect(order('unload', plant)).toBe('')
@@ -106,7 +108,7 @@ it('charges only actual flight and cargo transfer and supports redirecting a wor
   step(w, 5)
   expect(home.inv).toEqual({})
   expect(god.inv.O).toBe(4)
-  step(w, 30)
+  for (let i = 0; i < 30 && god.task; i++) step(w)
   expect(god.inv).toEqual({})
   expect(home.inv.O).toBe(4)
   expect(f.charge).toBeCloseTo(98.5 - 22 * 0.025)

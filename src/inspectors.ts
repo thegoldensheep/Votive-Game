@@ -79,7 +79,7 @@ function deposit(w: World, e: Entity, actor: Entity) {
     ${
       !mining
         ? `<div class="row">${action('Navigation', 'Mine with God', 'mine', { target }, 'primary')}${worker ? btn('Mine with ' + actor.name, 'mine', { actor: actor.id, target }) : ''}</div>
-      <p>Workers can mine automatically. God mines two units per second for one mana each.</p>`
+      <p>God and workers can mine automatically. God mines two units per second for one mana each.</p>`
         : locked
           ? '<p>Requires ' + unlock + ' extraction.</p>' + go('Atom', 'View research', 'research')
           : ''
@@ -92,13 +92,15 @@ function unit(w: World, e: Entity) {
     worker = e.dotType === 'worker' && !e.post,
     actor = e.id
   const { blocked, autoBlocked, near, iron, duration, remaining } = spawnStatus(w)
+  const returning = e.task?.kind === 'rekindle'
   const status = `<section><h3>${god ? 'Divine work' : title(e.dotType) + ' · Level ' + ranks[e.level - 1]}</h3>
     <strong>${esc(output(w, e))}</strong>
-    ${god ? '<p>2× base mining and construction speed</p>' : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
+    ${god ? '<p>God helps build marked sites automatically. Your orders take priority.</p><small>2× base mining and construction speed</small>' : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
     ${divineControls(w, e)}
     ${(e.courses || []).map((c) => '<small>' + courses[c] + '</small>').join('')}
     <div class="row">${locate(e)}${action('Star', 'Follow', 'follow', { id: e.id })}
-    ${god && e.task ? btn('Stop', 'auto', { actor }) : !god && worker ? btn('Auto', 'auto', { actor }) : ''}</div>
+    ${god && (e.task?.kind !== 'hold' || e.task.resumeAt) ? btn('Stop', 'hold', { actor }, '', returning) : ''}
+    ${(god ? e.task?.manual : worker) ? btn('Auto', 'auto', { actor }, '', returning) : ''}</div>
     ${
       god || worker
         ? `<small>Cargo ${cargo(e)}/${capacity(w, e)} · ${manifest(e.inv)}</small>

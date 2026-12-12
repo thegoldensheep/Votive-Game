@@ -17,7 +17,7 @@ it('starts with only the god and temple and only the god can pay for a birth', (
   expect(live(w, 'p')).toEqual([home, god])
   expect(population(w)).toEqual({ dots: 0, beds: 6 })
   expect(f.charge).toBe(100)
-  expect(f.autoSpawn).toBe(false)
+  expect(f.autoSpawn).toBe(true)
   god.inv.O = 16
   expect(command(w, 'birth')).toMatch(/ingots/)
   god.inv.Fe = 1
@@ -58,7 +58,6 @@ it('shares the exact cooldown across toggles, saves, manual and automatic spawni
   const { w, home } = setup()
   home.inv.Fe = 12
   expect(command(w, 'birth')).toBe('')
-  expect(command(w, 'autoSpawn', { enabled: true })).toBe('')
   step(w, 399)
   expect(spawnStatus(w).remaining).toBe(1)
   expect(command(w, 'birth')).toBeTruthy()
@@ -73,9 +72,9 @@ it('shares the exact cooldown across toggles, saves, manual and automatic spawni
   expect(restored.factions.p.lastSpawn).toBe(800)
 })
 
-it('waits for resources or an available bed without accumulating extra spawns', () => {
+it('auto-spawns by default and waits for resources or a bed without accumulating extra spawns', () => {
   const { w, f, home } = setup()
-  command(w, 'autoSpawn', { enabled: true })
+  command(w, 'hold')
   step(w, 500)
   expect(f.charge).toBe(100)
   home.inv.Fe = 25
@@ -104,17 +103,47 @@ it('waits for resources or an available bed without accumulating extra spawns', 
   expect(home.inv.Fe).toBe(11)
 })
 
-it('reserves construction materials from automatic births and allows a deliberate override', () => {
+it('keeps auto-spawn disabled across a save until explicitly re-enabled', () => {
   const { w, home } = setup()
+  home.inv.Fe = 2
+  expect(command(w, 'autoSpawn', { enabled: false })).toBe('')
+  const restored = decodeSnapshot(encodeSnapshot(w)).world
+  step(restored)
+  expect(population(restored).dots).toBe(0)
+  expect(command(restored, 'autoSpawn', { enabled: true })).toBe('')
+  step(restored)
+  expect(population(restored).dots).toBe(1)
+})
+
+it('reserves construction materials after the first worker and allows a deliberate override', () => {
+  const { w, home } = setup()
+  command(w, 'hold')
+  expect(command(w, 'build', { type: 'hall', x: -65, y: 15 })).toBe('')
   home.inv.Fe = 6
-  expect(command(w, 'birth')).toBe('')
-  expect(command(w, 'autoSpawn', { enabled: true })).toBe('')
+  step(w)
+  expect(population(w).dots).toBe(1)
   const worker = live(w, 'p').find((e) => e.kind === 'dot')!
   expect(command(w, 'move', { actor: worker.id, x: 1, y: 1 })).toBe('')
-  expect(command(w, 'build', { type: 'house', x: -65, y: 15 })).toBe('')
   step(w, 401)
   expect(spawnStatus(w).autoBlocked).toMatch(/construction/)
   expect(population(w).dots).toBe(1)
   expect(command(w, 'birth')).toBe('')
   expect(home.inv.Fe).toBe(2)
+})
+
+it('auto-spawns from surplus stock without consuming an incoming construction delivery', () => {
+  const { w, god, home } = setup()
+  spawn(w, { kind: 'dot', owner: 'p', home: home.id, x: 0, y: 0 })
+  expect(command(w, 'build', { type: 'house', x: -65, y: 15 })).toBe('')
+  const site = live(w, 'p').find((e) => e.type === 'house')!
+  god.inv.Fe = 4
+  expect(command(w, 'assist', { target: site.id })).toBe('')
+  step(w)
+  expect(spawnStatus(w).autoBlocked).toMatch(/construction/)
+  expect(population(w).dots).toBe(1)
+  home.inv.Fe = 2
+  step(w)
+  expect(population(w).dots).toBe(2)
+  expect(home.inv.Fe).toBe(0)
+  expect(god.inv.Fe).toBe(4)
 })

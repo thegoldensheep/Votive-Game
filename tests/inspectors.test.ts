@@ -16,6 +16,25 @@ function place(w: World, type: string) {
   })
 }
 
+it('keeps automatic work controls separate from auto-spawn in God’s panel', () => {
+  const w = createWorld()
+  const god = w.entities[w.factions.p.god]
+  const panel = () => inspect(w, god, god)
+  expect(panel()).toContain('data-a="hold"')
+  expect(panel()).not.toContain('data-a="auto"')
+  expect(command(w, 'hold', { actor: god.id })).toBe('')
+  expect(panel()).toContain('Holding position')
+  expect(panel()).toContain('data-a="auto"')
+  expect(panel()).not.toContain('data-a="hold"')
+  expect(panel()).toContain('Auto-spawn · On')
+  expect(command(w, 'auto', { actor: god.id })).toBe('')
+  expect(panel()).toContain('data-a="hold"')
+  w.factions.p.charge = 0
+  expect(command(w, 'rekindle')).toBe('')
+  expect(panel()).toMatch(/data-a="hold"[^>]*disabled/)
+  expect(panel()).not.toContain('data-a="auto"')
+})
+
 it('shows separate raw and processed stock and confirms dedication to a single good', () => {
   const w = createWorld()
   const store = place(w, 'storehouse')

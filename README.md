@@ -6,11 +6,10 @@ A real-time, single-player settlement game. Begin with one temple, one god, 100 
 
 ## First Light
 
-1. Select the nearby iron deposit. **Survey with God**, then select it again and **Mine with God**. Wait for 16 ore. Every deposit needs its own survey.
-2. Select **Build → Place Iron Processor**. Place it close to the mine, select the outline and choose **Help with God**. Construction uses eight raw ore.
-3. Select your completed processor and **Feed with God**. It turns four ore into one ingot every eight seconds. After two batches, choose **Spawn dot** for two iron ingots and eight mana.
-4. Assign a worker to a prayer seat at the temple and ponder **Revelation**. If you converted your only worker, mine more iron with God and feed the processor again. A second processor helps keep construction moving while you expand.
-5. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction**, survey copper and build its processor. Houses add six beds. Build a storehouse before your temple fills.
+1. Choose **Build → Place Iron Processor** and put it near the iron deposit. You can do this immediately. God surveys the deposit, mines the ore and uses eight ore to build the processor.
+2. God feeds the processor and returns to mining. It turns four ore into one ingot every eight seconds. **Auto-spawn** starts on in new worlds, so two iron ingots and eight mana bring your first worker to life automatically.
+3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
+4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 
 **Rekindle** helps a stranded god complete the opening before the first worker arrives. Its reserve cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
 
@@ -64,7 +63,9 @@ Build a second Science Hall and specialize it in Military science. Patrols safel
 
 ## Controls and saves
 
-Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Right-click a deposit or construction site for a quick order. **Auto** returns a worker to automatic duties. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
+Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Right-click a deposit or construction site for a quick order. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
+
+God finishes your direct orders before resuming automatic work. After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
 Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Version 4 starts fresh. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 

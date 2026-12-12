@@ -1,7 +1,8 @@
 import { dist, live, log, spawn, type World } from './model'
 import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './data'
 import { populate, discover } from './regions'
-import { cmdEconomy, tickEconomy, spendStock, stored, reserved } from './economy'
+import { activeSite, needs, reserved } from './construction'
+import { cmdEconomy, tickEconomy, spendStock, stored, population } from './economy'
 import { ascend } from './ascension'
 import { cmdDivine, tickDivine } from './divine'
 import { cmdProgression, tickProgression } from './progression'
@@ -36,7 +37,7 @@ export function createWorld(o: Options = {}): World {
         charge: 100,
         kindling: 0,
         lastSpawn: null,
-        autoSpawn: false,
+        autoSpawn: true,
         levels: {},
         progress: {},
         ponder: '',
@@ -71,15 +72,7 @@ export function createWorld(o: Options = {}): World {
   return w
 }
 
-export function population(w: World) {
-  let dots = 0,
-    beds = 0
-  for (const e of live(w, 'p')) {
-    if (e.kind === 'dot') dots++
-    if (e.kind === 'building' && e.built) beds += buildings[e.type].beds * (e.upgraded ? 2 : 1)
-  }
-  return { dots, beds }
-}
+export { population }
 
 // Both manual and automatic spawning use this precise stock and cooldown calculation.
 export function spawnStatus(w: World) {
@@ -104,16 +97,18 @@ export function spawnStatus(w: World) {
   if (remaining) blocked.push('Ready in ' + Math.ceil(remaining / 20) + 's')
   // Hold construction stock for workers, but never stop the player from
   // explicitly spending it, or prevent the first worker from spawning.
-  const protectedIron =
-    near && dots && live(w, 'p').some((e) => e.kind === 'dot' && e.dotType === 'worker')
-      ? reserved(w, 'Fe')
-      : 0
+  const hasWorker = dots > 0 && live(w, 'p').some((e) => e.kind === 'dot' && e.dotType === 'worker')
+  const site = g.task?.kind === 'assist' && g.task.target && w.entities[g.task.target]
+  const inTransit = hasWorker && site && activeSite(site) ? Math.min(cargo, needs(site, 'Fe')) : 0
+  const autoCargo = cargo - inTransit
+  const protectedIron = near && hasWorker ? reserved(w, 'Fe') : inTransit
   const autoBlocked =
-    iron >= spawnIron && iron - protectedIron < spawnIron && cargo < spawnIron
+    iron >= spawnIron && iron - protectedIron < spawnIron && autoCargo < spawnIron
       ? 'Iron reserved for construction'
       : ''
   return {
     autoBlocked,
+    autoCargo,
     protectedIron,
     blocked: blocked.join(' · '),
     duration,
@@ -130,10 +125,10 @@ function birth(w: World, automatic = false): string {
   const f = w.factions.p,
     g = w.entities[f.god],
     home = w.entities[f.temple]
-  const { blocked, autoBlocked, cargo, dots } = spawnStatus(w)
+  const { blocked, autoBlocked, cargo, autoCargo, dots } = spawnStatus(w)
   if (blocked) return blocked
   if (automatic && autoBlocked) return autoBlocked
-  const held = Math.min(spawnIron, cargo)
+  const held = Math.min(spawnIron, automatic ? autoCargo : cargo)
   if (held < spawnIron && !spendStock(w, { Fe: spawnIron - held })) return 'Need iron ingots'
   if (held) g.inv.Fe = cargo - held
   f.charge = Math.max(0, f.charge - spawnMana)

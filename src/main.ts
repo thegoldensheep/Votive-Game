@@ -231,7 +231,7 @@ function selectActor(id: string) {
 function action(type: string, p: any = {}) {
   const w = s.w!
   if (s.readOnly) return false
-  const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto'].includes(type)
+  const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto', 'hold'].includes(type)
   if (!s.speed) {
     s.v.plans.push({ type, p })
     notify('Planned · ' + type + ' on resume')

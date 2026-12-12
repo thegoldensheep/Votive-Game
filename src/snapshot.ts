@@ -56,6 +56,12 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
     'job owner',
   )
   requireValid(optionalFlag(task.manual) && optionalFlag(task.returning), 'job options')
+  if (task.resumeAt !== undefined)
+    requireValid(
+      e.kind === 'god' && task.kind === 'hold' && task.manual && natural(task.resumeAt) &&
+        task.resumeAt > w.tick && task.resumeAt <= w.tick + divineWork.moveHoldSeconds * 20,
+      'automatic work timer',
+    )
   const target = task.target && id(task.target) ? w.entities[task.target] : undefined
   requireValid(task.good === undefined || item(task.good), 'cargo type')
   requireValid(

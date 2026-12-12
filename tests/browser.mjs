@@ -44,11 +44,11 @@ async function play(width, height, phone) {
     await fits()
     await press('Time')
     await press('4×')
-    await clickMap(98, -26)
-    await press('Survey with God')
-    await page.getByText('Survey complete', { exact: true }).first().waitFor()
-    await clickMap(98, -26)
-    await press('Mine with God')
+    assert.equal(await page.getByRole('switch').getAttribute('aria-checked'), 'true')
+    await press('God cargo')
+    await press('Stop')
+    await press('God cargo')
+    await press('Auto')
     await page.getByText('16/24', { exact: true }).waitFor()
     assert(await button('Spawn dot').isDisabled(), 'Raw ore cannot spawn a worker')
     await press('Build')
@@ -56,16 +56,7 @@ async function play(width, height, phone) {
     await press('Place Iron Processor')
     await clickMap(57, 18)
     if (phone) await press('Confirm')
-    const openProcessor = async () => {
-      await press('Menu')
-      await press('Buildings')
-      await press('Iron Processor')
-    }
-    await openProcessor()
-    await press('Help with God')
-    await openProcessor()
-    await press('Feed with God')
-    await press('Spawn dot')
+    await button('Population').filter({ hasText: '1/6' }).waitFor()
     await press('Spellbook')
     await page.getByText('One-Way Gate', { exact: true }).waitFor()
     await fits()
@@ -86,6 +77,8 @@ async function play(width, height, phone) {
     await press('Ponder')
     await press('Close')
     await press('God cargo')
+    await page.getByRole('switch').click()
+    assert.equal(await page.getByRole('switch').getAttribute('aria-checked'), 'false')
     await page.getByRole('switch').click()
     await press('Close')
     await press('Build')
@@ -125,6 +118,9 @@ async function play(width, height, phone) {
     const world = fixture.world
     const f = world.factions.p
     f.autoSpawn = false
+    // Keep the offering available while the Science Hall is still marked.
+    world.entities[f.god].task = { kind: 'hold', manual: true }
+    world.entities[f.god].status = 'Holding position'
     f.charge = 100
     f.ponder = ''
     f.progress = {}

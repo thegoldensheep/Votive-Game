@@ -25,6 +25,7 @@ export interface Task {
   progress?: number
   returning?: boolean
   manual?: boolean
+  resumeAt?: number
 }
 export interface Training {
   course: string

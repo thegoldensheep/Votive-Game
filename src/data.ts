@@ -117,6 +117,7 @@ export const divineWork = {
   speed: 125,
   capacity: 24,
   recovery: 40,
+  moveHoldSeconds: 15,
 }
 export const miningTech: Partial<Record<Good, string>> = {
   C: 'copper',

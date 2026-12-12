@@ -137,13 +137,13 @@ export interface Session {
 }
 
 const guide = `<h3>Age I · First Light</h3>
-<p>Select the iron deposit beside God. Choose <strong>Survey with God</strong>, then select the deposit again to mine. Place an Iron Processor in Build. Select its outline and help with God to supply eight raw ore and finish construction.</p>
-<p>Feed the plant another eight ore. Each batch takes eight seconds and produces one ingot from four ore. Once you have two iron ingots and eight mana, choose <strong>Spawn dot</strong>. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
+<p>Choose <strong>Build → Place Iron Processor</strong> and put it near the iron deposit. God surveys and mines nearby iron, builds the processor with eight ore, then returns to mining and feeds the plant.</p>
+<p>The processor turns four ore into one ingot every eight seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
 <h3>Build a community</h3>
-<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. Keep mining with God until you have another worker.</p>
+<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. God helps build new sites as you place them.</p>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity from 160 to 240. Ore and ingots are separate items.</p>
 <h3>Unlock copper</h3>
-<p>Place a Science Hall, assign a scientist and research copper extraction. Survey a copper deposit, mine it, then build a Copper Processor from raw copper. Turn off auto-spawn when saving ingots for new buildings.</p>
+<p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
 <h3>Prepare for Ascension</h3>
 <p>Send dots to school for one level at a time. Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Assign junior scientists a fallback project while others study advanced topics.</p>
 <p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open the temple’s Ascension checklist to track your next milestones and choose a permanent gift.</p>
@@ -151,7 +151,8 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
 <p>Send patrols to explore. Find known ruins under Focus. Ruin guardians remain peaceful until challenged. Send up to four military dots, cast spells and retreat if needed. Injured dots recover at the temple.</p>
 <h3>Navigate</h3>
-<p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order. Use Auto to return a worker to its own tasks.</p>
+<p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
+<p>God follows your orders first, then resumes automatic work. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
 <p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement.</p>`
 
 const titles: Record<string, string> = {
@@ -296,7 +297,7 @@ function hint(w: World) {
     if (status.dots >= status.beds) {
       const site = own.find((b) => b.type === 'house' && !b.built)
       return site
-        ? target('Hammer', 'Help build the house', site.id)
+        ? target('Hammer', 'Check house construction', site.id)
         : go('Home', 'Build a house for more dots', 'build')
     }
     if (!status.blocked)
@@ -305,48 +306,26 @@ function hint(w: World) {
       return target('Landmark', 'Return to temple range to spawn', home.id)
     if (status.iron >= spawnIron) return target('Sparkles', status.blocked, god.id)
 
-    const iron = live(w)
-      .filter((b) => b.seen && b.type === 'O')
-      .sort((a, b) => Number(b.surveyed) - Number(a.surveyed) || dist(a, home) - dist(b, home))[0]
     const plant =
       own.find((b) => b.type === 'ironPlant' && b.built) || own.find((b) => b.type === 'ironPlant')
-    const carried = god.inv.O || 0
-    const ore = carried + (plant?.inv.O || 0) + stored(w, 'O')
-    if (god.task?.kind === 'survey')
-      return target('Eye', 'Surveying ' + w.entities[god.task.target!].name, god.id)
-    if (god.task?.kind === 'mine')
-      return target('Navigation', 'Gathering ore · ' + carried + ' in cargo', god.id)
-    if (!plant && ore >= 8) return go('Hammer', 'Build an Iron Processor', 'build')
-    if (plant && !plant.built && ore >= 8)
-      return target('Hammer', 'Help build the Iron Processor with God', plant.id)
-    if (plant?.built) {
-      if ((plant.inv.O || 0) >= 4)
-        return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
-      if (carried) return target('Layers', 'Feed the Iron Processor with God', plant.id)
-    }
-    if (iron)
-      return target(
-        'Eye',
-        iron.surveyed ? 'Mine ' + (plant?.built ? 8 : 16) + ' ore with God' : 'Survey the nearby iron ore',
-        iron.id,
-      )
+    if (god.task?.kind === 'hold') return target('Navigation', god.task.resumeAt ? god.status : 'Select God to resume work', god.id)
+    if (!plant) return go('Hammer', 'Build an Iron Processor', 'build')
+    if (!plant.built) return target('Hammer', 'Iron Processor · ' + plant.status, plant.id)
+    if ((plant.inv.O || 0) >= 4)
+      return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
+    return target('Layers', 'Iron Processor · ' + (plant.inv.O || 0) + ' / 4 ore', plant.id)
   }
   if (!own.some((d) => d.dotType === 'faith' && d.post))
     return target('Triangle', 'Assign a dot to prayer', f.temple)
   if (f.autoSpawn && status.autoBlocked) return go('Hammer', status.autoBlocked, 'buildings')
   const hall = own.find((b) => b.type === 'hall')
   if (!hall) return go('Hammer', 'Build a Science Hall', 'build')
-  if (!hall.built) return target('Hammer', 'Help build the Science Hall', hall.id)
+  if (!hall.built) return target('Hammer', 'Check Science Hall construction', hall.id)
   if (!own.some((d) => d.dotType === 'scientist' && d.post))
     return target('Hexagon', 'Assign a scientist', hall.id)
   if (!hall.project && !f.levels.copper) return go('Atom', 'Research copper extraction', 'research')
-  if (f.levels.copper && !own.some((b) => b.type === 'copperPlant')) {
-    const copper = live(w)
-      .filter((b) => b.seen && b.type === 'C')
-      .sort((a, b) => Number(b.surveyed) - Number(a.surveyed) || dist(a, home) - dist(b, home))[0]
-    if (copper && !copper.surveyed) return target('Eye', 'Survey copper ore', copper.id)
+  if (f.levels.copper && !own.some((b) => b.type === 'copperPlant'))
     return go('Hammer', 'Build a Copper Processor', 'build')
-  }
   if (!own.some((b) => b.type === 'storehouse'))
     return go('Boxes', 'Expand storage with a storehouse', 'build')
   if (f.age === 1 && f.levels.mastery && f.levels.rite) return go('Star', 'Check Ascension offering', 'ages')

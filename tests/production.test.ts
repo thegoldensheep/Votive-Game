@@ -9,6 +9,8 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 function setup() {
   const w = createWorld()
   const f = w.factions.p
+  f.autoSpawn = false // Keep output and cargo available for inventory assertions.
+  command(w, 'hold')
   const home = w.entities[f.temple]
   const god = w.entities[f.god]
   const base = { x: 60, y: 0, owner: 'p', home: home.id }
@@ -36,11 +38,11 @@ it('can restart a cold processor even after depositing every piece of starter or
   expect(command(w, 'build', { type: 'ironPlant', x: 57, y: 13 })).toBe('')
   const plant = live(w, 'p').find((e) => e.type === 'ironPlant')!
   expect(command(w, 'assist', { target: plant.id })).toBe('')
-  step(w, 200)
+  for (let i = 0; i < 200 && god.task; i++) step(w)
   expect(plant.built).toBe(true)
   expect(home.inv.O).toBe(8)
   expect(command(w, 'mine', { target: ore.id })).toBe('')
-  step(w, 160)
+  for (let i = 0; i < 160 && god.task; i++) step(w)
   expect(god.inv.O).toBe(8)
   expect(command(w, 'unload', { target: plant.id })).toBe('')
   step(w, 360)
