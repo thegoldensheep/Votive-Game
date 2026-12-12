@@ -22,8 +22,9 @@ export function savingOffering(w: World) {
 
 export function milestones(w: World) {
   const { levels } = w.factions.p
-  const copper = live(w, 'p').filter((b) => b.type === 'copperPlant' && b.built)
-  const hall = live(w, 'p').find((b) => b.type === 'hall' && b.branch === 'industrial')
+  const own = live(w, 'p')
+  const copper = own.filter((b) => b.type === 'copperPlant' && b.built)
+  const hall = own.find((b) => b.type === 'hall' && b.branch === 'industrial')
   const iron = stored(w, 'Fe')
   const ingots = stored(w, 'Cu')
   return [

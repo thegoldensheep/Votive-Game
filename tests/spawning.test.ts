@@ -100,6 +100,9 @@ it('auto-spawns by default and waits for resources or a bed without accumulating
   house.built = true
   step(w)
   expect(population(w)).toEqual({ dots: 7, beds: 12 })
+  const residents = live(w, f.id).filter((e) => e.kind === 'dot')
+  expect(residents.filter((d) => d.home === home.id)).toHaveLength(6)
+  expect(residents.filter((d) => d.home === house.id)).toHaveLength(1)
   expect(home.inv.Fe).toBe(11)
 })
 

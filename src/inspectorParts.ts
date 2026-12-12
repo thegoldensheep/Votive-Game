@@ -1,3 +1,4 @@
+import { energyFraction } from './energy'
 import { type World, type Entity, type Good, type DotType, type Cost, live } from './model'
 import { colors, goods, processors, schools } from './data'
 import { action, icon, type Icon } from './ui'
@@ -68,7 +69,17 @@ export const description: Record<string, string> = {
   hall: 'Two scientists can collaborate on one project or pursue separate discoveries.',
   station: 'Train military dots for patrols and expeditions to ruins.',
   storehouse: 'Holds 160 items. Dedicate it to one resource for 240 slots.',
-  workerSchool: 'Train workers to construct advanced buildings or specialize in a trade.',
+  workerSchool: 'Train builders and tradespeople. All roles can study energy and sleep here.',
   university: 'Train scientists to lead higher-level research.',
   faithSchool: 'Train worshippers to restore more mana and lead advanced blessings.',
+}
+
+export function energyMeter(d: Entity) {
+  const fraction = energyFraction(d)
+  const low = fraction <= 0.2 && d.rest === undefined
+  const label = d.infinite ? 'Infinite energy' :
+    (low ? 'Low energy' : 'Energy') + ' · ' + Math.ceil(fraction * 100) + '%'
+  return `<span class="reserve${low ? ' low' : ''}" title="${label}">
+    <small>${label}</small><span class="meter" role="meter" aria-label="Energy" aria-valuemin="0"
+    aria-valuemax="100" aria-valuenow="${Math.ceil(fraction * 100)}"><i style="width:${fraction * 100}%"></i></span></span>`
 }

@@ -1,10 +1,13 @@
-import type { Entity, World } from './model'
+import type { DotType, Entity, World } from './model'
 import { numerals, schools } from './data'
 import { faith, science } from './curriculum'
 import { upgradedCopper } from './ascension'
 import { activeSite, ready, siteLevel } from './construction'
 import { walkingSeconds } from './gates'
-import { courses, nextCourse, slots, staff } from './education'
+import {
+  canEnroll, courses, isEnergyCourse, nextCourse, nextEnergyCourse, queueRole, slots, staff,
+} from './education'
+import { unavailable } from './energy'
 import type { scientistProject } from './progression'
 
 type Project = typeof scientistProject
@@ -12,10 +15,9 @@ type Need = { priority: number; reason: string; gap?: number }
 
 // Recalculate after each admission. A student already training to cover a
 // shortage counts towards that need, but cannot keep a project running now.
-function assess(w: World, own: Entity[], school: Entity, project: Project) {
+function assess(w: World, own: Entity[], role: DotType, project: Project) {
   const f = w.factions.p
-  const role = schools[school.type]
-  const team = own.filter((d) => d.kind === 'dot' && d.dotType === role)
+  const team = own.filter((d) => d.kind === 'dot' && d.dotType === role && !unavailable(d))
   const workers = role === 'worker' ? team.filter((d) => !d.post) : []
   const praying = role === 'faith' ? team.filter((d) => d.post === f.temple && d.seated) : []
   const contributors = new Map<string, number>()
@@ -26,7 +28,7 @@ function assess(w: World, own: Entity[], school: Entity, project: Project) {
       if (id) contributors.set(id, (contributors.get(id) ?? 0) + 1)
       if (d.training?.post && d.post && schools[w.entities[d.post].type]) {
         const graduate = { ...d, post: d.training.post, override: d.training.override }
-        incoming.add(project(w, graduate, d.level + 1))
+        incoming.add(project(w, graduate, d.level + Number(d.training.course === 'level')))
       }
     }
   }
@@ -46,6 +48,7 @@ function assess(w: World, own: Entity[], school: Entity, project: Project) {
 
   return (dot: Entity, course: string): Need | undefined => {
     if (dot.training || dot.task?.manual || (dot.post && !dot.seated)) return
+    const energy = isEnergyCourse(course)
     let idle = !dot.post && !dot.task
     if (role === 'worker') {
       // Keep the only qualified builder available for existing work.
@@ -56,7 +59,7 @@ function assess(w: World, own: Entity[], school: Entity, project: Project) {
       if (soleBuilder) return
       if (blocked && dot.level === best && course === 'level')
         return { priority: 0, reason: 'Builder needed for ' + blocked.name }
-      if (needsUpgrade) return { priority: 2, reason: 'Prepare for the Copper Processor upgrade' }
+      if (needsUpgrade && !energy) return { priority: 2, reason: 'Prepare for the Copper Processor upgrade' }
       if (workers.length <= 1) return
     }
     if (role === 'scientist' && dot.post) {
@@ -66,7 +69,7 @@ function assess(w: World, own: Entity[], school: Entity, project: Project) {
       // concealed by a junior fallback or by the scientist's level.
       const target = project(w, dot, 4)
       idle = !current
-      if (target && current !== target && !contributors.has(target) && !incoming.has(target)) {
+      if (!energy && target && current !== target && !contributors.has(target) && !incoming.has(target)) {
         const level = science[target].levels[f.levels[target] ?? 0]
         const hall = w.entities[dot.post]
         return {
@@ -75,40 +78,55 @@ function assess(w: World, own: Entity[], school: Entity, project: Project) {
           reason: 'Level ' + numerals[level - 1] + ' needed for ' + science[target].name,
         }
       }
-      if (awakening && !f.levels.mastery) return { priority: 2, reason: 'Prepare for Mastery of Metallurgy' }
+      if (!energy && awakening && !f.levels.mastery)
+        return { priority: 2, reason: 'Prepare for Mastery of Metallurgy' }
     }
     if (role === 'faith' && dot.post === f.temple) {
       const last = praying.length <= 1
       if (last && f.charge < 25) return
       const needed = f.ponder ? faith[f.ponder].levels[f.levels[f.ponder] ?? 0] : 0
       if (needed && dot.level >= needed && !praying.some((d) => d !== dot && d.level >= needed)) return
-      if (needed > best && dot.level === best)
+      if (!energy && needed > best && dot.level === best)
         return { priority: 0, reason: 'Level ' + numerals[needed - 1] + ' needed to lead prayer' }
-      if (awakening && !f.levels.rite) return { priority: 2, reason: 'Prepare for the Rite of Awakening' }
+      if (!energy && awakening && !f.levels.rite)
+        return { priority: 2, reason: 'Prepare for the Rite of Awakening' }
       if (last) return
     }
-    if (course !== 'level') return { priority: 5, reason: 'Learn ' + courses[course].split(' · ')[0] }
+    if (role === 'military' && dot.post && !team.some((d) => d !== dot && d.post === dot.post && d.seated))
+      return
+    if (course !== 'level') {
+      const tier = energy ? 1 + Math.min(dot.energyRank ?? 0, dot.sleepRank ?? 0) : 0
+      return { priority: 5 + tier, reason: 'Learn ' + courses[course].split(' · ')[0] }
+    }
     return idle
       ? { priority: 3, reason: 'Available for role training' }
       : { priority: 4, reason: 'Advance to level ' + numerals[dot.level] }
   }
 }
 
-function choose(w: World, own: Entity[], school: Entity, project: Project) {
+function choose(w: World, own: Entity[], school: Entity, project: Project, spare: boolean) {
   const role = schools[school.type]
-  for (const id of w.factions.p.schoolQueue ?? []) {
+  const queue = w.factions.p.schoolQueue ?? []
+  for (const id of queue) {
     const dot = w.entities[id]
-    if (dot?.dotType !== role) continue
+    if (!dot || !canEnroll(dot)) continue
     const course = nextCourse(w, dot)
-    if (course) return { dot, course, reason: 'Bumped in school queue' }
+    if (course && queueRole(dot, course) === role)
+      return { dot, course, reason: 'Bumped in school queue' }
   }
-  let need: ReturnType<typeof assess> | undefined
+  const needs = new Map<DotType, ReturnType<typeof assess>>()
   const candidates = []
   for (const dot of own) {
-    if (dot.kind !== 'dot' || dot.dotType !== role) continue
-    const course = nextCourse(w, dot)
-    if (!course) continue
-    need ??= assess(w, own, school, project)
+    if (dot.kind !== 'dot' || !canEnroll(dot)) continue
+    if (spare && (dot.training || queue.includes(dot.id))) continue
+    if (!spare && dot.dotType !== role) continue
+    const course = spare ? nextEnergyCourse(w.factions.p, dot) : nextCourse(w, dot)
+    if (!course || isEnergyCourse(course) !== spare) continue
+    let need = needs.get(dot.dotType)
+    if (!need) {
+      need = assess(w, own, dot.dotType, project)
+      needs.set(dot.dotType, need)
+    }
     const priority = need(dot, course)
     if (!priority) continue
     const travel = walkingSeconds(w, dot, school)
@@ -120,16 +138,19 @@ function choose(w: World, own: Entity[], school: Entity, project: Project) {
 }
 
 export function tickSchools(w: World, own: Entity[], project: Project) {
-  for (const school of own) {
-    if (!school.autoAssign || !school.built || !schools[school.type]) continue
+  const automatic = own.filter((b) => b.autoAssign && b.built && schools[b.type])
+  function fill(school: Entity, spare: boolean) {
     const occupied = own.filter((dot) => dot.post === school.id).length
     const capacity = slots(w, school)
     for (let n = occupied; n < capacity; n++) {
-      const choice = choose(w, own, school, project)
+      const choice = choose(w, own, school, project, spare)
       if (!choice) break
       const { dot, course, reason } = choice
       if (staff(w, w.factions.p, 'assign', { actor: dot.id, target: school.id, course })) break
       dot.training!.reason = reason
     }
   }
+  // Offer every role its usual classes first, independent of construction order.
+  for (const school of automatic) fill(school, false)
+  for (const school of automatic) if (school.type === 'workerSchool') fill(school, true)
 }

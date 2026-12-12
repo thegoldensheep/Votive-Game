@@ -13,6 +13,7 @@ import {
   workRates,
 } from './data'
 import { travelUnit, consecrationRadius } from './divine'
+import { beds as bedCount, unavailable, useEnergy } from './energy'
 import { science } from './curriculum'
 import { godPriorities } from './focus'
 import { dist, live, log, move, spawn } from './model'
@@ -48,6 +49,8 @@ export { stored, spendStock } from './production'
 const seconds = 1 / 20
 const temple = (w: World) => w.entities[w.factions.p.temple]
 const isGod = (e: Entity) => e.kind === 'god'
+export const availableWorker = (e: Entity) =>
+  e.kind === 'dot' && e.dotType === 'worker' && !e.post && !unavailable(e)
 const finite = (p: Point) =>
   Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
 
@@ -56,7 +59,7 @@ export function population(w: World) {
     beds = 0
   for (const e of live(w, 'p')) {
     if (e.kind === 'dot') dots++
-    if (e.kind === 'building' && e.built) beds += buildings[e.type].beds * (e.upgraded ? 2 : 1)
+    beds += bedCount(e)
   }
   return { dots, beds }
 }
@@ -67,18 +70,34 @@ export function capacity(w: World, u: Entity) {
     : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0)
 }
 
-export function buildIssue(w: World, type: string) {
+export type PlannedSite = Point & { type: string; r: number; name: string }
+
+// Orders may have come from an imported view. Draw only recognized, finite sites.
+export function plannedSites(orders: { type: string; p: Record<string, unknown> }[]) {
+  const sites: PlannedSite[] = []
+  for (const { type, p } of orders) {
+    if (type !== 'build' || typeof p.type !== 'string' || p.type === 'temple' || !Object.hasOwn(buildings, p.type))
+      continue
+    if (typeof p.x !== 'number' || typeof p.y !== 'number' || !finite({ x: p.x, y: p.y })) continue
+    const { r, name } = buildings[p.type]
+    sites.push({ type: p.type, x: p.x, y: p.y, r, name })
+  }
+  return sites
+}
+
+export function buildIssue(w: World, type: string, planned: PlannedSite[] = []) {
   if (typeof type !== 'string' || !Object.hasOwn(buildings, type) || type === 'temple')
     return 'Choose a constructible building'
   const tech = buildings[type].tech
   if (tech && !w.factions.p.levels[tech])
     return tech === 'revelation' ? 'Ponder Revelation first' : 'Research ' + science[tech].name + ' first'
   if (type === 'faithSchool' && !w.factions.p.consecration) return 'Cast Revelation to consecrate a site'
+  if (type === 'faithSchool' && planned.some((site) => site.type === type)) return 'Faith School already planned'
   return ''
 }
 
-export function placement(w: World, type: string, p: Point) {
-  const issue = buildIssue(w, type)
+export function placement(w: World, type: string, p: Point, planned: PlannedSite[] = []) {
+  const issue = buildIssue(w, type, planned)
   if (issue) return issue
   if (type === 'faithSchool' && dist(w.factions.p.consecration!, p) > consecrationRadius)
     return 'Place on consecrated ground'
@@ -88,9 +107,8 @@ export function placement(w: World, type: string, p: Point) {
     if (Math.min(dist(gate.entrance, p), dist(gate.exit, p)) < buildings[type].r + 10)
       return 'Leave clearance around the gate'
   }
-  const obstacle = live(w).find(
-    (e) => !isGod(e) && e.kind !== 'dot' && dist(p, e) < buildings[type].r + e.r + 9,
-  )
+  const overlaps = (e: Point & { r: number }) => dist(p, e) < buildings[type].r + e.r + 9
+  const obstacle = live(w).find((e) => !isGod(e) && e.kind !== 'dot' && overlaps(e)) ?? planned.find(overlaps)
   return obstacle ? 'Leave clearance around ' + obstacle.name : ''
 }
 
@@ -183,7 +201,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
     !u ||
     u.dead ||
     u.owner !== f.id ||
-    (u.id !== f.god && !(u.kind === 'dot' && u.dotType === 'worker' && !u.post))
+    (u.id !== f.god && !availableWorker(u))
   )
     return 'Choose God or an ordinary worker'
   if (u.task?.kind === 'rekindle') return 'Returning to temple'
@@ -253,6 +271,9 @@ function pay(w: World, u: Entity, amount: number, starter = false) {
 }
 
 function travel(w: World, u: Entity, target: Point, range: number, starter = false) {
+  // Each working tick reaches travel, either moving or already docked to do the work.
+  // Waiting for stock, holding position and unloading before school are free.
+  if (!isGod(u) && u.task) useEnergy(u)
   if (dist(u, target) <= range + 0.0001) return true
   if (!pay(w, u, divineWork.flightPerSecond * seconds, starter)) return false
   const speed = isGod(u) ? divineWork.speed : 55 * speeds[w.factions.p.levels.movement ?? 0]
@@ -271,8 +292,8 @@ function dock(w: World, u: Entity, b: Entity, starter = false) {
   return travel(w, u, { x: b.x + range * Math.cos(angle), y: b.y + range * Math.sin(angle) }, 0)
 }
 
-function workRate(w: World, u: Entity, course: string) {
-  if (isGod(u)) return divineWork.output
+function workRate(w: World, u: Entity, course: 'mining' | 'craft') {
+  if (isGod(u)) return course === 'craft' ? divineWork.constructionRate : divineWork.miningRate
   return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1)
 }
 
@@ -428,7 +449,7 @@ export function tickEconomy(w: World) {
   const own = live(w, 'p')
   const places = own.filter(operational)
   tickProduction(w, places)
-  const crew = own.filter((u) => isGod(u) || (u.kind === 'dot' && u.dotType === 'worker' && !u.post))
+  const crew = own.filter((u) => isGod(u) || availableWorker(u))
   const god = w.entities[w.factions.p.god]
   const resumeAt = god.task?.kind === 'hold' ? god.task.resumeAt : undefined
   const resume = resumeAt !== undefined && w.tick >= resumeAt
@@ -473,18 +494,26 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
   delete t.source
 }
 
+const assistingAt = (u: Entity, b: Entity) =>
+  u.task?.kind === 'assist' && u.task.target === b.id && dist(u, b) <= dockRange(u, b) + 0.0001
+
 function hasBuilder(crew: Entity[], b: Entity) {
   const level = siteLevel(b)
-  return crew.some(
-    (other) =>
-      other.kind === 'dot' &&
-      other.dotType === 'worker' &&
-      !other.post &&
-      other.level >= level &&
-      other.task?.kind === 'assist' &&
-      other.task.target === b.id &&
-      dist(other, b) <= dockRange(other, b) + 0.0001,
-  )
+  return crew.some((u) => availableWorker(u) && u.level >= level && assistingAt(u, b))
+}
+
+// Quote the current crew only. Deliveries and builders still en route don't affect the estimate.
+export function constructionCrew(w: World, b: Entity) {
+  if (!ready(b)) return { count: 0, divine: false, rate: 0, eta: null }
+  const level = siteLevel(b)
+  const workers = live(w, 'p').filter((u) => availableWorker(u) && u.level >= level && assistingAt(u, b))
+  const f = w.factions.p
+  const god = w.entities[f.god]
+  const mana = f.charge + (b.type === 'ironPlant' && !b.built && opening(w, god) ? f.kindling : 0)
+  const divine =
+    (level === 1 || workers.length > 0) && assistingAt(god, b) && mana >= divineWork.constructionPerSecond * seconds
+  const rate = workers.reduce((n, u) => n + workRate(w, u, 'craft'), divine ? divineWork.constructionRate : 0)
+  return { count: workers.length, divine, rate, eta: rate ? Math.ceil((siteTime(b) - b.work) / rate - 1e-9) : null }
 }
 
 function assist(w: World, u: Entity, b: Entity, t: Task) {
@@ -508,7 +537,10 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     if (b.work < duration - 1e-9) return
     b.work = duration
     if (b.upgrading) finishUpgrade(b)
-    else b.inv = {}
+    else {
+      b.inv = {}
+      if (b.type === 'house') b.completedAt = w.tick
+    }
     b.built = true
     b.status = 'Complete'
     log(w, b.name + ' completed', b.id, 'build')

@@ -1,3 +1,4 @@
+import { unavailable } from './energy'
 import { type World, type Entity, dist, live } from './model'
 import { conversionIssue, slots, staff } from './education'
 import { total } from './production'
@@ -12,7 +13,7 @@ export function faithCandidate(w: World, offered?: string) {
   // Keep the offer steady as workers move. A free faith dot always takes
   // precedence over a permanent conversion, even if the offer was open.
   const available = dots.filter(
-    (d) => !d.post && !d.inBattle && !d.patrol && !d.returningHome && !d.task?.manual,
+    (d) => !unavailable(d) && !d.post && !d.inBattle && !d.patrol && !d.returningHome && !d.task?.manual,
   )
   const preferOffered = (a: Entity, b: Entity) => Number(b.id === offered) - Number(a.id === offered)
   const nearer = (a: Entity, b: Entity) => dist(a, temple) - dist(b, temple)

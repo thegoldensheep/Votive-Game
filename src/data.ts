@@ -76,22 +76,22 @@ function building(
 }
 export const buildings: Record<string, Building> = {
   temple: building('Main temple', {}, 0, 29, 1, undefined, 4, 6),
-  ironPlant: building('Iron Processor', { O: 8 }, 6, 15, 1),
-  storehouse: building('Storehouse', { Fe: 4 }, 8, 15, 1),
-  house: building('House', { Fe: 4 }, 8, 13, 1, undefined, 0, 6),
-  hall: building('Science Hall', { Fe: 12 }, 20, 20, 1, undefined, 2),
-  copperPlant: building('Copper Processor', { C: 12 }, 12, 15, 1, 'copper'),
-  workerSchool: building('Worker Training School', { Fe: 8 }, 16, 18, 1, 'education', 1),
-  university: building('Scientist University', { Fe: 10, Cu: 4 }, 20, 18, 1, 'university', 1),
-  faithSchool: building('Faith School', { Fe: 8, Cu: 2 }, 16, 18, 1, 'revelation', 1),
-  station: building('Military station', { Fe: 6, Cu: 2 }, 14, 18, 2, 'station', 4),
-  icePlant: building('Ice Processor', { I: 12 }, 18, 16, 3, 'ice'),
-  orangePlant: building('Orange Processor', { R: 8 }, 24, 16, 3, 'orange'),
-  purplePlant: building('Purple Processor', { X: 8 }, 24, 16, 3, 'purple'),
-  limePlant: building('Lime Processor', { Z: 8 }, 24, 16, 3, 'lime'),
+  ironPlant: building('Iron Processor', { O: 8 }, 90, 15, 1),
+  storehouse: building('Storehouse', { Fe: 4 }, 75, 15, 1),
+  house: building('House', { Fe: 4 }, 60, 13, 1, undefined, 0, 6),
+  hall: building('Science Hall', { Fe: 12 }, 180, 20, 1, undefined, 2),
+  copperPlant: building('Copper Processor', { C: 12 }, 120, 15, 1, 'copper'),
+  workerSchool: building('Worker Training School', { Fe: 8 }, 150, 18, 1, 'education', 1),
+  university: building('Scientist University', { Fe: 10, Cu: 4 }, 180, 18, 1, 'university', 1),
+  faithSchool: building('Faith School', { Fe: 8, Cu: 2 }, 150, 18, 1, 'revelation', 1),
+  station: building('Military station', { Fe: 6, Cu: 2 }, 210, 18, 2, 'station', 4),
+  icePlant: building('Ice Processor', { I: 12 }, 240, 16, 3, 'ice'),
+  orangePlant: building('Orange Processor', { R: 8 }, 300, 16, 3, 'orange'),
+  purplePlant: building('Purple Processor', { X: 8 }, 300, 16, 3, 'purple'),
+  limePlant: building('Lime Processor', { Z: 8 }, 300, 16, 3, 'lime'),
 }
 export const upgradeCost: Cost = { Fe: 3, Cu: 2 }
-export const upgradeTime = 8
+export const upgradeTime = 60
 
 // Each array starts at the base value, followed by the three upgrade tiers.
 export const workRates = [1, 1.25, 1.5, 2]
@@ -113,10 +113,11 @@ export const divineWork = {
   transfer: 1,
   survey: 3,
   surveySeconds: 2,
-  output: 2,
+  miningRate: 2,
+  constructionRate: 4,
   speed: 125,
   capacity: 24,
-  recovery: 40,
+  recovery: 65,
   moveHoldSeconds: 15,
 }
 export const miningTech: Partial<Record<Good, string>> = {
@@ -127,4 +128,9 @@ export const miningTech: Partial<Record<Good, string>> = {
   Z: 'lime',
 }
 export const numerals = ['I', 'II', 'III', 'IV']
-export const projectCosts = { research: [90, 240, 480], ponder: [180, 540, 1440] }
+// Shared by the curriculum and save migration. Keep fractional costs exact.
+export const studyCost = (points: number) => (points * 135) / 100
+export const projectCosts = {
+  research: [90, 240, 480].map(studyCost),
+  ponder: [180, 540, 1440].map(studyCost),
+}

@@ -1,9 +1,12 @@
 import type { Entity, World, Cost, Point, Task } from './model'
-import { buildings, goods, divineWork, products, processors, schools } from './data'
+import { buildings, goods, divineWork, products, processors, schools, studyCost } from './data'
 import { science, faith, type Subject } from './curriculum'
-import { nextCourse, slots, specialistType, courses, trainingTicks } from './education'
+import {
+  nextCourse, slots, specialistType, courses, courseIssue, isEnergyCourse, trainingTicks,
+} from './education'
+import { assignHomes, beds, conversionTicks, maxEnergy, sleepTicks } from './energy'
 import { validFocusKey } from './focus'
-import { options, siteCost, siteStock } from './construction'
+import { options, siteCost, siteStock, siteTime } from './construction'
 import { spells } from './divine'
 import { storageCapacity, inputLimit, outputLimit } from './production'
 
@@ -140,6 +143,7 @@ function checkBuilding(e: Entity) {
   else requireValid(e.upgrade === undefined && e.materials === undefined, 'unexpected upgrade')
   if (!e.built || e.upgrading) {
     const cost = siteCost(e)
+    requireValid(e.work < siteTime(e), 'construction progress')
     requireValid(
       Object.entries(siteStock(e)).every(([k, n]) => n <= (cost[k as keyof Cost] ?? 0)),
       'building materials',
@@ -195,6 +199,43 @@ function checkBuilding(e: Entity) {
   }
 }
 
+function checkEnergy(w: World, e: Entity) {
+  if (e.kind !== 'dot' || w.revision === undefined) {
+    requireValid(
+      [e.energy, e.energyRank, e.sleepRank, e.infinite, e.rest, e.conversion].every((n) => n === undefined),
+      'unexpected energy state',
+    )
+    return
+  }
+  requireValid(
+    [e.energyRank, e.sleepRank].every((n) => n === undefined || (natural(n) && n <= w.factions.p.age)) &&
+      optionalFlag(e.infinite) &&
+      (!e.infinite || (e.energyRank === 2 && e.sleepRank === 2)),
+    'energy training',
+  )
+  requireValid(e.energy === undefined || (natural(e.energy) && e.energy <= maxEnergy(e)), 'energy')
+  if (e.rest !== undefined) {
+    requireValid(
+      !e.infinite &&
+        e.energy === 0 &&
+        !e.seated &&
+        !e.inBattle &&
+        (e.rest === -1 || (natural(e.rest) && e.rest > 0 && e.rest <= sleepTicks(e))),
+      'rest timer',
+    )
+  } else requireValid(e.energy !== 0 || e.infinite, 'exhausted dot')
+  if (e.conversion !== undefined)
+    requireValid(
+      natural(e.conversion) &&
+        bounded(e.conversion, 1, conversionTicks) &&
+        e.dotType !== 'worker' && e.level === 1 &&
+        e.post && !schools[w.entities[e.post]?.type] &&
+        !e.seated && !e.training && e.rest === undefined &&
+        !e.patrol && !e.inBattle && !e.returningHome,
+      'conversion training',
+    )
+}
+
 function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   const f = w.factions.p
   requireValid(e?.id === key && id(key), 'entity identifier')
@@ -246,7 +287,10 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   } else if (e.kind === 'landmark') {
     requireValid(['foreign', 'ruin'].includes(e.type), 'landmark')
   } else {
-    requireValid(e.owner === 'p' && e.home === f.temple, 'home reference')
+    requireValid(
+      e.owner === 'p' && (e.home === f.temple || (e.kind === 'dot' && w.revision === 1)),
+      'home reference',
+    )
     if (e.kind === 'god') requireValid(key === f.god && !e.dead, 'god')
     else if (e.kind === 'building') {
       requireValid(Object.hasOwn(buildings, e.type) && (e.type !== 'temple' || key === f.temple), 'building')
@@ -259,12 +303,25 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
       requireValid(natural(e.level) && bounded(e.level, 1, f.age === 2 ? 4 : 2), 'profession level')
     }
   }
+  checkEnergy(w, e)
+  if (e.completedAt !== undefined)
+    requireValid(
+      e.kind === 'building' && e.type === 'house' && e.built &&
+        natural(e.completedAt) && bounded(e.completedAt, e.born, w.tick),
+      'house completion time',
+    )
   if (e.autoAssign !== undefined)
     requireValid(e.kind === 'building' && schools[e.type] && optionalFlag(e.autoAssign), 'school automation')
   requireValid(optionalFlag(e.seated), 'seat status')
   if (e.post !== undefined) {
     const post = w.entities[e.post]
-    requireValid(e.kind === 'dot' && id(e.post) && post && specialistType(post) === e.dotType, 'post')
+    requireValid(
+      e.kind === 'dot' && id(e.post) && post &&
+        (e.training && isEnergyCourse(e.training.course) && schools[post.type]
+          ? post.type === 'workerSchool'
+          : specialistType(post) === e.dotType),
+      'post',
+    )
     requireValid(!e.task, 'posted dot job')
     const seat = e.post + ':' + e.seat
     requireValid(
@@ -292,18 +349,16 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     const tr = e.training
     requireValid(
       e.kind === 'dot' &&
-        e.dotType !== 'military' &&
         record(tr) &&
         string(tr.course) &&
-        Object.hasOwn(courses, tr.course),
+        Object.hasOwn(courses, tr.course) &&
+        (!isEnergyCourse(tr.course) || w.revision === 1),
       'course',
     )
     requireValid(
       natural(tr.progress) &&
         tr.progress < trainingTicks(e, tr.course) &&
-        (tr.course === 'level'
-          ? e.level < (f.age === 1 ? 2 : 4)
-          : e.dotType === 'worker' && f.levels[tr.course] && !e.courses?.includes(tr.course)),
+        !courseIssue(f, e, tr.course),
       'course progress',
     )
     if (tr.reason !== undefined)
@@ -377,7 +432,50 @@ function checkDivine(w: World) {
   }
 }
 
+// Original version 4 timings. Migrate only validated data, and leave the
+// original archived bytes intact until the player saves the resumed world.
+const oldBuildTimes: Record<string, number> = {
+  ironPlant: 6, storehouse: 8, house: 8, hall: 20, copperPlant: 12, workerSchool: 16,
+  university: 20, faithSchool: 16, station: 14, icePlant: 18, orangePlant: 24, purplePlant: 24, limePlant: 24,
+}
+
+function migrateWork(w: World) {
+  const f = w.factions.p
+  for (const [key, n] of Object.entries(f.progress)) {
+    const scaled = studyCost(n)
+    requireValid(scaled < subjects[key].costs[f.levels[key] ?? 0], 'project progress')
+    f.progress[key] = scaled
+  }
+  for (const e of Object.values(w.entities)) {
+    if (e.kind !== 'building' || (e.built && !e.upgrading)) continue
+    const duration = !e.upgrade
+      ? oldBuildTimes[e.type]
+      : e.type === 'hall' ? 15 : 8 * (1 + (e.improvements?.[e.upgrade] ?? 0))
+    requireValid(e.work < duration, 'construction progress')
+    e.work = (e.work / duration) * siteTime(e)
+  }
+  assignHomes(w)
+  w.revision = 1
+}
+
+function checkHomes(w: World) {
+  const occupants = new Map<string, number>()
+  for (const e of Object.values(w.entities)) {
+    if (e.kind !== 'dot') continue
+    const home = w.entities[e.home]
+    requireValid(
+      id(e.home) && home?.kind === 'building' && home.built && !home.dead && beds(home) > 0,
+      'home reference',
+    )
+    if (e.dead) continue
+    const count = (occupants.get(e.home) ?? 0) + 1
+    requireValid(count <= beds(home), 'home capacity')
+    occupants.set(e.home, count)
+  }
+}
+
 function checkWorld(w: World) {
+  requireValid(w.revision === undefined || w.revision === 1, 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -483,6 +581,8 @@ function checkWorld(w: World) {
   }
   for (const key of ids)
     if (/^e\d+$/.test(key)) requireValid(Number(key.slice(1)) <= w.serial, 'identifier sequence')
+  if (w.revision === undefined) migrateWork(w)
+  checkHomes(w)
 }
 
 type LegacyMetadata = { version: 1 | 2 | 3; tick: number; seed: string; name: string; color: string }

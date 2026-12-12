@@ -34,13 +34,13 @@ const names: Record<string, string> = {
 
 function quote(b: Entity, key: string) {
   if (key === 'houses') return { cost: upgradeCost, time: upgradeTime, level: 2 }
-  if (key === 'industrial' || key === 'military') return { cost: { Fe: 8, Cu: 4 }, time: 15, level: 2 }
+  if (key === 'industrial' || key === 'military') return { cost: { Fe: 8, Cu: 4 }, time: 120, level: 2 }
   const rank = (b.improvements?.[key] ?? 0) + 1
   const cost: Cost = { Fe: 4 * rank, Cu: 2 * rank }
   if (rank >= 2 && key !== 'garrison') cost.Orange = 2 * (rank - 1)
   return {
     cost,
-    time: 8 * rank,
+    time: upgradeTime * rank,
     level: Math.max(buildings[b.type].level, rank === 1 ? 2 : key === 'garrison' ? 3 : 4),
   }
 }

@@ -8,6 +8,8 @@ import { Point, World, dist, live } from './model'
 import { aimTarget, spellParams } from './divineUI'
 import { canCast } from './divine'
 import { processors } from './data'
+import { placement, plannedSites } from './economy'
+import { adjacentBlueprint } from './industryPanels'
 import { createWorld, command, step } from './sim'
 import {
   initArchive,
@@ -96,6 +98,11 @@ function rememberPanel(v: View) {
 }
 function reveal() {
   if (s.v.panel === 'inspect') revealSelection(s)
+  if (s.v.panel === 'build') {
+    const tile = app.querySelector<HTMLButtonElement>('.blueprint[aria-pressed=true]')
+    tile?.focus({ preventScroll: true })
+    tile?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
 }
 
 function panel(name = '', id?: string, replace = false, options: Partial<View> = {}) {
@@ -270,13 +277,14 @@ function action(type: string, p: any = {}) {
 function aimAt(pos: Point) {
   const a = s.aim
   if (!a) return
+  if (a.placed && dist(a.pos, pos) > 0.01) delete a.placed
   a.pos = pos
   if (a.params.spell) a.target = aimTarget(a, picks(s, pos))
 }
 function commit() {
   const a = s.aim
   const w = s.w
-  if (!a || !w) return
+  if (!a || !w || a.placed) return
   if (a.params.spell) {
     const issue = canCast(w, a.params.spell, spellParams(a))
     if (issue) return notify(issue)
@@ -288,8 +296,13 @@ function commit() {
     if (action('cast', spellParams(a))) s.aim = undefined
   } else if (a.params.type === 'patrol') {
     if (action('patrol', { actor: a.params.actor, ...a.pos })) s.aim = undefined
-  } else if (action('build', { ...a.params, ...a.pos })) {
-    s.aim = undefined
+  } else {
+    const { type, multiple } = a.params
+    const issue = placement(w, type, a.pos, plannedSites(s.v.plans))
+    if (issue) return notify(issue)
+    if (!action('build', { type, ...a.pos })) return
+    if (!multiple || type === 'faithSchool') s.aim = undefined
+    else a.placed = true
     if (s.speed) notify('Blueprint placed')
     update()
   }
@@ -311,8 +324,14 @@ async function handle(a: string, p: any = {}) {
     f = w?.factions.p
   switch (a) {
     case 'panel':
+      if (p.panel === 'build' && p.blueprint) v.blueprint = p.blueprint
       panel(p.panel, p.id, false, { candidate: p.candidate, seat: p.seat })
       break
+    case 'blueprint':
+      v.blueprint = p.type
+      update()
+      reveal()
+      return
     case 'inspectOrder':
       if (action(p.action, p)) panel('inspect', p.target, true)
       break
@@ -490,6 +509,7 @@ async function handle(a: string, p: any = {}) {
       panel()
       s.aim = { params: p, pos: { x: v.camera.x, y: v.camera.y } }
       aimAt(s.aim.pos)
+      canvas.focus({ preventScroll: true })
       break
     case 'cancelAim':
       s.aim = undefined
@@ -758,6 +778,19 @@ window.addEventListener('keydown', (e) => {
     e.preventDefault()
     return
   }
+  if (v.panel === 'build' && (e.target as Element)?.matches('.blueprint')) {
+    if (key.startsWith('arrow')) {
+      e.preventDefault()
+      run('blueprint', { type: adjacentBlueprint(v.blueprint ?? 'house', key) })
+      return
+    }
+    if (key === 'enter') {
+      e.preventDefault()
+      app.querySelector<HTMLButtonElement>('.blueprint-detail button')?.click()
+      return
+    }
+  }
+  if (key === ' ' && (v.panel === 'build' || s.aim) && (e.target as Element)?.matches('button')) return
   if (key === 'enter' && e.target === canvas) {
     if (s.aim) commit()
     else if (v.hover || !v.panel) choose(v.hover || v.selected)
@@ -778,6 +811,13 @@ window.addEventListener('keydown', (e) => {
     clearPreview()
     const x = +(key === 'arrowright') - +(key === 'arrowleft'),
       y = +(key === 'arrowdown') - +(key === 'arrowup')
+    if (s.aim && !s.aim.params.spell && s.aim.params.type !== 'patrol') {
+      e.preventDefault()
+      const by = (e.shiftKey ? 2 : 16) / v.camera.z
+      aimAt({ x: s.aim.pos.x + x * by, y: s.aim.pos.y + y * by })
+      update()
+      return
+    }
     v.camera.x += (x * 36) / v.camera.z
     v.camera.y += (y * 36) / v.camera.z
     v.follow = ''

@@ -15,7 +15,7 @@ async function play(width, height, phone) {
   })
   const errors = []
   page.on('pageerror', (e) => errors.push(e))
-  page.setDefaultTimeout(18000)
+  page.setDefaultTimeout(25000)
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).first()
   const press = async (name) => (phone ? button(name).tap() : button(name).click())
   const clickMap = async (x, y) => {
@@ -26,11 +26,13 @@ async function play(width, height, phone) {
   }
   const fits = async () => {
     const clipped = await page.evaluate(() =>
-      [...document.querySelectorAll('header,.orders,.body,button')]
+      [...document.querySelectorAll('header,.orders,.body,.build-scroll,button')]
         .filter(
           (e) =>
             e.offsetWidth &&
-            (e.scrollWidth > e.clientWidth + 2 || e.getBoundingClientRect().right > innerWidth + 1),
+            // The matrix deliberately scrolls sideways. Check its viewport and each tile's contents.
+            ((!e.matches('.build-scroll') && e.scrollWidth > e.clientWidth + 2) ||
+              (!e.matches('.build-scroll button') && e.getBoundingClientRect().right > innerWidth + 1)),
         )
         .map((e) => e.innerText.slice(0, 44)),
     )
@@ -56,8 +58,9 @@ async function play(width, height, phone) {
     await page.getByText('One-Way Gate', { exact: true }).waitFor()
     await fits()
     await press('Close')
-    await press('Main temple')
-    await press('Ascension')
+    await press('Goals')
+    await page.getByText('Requirements for Ascension').waitFor()
+    assert.equal(await page.locator('.ascension li').count(), 4)
     await page.getByText('Choose a permanent gift').waitFor()
     assert(await button(/Ascend ·/).isDisabled())
     await fits()
@@ -67,6 +70,7 @@ async function play(width, height, phone) {
     await press('Choose Dot 01')
     await fits()
     await press('Confirm permanent change')
+    await page.getByText(/Training · \d+s left/).waitFor()
     await page.getByText(/Level I · \+1 mana/).waitFor()
     await press('Bump in school queue')
     await page.getByText('School queue · #1').waitFor()
@@ -82,7 +86,9 @@ async function play(width, height, phone) {
     await page.getByRole('switch').click()
     await press('Close')
     await press('Build')
-    await press('Place Science Hall')
+    await press('Science Hall')
+    await fits()
+    await press('Place Once')
     await clickMap(-68, 20)
     if (phone) await press('Confirm')
     await press('Menu')
@@ -121,6 +127,7 @@ async function play(width, height, phone) {
     // Finish the hall in this fixture so a worker cannot spend the offering on it.
     const hall = Object.values(world.entities).find((b) => b.type === 'hall')
     Object.assign(hall, { built: true, inv: {}, status: 'Complete' })
+    world.entities.secondHall = { ...hall, id: 'secondHall', x: -155, y: -145 }
     world.entities[f.god].task = { kind: 'hold', manual: true }
     world.entities[f.god].status = 'Holding position'
     f.charge = 100
@@ -172,8 +179,16 @@ async function play(width, height, phone) {
       await press('Resume')
     }
     await importFixture()
+    await press('Science')
+    const allHalls = button('All halls · 2')
+    await allHalls.click()
+    await page.getByText('Selected', { exact: true }).first().waitFor()
+    assert(await allHalls.isDisabled())
+    await fits()
+    await press('Close')
     await press('Main temple')
     await press('Ascension')
+    assert.equal(await page.locator('.ascension li.done').count(), 4)
     page.once('dialog', (dialog) => dialog.accept())
     await press('Ascend · Keeper of Gates')
     await press('Spellbook')
@@ -270,6 +285,8 @@ async function play(width, height, phone) {
     await page.locator('.faith-prompt').getByText(/permanently.*worker training/).waitFor()
     await fits()
     await press('Auto-assign faith worker')
+    await press('Time')
+    await press('4×')
     await press('Main temple')
     await page.getByText(/Level I · \+1 mana/).waitFor()
     await press('Bump in school queue')
@@ -285,6 +302,25 @@ async function play(width, height, phone) {
     await toggle.click()
     assert.equal(await toggle.getAttribute('aria-checked'), 'false')
     await fits()
+    await press('Close')
+    await press('Population')
+    await page.getByRole('meter', { name: 'Energy' }).first().waitFor()
+    await press('Close')
+    await press('Pause')
+    await press('Build')
+    await press('House')
+    await press('Place Multiple')
+    for (const [x, y] of [[42, -57], [-9, 60]]) {
+      await clickMap(x, y)
+      if (phone) await press('Confirm')
+      assert(await button('Confirm').isDisabled(), 'Already queued site must be blocked')
+    }
+    await press('Done')
+    assert.match(await button('Time').innerText(), /\+2/)
+    await press('Play')
+    await press('Menu')
+    await press('Buildings')
+    assert.equal(await page.getByRole('button', { name: 'House', exact: true }).count(), 2)
     assert.deepEqual(errors, [])
     console.log('Passed ' + width + '×' + height)
   } catch (e) {

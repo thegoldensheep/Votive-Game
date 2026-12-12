@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { live, spawn, type DotType, type Entity } from '../src/model'
 import { queueInfo, tickProgression, trainingTicks } from '../src/progression'
 import { command, step } from '../src/sim'
+import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
 
 function settlement() {
@@ -73,8 +74,12 @@ it('keeps FIFO bumps per role before construction, without displacing existing s
 it('removes bumps only on successful admission or conversion, and rejects invalid candidates', () => {
   const { w, f, temple, dot, building, bump } = settlement()
   const a = dot(), b = dot()
-  expect(bump(dot('military'))).toBeTruthy()
-  expect(bump(Object.assign(dot('faith'), { level: 2 }))).toBeTruthy()
+  for (const d of [dot('military'), Object.assign(dot('faith'), { level: 2 })]) {
+    expect(bump(d)).toBe('')
+    expect(bump(d, false)).toBe('')
+    Object.assign(d, { energyRank: 1, sleepRank: 1 })
+    expect(bump(d)).toBeTruthy()
+  }
   expect(bump(temple)).toBeTruthy()
   bump(a)
   bump(b)
@@ -110,6 +115,25 @@ it('prefers blocked research over a nearer idle scientist and keeps the last con
   expect(blocked.level).toBe(2)
   expect(blocked.post).toBe(hall.id)
   expect(f.progress.industrial).toBeGreaterThan(0)
+})
+
+it('holds a school seat without studying when the commute to work drains the last energy on admission', () => {
+  const { w, dot, building, school, bump } = settlement()
+  const scientist = dot('scientist', 0, building('hall'))
+  scientist.seated = false
+  scientist.energy = 1
+  const university = school('university')
+  expect(bump(scientist)).toBe('')
+  step(w)
+  expect(scientist).toMatchObject({ energy: 0, rest: -1, post: university.id, training: { progress: 0 } })
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  const student = copy.entities[scientist.id]
+  step(copy, 60 * 20)
+  expect(student.status).toBe('Sleeping')
+  expect(student.training?.progress).toBe(0)
+  step(copy, 3 * 20)
+  expect(student.status).toBe('Studying')
+  expect(student.training?.progress).toBeGreaterThan(0)
 })
 
 it('chooses the scientist who can unlock the main project next without halting junior work', () => {

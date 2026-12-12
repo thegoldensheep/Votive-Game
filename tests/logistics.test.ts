@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { canMine, capacity, placement } from '../src/economy'
+import { canMine, capacity, constructionCrew, placement } from '../src/economy'
 import { dist, live, spawn, type Entity } from '../src/model'
 import { command, population, step } from '../src/sim'
 import { worldWithoutConstruction } from './fixtures'
@@ -86,7 +86,7 @@ it('recovers an exhausted god through construction and feeding, while restrictin
   expect(command(w, 'build', { type: 'ironPlant', x: -80, y: 0 })).toBe('')
   const plant = live(w).find((b) => b.type === 'ironPlant')!
   expect(order('assist', plant)).toBe('')
-  for (let i = 0; i < 200 && god.task; i++) step(w)
+  for (let i = 0; i < 500 && god.task; i++) step(w)
   expect(plant.built).toBe(true)
   expect(god.inv.O).toBe(8)
   expect(order('unload', plant)).toBe('')
@@ -147,7 +147,7 @@ it('applies efficiency, logistics and movement tiers to existing workers', () =>
   expect(dot.task?.kind).toBe('mine')
 })
 
-it('supports a god-only supply run and 2× building, without double-charging the materials', () => {
+it('supports a god-only supply run and 4× building, without double-charging the materials', () => {
   const { w, f, god, home, worker, order } = setup()
   expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
   const site = live(w).find((e) => e.type === 'house')!
@@ -165,11 +165,11 @@ it('supports a god-only supply run and 2× building, without double-charging the
   step(w)
   expect(f.charge).toBe(98)
   expect(site.inv.Fe).toBe(4)
-  step(w, 79)
+  step(w, 15 * 20 - 1)
   expect(site.built).toBe(false)
   step(w)
   expect(site.built).toBe(true)
-  expect(f.charge).toBe(94)
+  expect(f.charge).toBe(83)
   expect(site.inv).toEqual({})
   expect(population(w).beds).toBe(12)
   expect(order('upgrade', site)).toMatch(/Larger houses/)
@@ -187,8 +187,8 @@ it('supports a god-only supply run and 2× building, without double-charging the
   builder.x = site.x
   expect(order('assist', site, builder)).toBe('')
   step(w, 20)
-  expect(site.work).toBeCloseTo(3)
-  step(w, 40)
+  expect(site.work).toBeCloseTo(5)
+  step(w, 11 * 20)
   expect(population(w).beds).toBe(18)
   expect(site.upgraded).toBe(true)
   expect(order('upgrade', site)).toBeTruthy()
@@ -215,13 +215,13 @@ it('automatic workers cooperate to mine, deliver and build without producing res
   // Use a non-renewing fixture to make all extracted stock measurable.
   ore.cap = 0
   const start = ore.stock
-  step(w, 4000)
+  step(w, 5000)
   expect(site.built).toBe(true)
   const inventory = live(w, 'p').reduce((n, d) => n + (d.inv.O ?? 0) + 4 * (d.inv.Fe ?? 0), 0)
   expect(start - ore.stock).toBe(8 + 48 + inventory)
 })
 
-it('counts divine help as exactly two base workers alongside several builders and pauses it without mana', () => {
+it('counts divine help as exactly four base workers alongside several builders and pauses it without mana', () => {
   const { w, f, god, worker, order } = setup()
   const crew = [god, worker(), worker()]
   expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
@@ -234,11 +234,82 @@ it('counts divine help as exactly two base workers alongside several builders an
   }
   f.charge = 1
   step(w, 20)
-  expect(house.work).toBeCloseTo(4)
-  expect(f.charge).toBe(0)
-  step(w, 20)
   expect(house.work).toBeCloseTo(6)
-  expect(house.built).toBe(false)
+  expect(f.charge).toBe(0)
+  expect(constructionCrew(w, house)).toEqual({ count: 2, divine: false, rate: 2, eta: 27 })
   step(w, 20)
+  expect(house.work).toBeCloseTo(8)
+  expect(house.built).toBe(false)
+  step(w, 26 * 20)
   expect(house.built).toBe(true)
+})
+
+it.each([
+  [1, false, 60],
+  [2, false, 30],
+  [0, true, 15],
+  [2, true, 10],
+] as const)('builds with %i workers and divine help = %s in exactly %is', (count, divine, duration) => {
+  const { w, god, worker, order } = setup()
+  expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
+  const house = live(w).find((e) => e.type === 'house')!
+  house.inv.Fe = 4
+  const crew = Array.from({ length: count }, worker)
+  if (divine) crew.push(god)
+  for (const u of crew) {
+    u.x = house.x
+    u.y = house.y
+    expect(order('assist', house, u)).toBe('')
+  }
+  expect(constructionCrew(w, house)).toEqual({ count, divine, rate: 60 / duration, eta: duration })
+  step(w, duration * 20 - 1)
+  expect(house.built).toBe(false)
+  step(w)
+  expect(house.built).toBe(true)
+  expect(house.completedAt).toBe(w.tick)
+})
+
+it('waits for deliveries without draining energy and pauses advanced work when its builder rests', () => {
+  const { w, f, god, worker, order } = setup()
+  f.levels.station = 1
+  expect(command(w, 'build', { type: 'station', x: -80, y: 0 })).toBe('')
+  const site = live(w).find((e) => e.type === 'station')!
+  const dot = worker()
+  dot.level = 2
+  dot.energy = 1
+  for (const u of [god, dot]) {
+    u.x = site.x
+    u.y = site.y
+    expect(order('assist', site, u)).toBe('')
+  }
+  step(w, 20)
+  expect(dot.energy).toBe(1)
+  expect(constructionCrew(w, site).eta).toBeNull()
+  site.inv = { Fe: 6, Cu: 2 }
+  step(w)
+  expect(site.work).toBeCloseTo(5 / 20)
+  expect(dot.rest).toBe(-1)
+  expect(constructionCrew(w, site).eta).toBeNull()
+  expect(order('assist', site, dot)).toBeTruthy()
+  step(w, 20)
+  expect(site.work).toBeCloseTo(5 / 20)
+  expect(god.status).toMatch(/Waiting for a level 2 worker/)
+})
+
+it('combines Masonry and efficiency on the trained builder only', () => {
+  const { w, f, god, worker, order } = setup()
+  f.levels.efficiency = 3
+  const builder = worker()
+  builder.courses = ['craft']
+  expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
+  const house = live(w).find((e) => e.type === 'house')!
+  house.inv.Fe = 4
+  for (const u of [god, builder, worker()]) {
+    u.x = house.x
+    u.y = house.y
+    expect(order('assist', house, u)).toBe('')
+  }
+  expect(constructionCrew(w, house).rate).toBe(4 + 2.5 + 2)
+  step(w, 20)
+  expect(house.work).toBeCloseTo(8.5)
 })

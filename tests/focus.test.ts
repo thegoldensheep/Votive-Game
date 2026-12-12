@@ -26,7 +26,7 @@ it('protects the starter site from a newer player order and never records automa
   const f = w.factions.p
   expect(f.focus).toBeUndefined()
   expect(command(w, 'build', { type: 'ironPlant', x: 42, y: -57 })).toBe('')
-  step(w, 220)
+  step(w, 35 * 20)
   const plants = live(w, 'p').filter((b) => b.type === 'ironPlant')
   expect(plants.map((b) => b.built)).toEqual([true, false])
   expect(f.focus).toEqual([{ key: 'site:' + plants[1].id, tick: 0 }])

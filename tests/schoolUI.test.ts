@@ -34,7 +34,7 @@ it('shows each eligible dot’s queue control before the first school, including
   dot(w, 'scientist', hall.id)
   dot(w, 'military')
   const bump = 'Bump in school queue'
-  expect(people(w).match(/Bump in school queue/g)).toHaveLength(3)
+  expect(people(w).match(/Bump in school queue/g)).toHaveLength(4)
   expect(inspect(w, temple, worker)).toContain(bump)
   expect(staffing(w, temple)).toContain(bump)
   expect(inspect(w, priest, worker)).toContain('Training for A&#38;B')

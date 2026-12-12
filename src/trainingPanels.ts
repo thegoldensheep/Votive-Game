@@ -1,7 +1,9 @@
 import { type Entity, type World } from './model'
 import { schools, numerals as ranks, faithRates, ponderRates } from './data'
 import { projects, queueInfo, scientistProject } from './progression'
-import { slots, courses, trainingIssue, trainingSeconds, trainingFraction } from './education'
+import {
+  canAttend, canEnroll, courseName, courses, energyCourses, slots, trainingIssue, trainingSeconds, trainingFraction,
+} from './education'
 import { details, title, roster, meter, description, roles, locate } from './inspectorParts'
 import { attr, btn, esc, icon, go } from './ui'
 import { improvements } from './industryPanels'
@@ -20,12 +22,15 @@ export function schoolSwitch(b: Entity) {
 }
 
 export function output(w: World, d: Entity) {
+  if (d.rest !== undefined)
+    return d.rest < 0 ? d.status : 'Sleeping · ' + Math.ceil(d.rest / 20) + 's left'
+  if (d.conversion && d.status === 'Training') return 'Training · ' + Math.ceil(d.conversion / 20) + 's left'
   if (!d.seated || !d.post) return d.status
   const rank = 'Level ' + ranks[d.level - 1]
   const post = w.entities[d.post]
   if (schools[post.type] && d.training) {
     const left = Math.ceil((1 - trainingFraction(d)) * trainingSeconds(d, post, d.training.course))
-    return courses[d.training.course] + ' · ' + left + 's left'
+    return courseName(d, d.training.course) + ' · ' + left + 's left'
   }
   if (d.dotType === 'faith')
     return rank + ' · +' + faithRates[d.level - 1] + ' mana/s · +' + ponderRates[d.level - 1] + ' pondering/s'
@@ -47,14 +52,15 @@ export function school(w: World, b: Entity) {
     return `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small>
         ${d.training?.reason ? '<small class="good">' + esc(d.training.reason) + '</small>' : ''}
         ${meter(trainingFraction(d), 1)}</div>
-        ${btn('Pause training', 'release', { actor: d.id })}</div>`
+        ${btn('Pause training', 'release', { actor: d.id }, '', !canEnroll(d))}</div>`
   })
   return `<div class="catalog"><div class="inspect-grid"><section>
     <h3>${title(schools[b.type])} education</h3>
     <p>${description[b.type]}</p>
+    ${b.type === 'workerSchool' ? '<small>Master both skills to unlock infinite energy.</small>' : ''}
     <small>${speed ? 20 * speed + '% shorter classes' : 'Standard class duration'}</small>
     <div class="row">${schoolSwitch(b)}${locate(b)}${go('Atom', 'Research upgrades', 'research')}</div>
-    <small>${b.autoAssign ? 'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' : 'Enroll dots manually in open seats.'}</small>
+    <small>${b.autoAssign ? 'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' + (b.type === 'workerSchool' ? ' Spare seats offer energy and sleep training.' : '') : 'Enroll dots manually in open seats.'}</small>
     </section><section><h3>Students · ${list.length}/${seats}</h3><div class="seats">${rows.join('')}</div>
     <small>Students stop working during class. Graduates return to their previous post if available.</small>
     </section></div>${improvements(w, b)}</div>`
@@ -62,12 +68,13 @@ export function school(w: World, b: Entity) {
 
 export function enrollment(w: World, b: Entity, candidate?: string, seat?: number) {
   const students = roster(w).filter(
-    (d) => d.dotType === schools[b.type] && !(d.post && schools[w.entities[d.post].type]),
+    (d) => canAttend(d, b) && canEnroll(d) && !(d.post && schools[w.entities[d.post].type]),
   )
   if (candidate) {
     const d = students.find((d) => d.id === candidate)
-    if (!d) return '<p>This dot is already studying or has changed roles.</p>' + details(b)
-    const choices = d.dotType === 'worker' ? Object.keys(courses) : ['level']
+    if (!d) return '<p>This dot is unavailable for study.</p>' + details(b)
+    const choices = b.type !== 'workerSchool' ? ['level'] :
+      d.dotType === 'worker' ? Object.keys(courses) : energyCourses
     return `<h3>${esc(d.name)} · ${title(d.dotType)} ${ranks[d.level - 1]}</h3>
     <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
     <div class="plans">${choices
@@ -76,7 +83,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
         const resume = d.training?.course === course
         const fraction = resume ? trainingFraction(d) : 0
         const duration = Math.ceil((1 - fraction) * trainingSeconds(d, b, course))
-        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : courses[course]}</h4>
+        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : courseName(d, course)}</h4>
         ${
           blocked
             ? `<small>${esc(blocked)}</small>`
@@ -96,6 +103,8 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
     <div class="row">${btn('Choose ' + d.name, 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
       )
       .join('') ||
-      `<p>No available ${schools[b.type]} dots. ${b.type === 'workerSchool' ? 'Spawn another worker.' : 'Convert a worker at a matching post first.'}</p>`)
+      (b.type === 'workerSchool'
+        ? '<p>No dots available. Spawn a worker or wait for a dot to become available.</p>'
+        : `<p>No available ${schools[b.type]} dots. Convert a worker at a matching post first.</p>`))
   )
 }

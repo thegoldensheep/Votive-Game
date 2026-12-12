@@ -161,3 +161,11 @@
   flex: 1;
   padding-bottom: 0.5rem;
 }
+
+.reserve { display: block; min-width: 5rem; margin-block: .3rem }
+.reserve .meter { margin: .25rem 0; border-radius: 3px }
+.reserve.low small { color: var(--gold) }
+.reserve.low .meter i { background: var(--gold) }
+.unit .subject .reserve { grid-column: 1 / -1; max-width: 100%; margin: 0 }
+.unit .subject .reserve .meter { margin: 0 0 2px; height: 3px }
+.unit .subject .reserve small { display: none }

@@ -29,11 +29,13 @@ import {
 import { Entity, Good, Raw, Point, World, dist, live } from './model'
 import type { Session } from './display'
 import { buildings, divineWork, colors, serviceRadius, processors, schools } from './data'
-import { placement, siteTime } from './economy'
+import { placement, plannedSites, siteTime } from './economy'
 import { canCast, consecrationRadius, spellRadius } from './divine'
 import { spellParams } from './divineUI'
+import { conversionTicks } from './energy'
 import { trainingFraction } from './education'
 import { storageCapacity, total } from './production'
+import { researchBars } from './progression'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
 // expand and the HUD wraps at large text sizes.
@@ -467,6 +469,10 @@ function renderMap(s: Session, t: number, alpha: number) {
     portal(at(route.entrance), at(route.exit), Math.max(5, 11 * z), color, t, route.active)
   }
   for (const e of seen) {
+    if (e.rest !== undefined) {
+      if (e.rest < 0 && e === sel) dashed(at(e), at(w.entities[e.home]), f.color + '80')
+      continue
+    }
     if (!e.task && !e.post) continue
     const task = e.task
     const target =
@@ -486,6 +492,7 @@ function renderMap(s: Session, t: number, alpha: number) {
   }
 
   const layers = { resource: 0, landmark: 1, building: 2, dot: 3, god: 4 }
+  const studies = regional ? undefined : researchBars(w, seen)
   seen.sort((a, b) => layers[a.kind] - layers[b.kind])
   for (const e of seen) {
     const { x, y } = at(interpolate(e, w.tick, alpha))
@@ -564,6 +571,23 @@ function renderMap(s: Session, t: number, alpha: number) {
           arc(x, y, r + 4, gold, 2, -ta / 4, ta * (progress - 0.25))
         }
       }
+      const bars = studies?.get(e.id)
+      if (bars) {
+        const width = Math.min(76, Math.max(24, 1.7 * r))
+        const left = x - width / 2
+        let top = y - r * (e === home && f.age === 2 ? 1.25 : 1) - 10
+        for (const { fraction, stalled } of bars) {
+          line(left - 2, top, left + width + 2, top, '#08111e', 7)
+          line(left, top, left + width, top, '#405065', 3)
+          const color = stalled ? '#a9b5c7' : e === home ? gold : f.color
+          line(left, top, left + width * fraction, top, color, 3)
+          if (stalled) {
+            line(left - 6, top - 3, left - 6, top + 3, ivory, 2)
+            line(left - 10, top - 3, left - 10, top + 3, ivory, 2)
+          }
+          top -= 7
+        }
+      }
     } else {
       const task = e.task
       const prev = frames.get(e)!.previous
@@ -574,7 +598,11 @@ function renderMap(s: Session, t: number, alpha: number) {
         if (moving) line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, f.color + '58', 1.4)
         if ((e.fleetUntil ?? 0) > w.tick) glow(x, y, r * 3.5, colors.Lime, 0.55)
         dot(e, x, y, r, f.color, s.pref.outline)
-        if (e.training && e.post && e.seated && schools[w.entities[e.post].type]) {
+        if (e.rest && e.rest > 0) {
+          if (z >= 0.65 || e === sel) label(x + r + 3, y - r - 2, 'z', '#a8cfff', 12)
+        } else if (e.conversion && e.status === 'Training') {
+          arc(x, y, r + 3, gold, 1.5, -ta / 4, ta * (0.75 - e.conversion / conversionTicks))
+        } else if (e.training && e.post && e.seated && schools[w.entities[e.post].type]) {
           arc(x, y, r + 3, gold, 1.5, -ta / 4, ta * (trainingFraction(e) - 0.25))
         }
         if (e.inBattle && f.encounter) {
@@ -590,7 +618,7 @@ function renderMap(s: Session, t: number, alpha: number) {
           line(x - r - 2, y - r - 5, x - r - 2 + ((2 * r + 4) * e.hp) / 100, y - r - 5, colors.Lime, 2)
         }
       }
-      if ((task?.kind === 'mine' || task?.kind === 'assist') && !task.returning) {
+      if (e.rest === undefined && (task?.kind === 'mine' || task?.kind === 'assist') && !task.returning) {
         const a = w.entities[task.target!]
         if (a && dist(e, a) <= a.r + e.r + 3 && !moving) {
           const b = at(a)
@@ -604,6 +632,13 @@ function renderMap(s: Session, t: number, alpha: number) {
     }
     if (e === sel || v.pin === e.id) outline(x, y, r + 8, e === sel ? ivory : gold)
     if (v.hover === e.id && !aim) outline(x, y, r + 12, f.color)
+  }
+  const planned = plannedSites(v.plans)
+  for (const site of planned) {
+    const { x, y } = at(site)
+    const r = Math.max(site.r * z, 3)
+    structure(x, y, r, site.type, gold, false)
+    outline(x, y, r + 4, gold)
   }
   if (aim) {
     const { x, y } = at(aim.pos)
@@ -635,8 +670,8 @@ function renderMap(s: Session, t: number, alpha: number) {
       const actor = w.entities[aim.params.actor ?? '']
       if (actor) dashed(at(w.entities[actor.post ?? ''] ?? actor), { x, y }, f.color)
       outline(x, y, 12, gold)
-    } else if (buildings[type]) {
-      const invalid = placement(w, type, aim.pos)
+    } else if (buildings[type] && !aim.placed) {
+      const invalid = placement(w, type, aim.pos, planned)
       structure(x, y, buildings[type].r * z, type, invalid ? danger : f.color, false)
     }
     if (aim.finger) line(x, y, aim.finger.x, aim.finger.y, ivory)

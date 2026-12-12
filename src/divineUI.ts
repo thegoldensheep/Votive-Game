@@ -1,3 +1,5 @@
+import { ready } from './encounters'
+import { unavailable } from './energy'
 import { canCast, spells } from './divine'
 import { goods, processors } from './data'
 import { stored } from './production'
@@ -37,6 +39,7 @@ export function divineControls(w: World, e: Entity) {
     return `<div class="row">${nav(f.encounter?.ruin === e.id ? 'View battle' : 'Plan a challenge', 'challenge', e.id)}</div>`
   }
   if (e.dotType !== 'military') return ''
+  if (unavailable(e)) return health(e)
   const duty =
     e.inBattle && f.encounter
       ? nav('View battle', 'challenge', f.encounter.ruin)
@@ -46,7 +49,7 @@ export function divineControls(w: World, e: Entity) {
           ? '<small>Returning to recover</small>'
           : !f.levels.patrol
             ? go('Atom', 'Research patrols', 'research')
-            : !e.seated
+            : !ready(w, e)
               ? '<small>Assign to a military station to patrol.</small>'
               : btn('Set patrol route', 'aim', { type: 'patrol', actor: e.id })
   return `<h3>Military duty</h3>${health(e)}<div class="row">${duty}
@@ -124,7 +127,7 @@ export function challengePanel(w: World, ruin: Entity, party: string[]) {
   if (battle && ruin.id !== battle.ruin) return nav('Resolve current challenge', 'challenge', battle.ruin)
   const soldiers = battle
     ? battle.units.map((id) => w.entities[id])
-    : live(w, 'p').filter((d) => d.kind === 'dot' && d.dotType === 'military' && d.seated)
+    : live(w, 'p').filter((d) => ready(w, d))
   return `<div class="card"><div class="between"><h4>${icon('Shield')}Ruin guardian</h4>${focus('Locate', ruin.id)}</div>
       ${health(ruin, 300)}
       ${

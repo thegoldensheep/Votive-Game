@@ -1,13 +1,32 @@
-import { Entity, Faction, World, DotType, live, log } from './model'
+import { Entity, Faction, World, DotType, dist, live, log } from './model'
 import { buildings, numerals, prayerSeats, schools } from './data'
 import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
+import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
 
 export const courses: Record<string, string> = {
   level: 'Role training',
   craft: 'Masonry · +25% construction',
   mining: 'Prospecting · +25% mining',
   hauling: 'Portage · +2 carrying capacity',
+  energy: 'Energy reserves',
+  sleep: 'Efficient sleep',
+  infinite: 'Infinite energy · no sleep needed',
+}
+
+export const energyCourses = ['energy', 'sleep', 'infinite']
+export const isEnergyCourse = (course: string) => energyCourses.includes(course)
+export const canAttend = (dot: Entity, school: Entity) =>
+  school.type === 'workerSchool' || schools[school.type] === dot.dotType
+
+export function courseName(dot: Entity, course: string) {
+  if (course === 'energy' || course === 'sleep') {
+    const energy = course === 'energy'
+    const rank = Math.min(2, ((energy ? dot.energyRank : dot.sleepRank) ?? 0) + 1)
+    const effect = energy ? energySeconds[rank] + 's of activity' : sleepSeconds[rank] + 's of sleep'
+    return courses[course] + ' ' + numerals[rank - 1] + ' · ' + effect
+  }
+  return courses[course]
 }
 
 export function specialistType(e: Entity): DotType | undefined {
@@ -28,13 +47,27 @@ export function slots(w: World, e: Entity) {
 
 export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'level') {
   if (!schools[school.type] || !slots(w, school)) return 'Choose a completed school'
-  if (dot.dotType !== schools[school.type]) return 'Only ' + schools[school.type] + ' dots can attend'
+  if (isEnergyCourse(course)) {
+    if (school.type !== 'workerSchool') return 'Choose a Worker Training School'
+  } else if (dot.dotType !== schools[school.type]) return 'Only ' + schools[school.type] + ' dots can take this course'
+  if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
+  if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (dot.post && schools[w.entities[dot.post].type]) return 'Release this student first'
   return courseIssue(w.factions.p, dot, course)
 }
 
-function courseIssue(f: Faction, dot: Entity, course: string) {
+export function courseIssue(f: Faction, dot: Entity, course: string) {
+  if (course === 'energy' || course === 'sleep') {
+    const rank = (course === 'energy' ? dot.energyRank : dot.sleepRank) ?? 0
+    if (rank >= 2) return 'Maximum tier reached'
+    return rank >= f.age ? 'Reach Age II for tier II' : ''
+  }
+  if (course === 'infinite') {
+    if (dot.infinite) return 'Course completed'
+    return dot.energyRank === 2 && dot.sleepRank === 2 ? '' : 'Complete Energy reserves II and Efficient sleep II'
+  }
   if (course === 'level') {
+    if (dot.dotType === 'military') return 'No military role course'
     if (dot.level >= 4) return 'Maximum role level'
     if (dot.level >= 2 && f.age < 2) return 'Reach Age II for advanced training'
     return ''
@@ -44,23 +77,39 @@ function courseIssue(f: Faction, dot: Entity, course: string) {
   return f.levels[course] ? '' : 'Research ' + courses[course].split(' · ')[0] + ' first'
 }
 
+export function nextEnergyCourse(f: Faction, dot: Entity) {
+  if ((dot.energyRank ?? 0) > (dot.sleepRank ?? 0) && !courseIssue(f, dot, 'sleep')) return 'sleep'
+  return energyCourses.find((course) => !courseIssue(f, dot, course))
+}
+
 // A bump can be placed before the first school exists. Never discard a
 // paused course when picking a lesson for an explicitly queued student.
 export function nextCourse(w: World, dot: Entity) {
   const f = w.factions.p
-  if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id || dot.dotType === 'military') return
+  if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id) return
   if (dot.post && schools[w.entities[dot.post].type]) return
   if (dot.training) return dot.training.course
   if (!courseIssue(f, dot, 'level')) return 'level'
-  if (dot.dotType !== 'worker') return
-  const trade = workerTrade(dot.task) ?? dot.lastTrade ?? 'hauling'
-  return [trade, 'craft', 'mining', 'hauling'].find((course) => !courseIssue(f, dot, course))
+  if (dot.dotType === 'worker') {
+    const trade = workerTrade(dot.task) ?? dot.lastTrade ?? 'hauling'
+    const lesson = [trade, 'craft', 'mining', 'hauling'].find((course) => !courseIssue(f, dot, course))
+    if (lesson) return lesson
+  }
+  return nextEnergyCourse(f, dot)
 }
+
+export function queueRole(dot: Entity, course?: string) {
+  if (course) return isEnergyCourse(course) ? 'worker' : dot.dotType
+}
+
+export const canEnroll = (dot: Entity) => !unavailable(dot) && !dot.inBattle && !dot.patrol && !dot.returningHome
 
 export function queueInfo(w: World, dot: Entity) {
   const queue = w.factions.p.schoolQueue ?? []
-  const position = queue.filter((id) => w.entities[id]?.dotType === dot.dotType).indexOf(dot.id) + 1
-  return { eligible: !!nextCourse(w, dot), position }
+  const schoolFor = (d: Entity) => queueRole(d, nextCourse(w, d))
+  const role = schoolFor(dot)
+  const position = queue.filter((id) => schoolFor(w.entities[id]) === role).indexOf(dot.id) + 1
+  return { eligible: !!role && canEnroll(dot), position }
 }
 
 function dequeue(f: Faction, id: string) {
@@ -81,7 +130,7 @@ export function schoolOrder(w: World, f: Faction, action: string, p: any) {
   if (!dot || dot.kind !== 'dot' || dot.dead || dot.owner !== f.id) return 'Choose one of your dots'
   if (!p.enabled) dequeue(f, dot.id)
   else {
-    if (!nextCourse(w, dot)) return 'No eligible course for this dot'
+    if (!canEnroll(dot) || !nextCourse(w, dot)) return 'No eligible course for this dot'
     f.schoolQueue ??= []
     if (!f.schoolQueue.includes(dot.id)) f.schoolQueue.push(dot.id)
   }
@@ -89,6 +138,9 @@ export function schoolOrder(w: World, f: Faction, action: string, p: any) {
 }
 
 function baseSeconds(dot: Entity, course: string) {
+  if (course === 'energy') return dot.energyRank ? 240 : 120
+  if (course === 'sleep') return dot.sleepRank ? 240 : 120
+  if (course === 'infinite') return 480
   return course === 'level' ? ([90, 240, 480][dot.level - 1] ?? 0) : 120
 }
 
@@ -137,11 +189,8 @@ export function conversionIssue(w: World, dot: Entity, role: DotType) {
   const dots = own.filter((d) => d.kind === 'dot')
   if (role !== 'faith' && !dots.some((d) => d !== dot && (d.dotType === 'worker' || d.dotType === 'faith')))
     return 'Keep one worker or faith dot to restore mana'
-  const beds = own.reduce(
-    (n, b) => (b.kind === 'building' && b.built ? n + buildings[b.type].beds * (b.upgraded ? 2 : 1) : n),
-    0,
-  )
-  if (dots.length >= beds && !dots.some((d) => d !== dot && d.dotType === 'worker'))
+  const capacity = own.reduce((n, b) => n + beds(b), 0)
+  if (dots.length >= capacity && !dots.some((d) => d !== dot && d.dotType === 'worker'))
     return 'Build another house before converting the last worker'
   return ''
 }
@@ -149,6 +198,7 @@ export function conversionIssue(w: World, dot: Entity, role: DotType) {
 export function staff(w: World, f: Faction, action: string, p: any) {
   const dot = w.entities[p.actor]
   if (!dot || dot.dead || dot.kind !== 'dot' || dot.owner !== f.id) return 'Choose one of your dots'
+  if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
   if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (action === 'release') {
     if (!dot.post) return 'This dot has no post'
@@ -184,6 +234,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     dequeue(f, dot.id)
     dot.dotType = role
     dot.level = 1
+    dot.conversion = conversionTicks
     delete dot.training
     delete dot.courses
     delete dot.lastTrade
@@ -202,6 +253,17 @@ function study(w: World, dot: Entity, school: Entity) {
   if (lesson.course === 'level') {
     dot.level++
     result = 'Reached ' + dot.dotType + ' level ' + numerals[dot.level - 1]
+  } else if (isEnergyCourse(lesson.course)) {
+    result = 'Completed ' + courseName(dot, lesson.course)
+    if (lesson.course === 'energy') {
+      const spent = maxEnergy(dot) - (dot.energy ?? maxEnergy(dot))
+      dot.energyRank = (dot.energyRank ?? 0) + 1
+      dot.energy = maxEnergy(dot) - spent
+    } else if (lesson.course === 'sleep') dot.sleepRank = (dot.sleepRank ?? 0) + 1
+    else {
+      dot.infinite = true
+      dot.energy = maxEnergy(dot)
+    }
   } else {
     dot.courses ??= []
     dot.courses.push(lesson.course)
@@ -223,24 +285,36 @@ function study(w: World, dot: Entity, school: Entity) {
 
 const goldenAngle = Math.PI * (3 - Math.sqrt(5))
 function attend(w: World, dot: Entity, home: Entity, standby: number) {
+  const post = dot.post ? w.entities[dot.post] : undefined
+  const angle = (dot.seat ?? 0) * (post?.type === 'hall' ? Math.PI : goldenAngle)
+  const point = post && {
+    x: post.x + Math.cos(angle) * (post.r + 8),
+    y: post.y + Math.sin(angle) * (post.r + 8),
+  }
+  const atPost = point && dist(dot, point) <= 0.0001
   // Try to unload first. When every destination is full the student keeps
   // the cargo through class, so a full store cannot block all training.
-  if (Object.values(dot.inv).some(Boolean)) {
+  if (!(atPost && dot.conversion) && Object.values(dot.inv).some(Boolean)) {
     const destination = delivery(w, dot)
     if (destination && !unload(w, dot, destination)) return
   }
-  if (!dot.post || dot.seat === undefined) {
+  if (!post || !point) {
     const angle = (standby + 1) * goldenAngle
     const offset = home.r + 22 + 12 * Math.floor(standby / 18)
     travelUnit(w, dot, { x: home.x + Math.cos(angle) * offset, y: home.y + Math.sin(angle) * offset })
     return
   }
-  const post = w.entities[dot.post]
-  const angle = dot.seat * (post.type === 'hall' ? Math.PI : goldenAngle)
-  const offset = post.r + 8
-  const point = { x: post.x + Math.cos(angle) * offset, y: post.y + Math.sin(angle) * offset }
-  dot.status = 'Going to ' + post.name
-  if (!travelUnit(w, dot, point)) return
+  if (!atPost) {
+    dot.status = 'Going to ' + post.name
+    if (!dot.conversion && !schools[post.type]) useEnergy(dot)
+    if (!travelUnit(w, dot, point)) return
+  }
+  if (dot.conversion) {
+    dot.status = 'Training'
+    // The arrival tick is travel. Reserve the seat without contributing until trained.
+    if (!atPost || --dot.conversion > 0) return
+    delete dot.conversion
+  }
   dot.seated = true
   dot.status = schools[post.type]
     ? 'Studying'
@@ -256,7 +330,7 @@ export function tickStaff(w: World, own: Entity[]) {
   let standby = 0
   for (const dot of own) {
     if (dot.kind !== 'dot' || (dot.dotType === 'worker' && !dot.post)) continue
-    if (dot.inBattle || dot.patrol || dot.returningHome) continue
+    if (dot.rest !== undefined || dot.inBattle || dot.patrol || dot.returningHome) continue
     if (!dot.seated) attend(w, dot, home, dot.post ? 0 : standby++)
     if (dot.seated && dot.post && schools[w.entities[dot.post].type]) study(w, dot, w.entities[dot.post])
   }

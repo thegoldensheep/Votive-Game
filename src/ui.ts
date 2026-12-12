@@ -41,6 +41,7 @@ import {
   ScrollText,
   LocateFixed,
   Layers,
+  LockKeyhole,
   Map,
   Pin,
 } from 'lucide'
@@ -103,6 +104,7 @@ const icons = {
   ScrollText,
   LocateFixed,
   Layers,
+  LockKeyhole,
   Map,
   Pin,
 }

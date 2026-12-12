@@ -21,7 +21,7 @@ function collectFirstLoad(w: ReturnType<typeof createWorld>) {
 it('surveys, builds, feeds the starting processor and spawns without any orders', () => {
   const { w, god, iron, plant } = setup()
   expect(plant).toMatchObject({ built: false, x: 57, y: 13, inv: {}, work: 0 })
-  step(w, 11 * 20)
+  step(w, 31 * 20)
   expect(iron.surveyed).toBe(true)
   expect(plant.built).toBe(true)
   expect(god.task).toMatchObject({ kind: 'mine', target: iron.id })
@@ -45,7 +45,7 @@ it('interrupts automatic mining for a site but honors a manual order on the same
       expect(god.task).toMatchObject({ kind: 'assist', target: plant.id })
       expect(plant.inv.O).toBe(8)
     }
-    step(w, 7 * 20)
+    step(w, 27 * 20)
     expect(plant.built).toBe(true)
   }
 })
@@ -92,7 +92,7 @@ it('does not build an advanced site alone or time out a worker’s move', () => 
   expect(command(w, 'build', { type: 'station', x: -75, y: 15 })).toBe('')
   const site = live(w, 'p').find((e) => e.type === 'station')!
   site.inv = { Fe: 6, Cu: 2 }
-  step(w, 400)
+  step(w, 35 * 20)
   expect(worker.task?.kind).toBe('hold')
   expect(site.work).toBe(0)
   worker.level = 2
@@ -101,12 +101,12 @@ it('does not build an advanced site alone or time out a worker’s move', () => 
   expect(god.task).toMatchObject({ kind: 'assist', target: site.id })
   const before = site.work
   step(w, 20)
-  expect(site.work - before).toBeCloseTo(3)
+  expect(site.work - before).toBeCloseTo(5)
 })
 
 it('keeps the next birth funded when the only worker goes to prayer and a hall is marked', () => {
   const { w } = setup()
-  step(w, 32 * 20)
+  step(w, 52 * 20)
   const dot = live(w, 'p').find((e) => e.kind === 'dot')!
   expect(command(w, 'assign', { actor: dot.id, target: w.factions.p.temple, confirm: true })).toBe('')
   expect(command(w, 'build', { type: 'hall', x: -75, y: 35 })).toBe('')
@@ -120,8 +120,17 @@ it('uses rekindled mana to start production from stored ore and spawn automatica
   f.charge = 0
   w.entities[f.temple].inv.O = 16
   expect(command(w, 'rekindle')).toBe('')
-  step(w, 25 * 20)
+  step(w, 45 * 20)
   expect(population(w).dots).toBe(1)
   expect(f.kindling).toBe(0)
   expect(f.charge).toBe(0)
+})
+
+it.each(['first-light', 'candle', 'votive'])('rekindles a cold opening from zero mana on %s', (seed) => {
+  const w = createWorld({ seed })
+  w.factions.p.charge = 0
+  expect(command(w, 'rekindle')).toBe('')
+  step(w, 60 * 20)
+  expect(population(w).dots).toBe(1)
+  expect(w.factions.p.kindling).toBe(0)
 })

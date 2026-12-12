@@ -62,10 +62,14 @@ describe('permanent specialization', () => {
     advance(1)
     expect(manaRate(w)).toBe(0)
     expect(temple.inv.O).toBeUndefined()
-    expect(release(d)).toBe('')
+    expect(release(d)).toBeTruthy()
     advance(5)
     expect(temple.inv.O).toBe(4)
     expect(d.inv).toEqual({})
+    expect(d.status).toBe('Training')
+    expect(manaRate(w)).toBe(0)
+    advance(30)
+    expect(release(d)).toBe('')
     expect(d.dotType).toBe('faith')
     expect(act('auto', { actor: d.id })).toBeTruthy()
     expect(act('move', { actor: d.id, x: 30, y: 50 })).toBeTruthy()
@@ -77,6 +81,8 @@ describe('permanent specialization', () => {
       station = build('station')
     expect(assign(soldier, station)).toBe('')
     expect(soldier.dotType).toBe('military')
+    expect(release(soldier)).toBeTruthy()
+    advance(33)
     expect(release(soldier)).toBe('')
     expect(assign(soldier, hall)).toBeTruthy()
     expect(assign(soldier, station)).toBe('')
@@ -93,7 +99,7 @@ describe('temple projects', () => {
     assign(b, temple)
     expect(ponder(a.id)).toBeTruthy()
     expect(ponder('revelation')).toBe('')
-    advance(2)
+    advance(32)
     f.charge = 100
     const before = f.progress.revelation
     advance(10)
@@ -102,7 +108,7 @@ describe('temple projects', () => {
     advance(2)
     expect(f.progress.seats).toBe(4)
     expect(ponder('revelation')).toBe('')
-    advance(80)
+    advance(112)
     expect(f.levels.revelation).toBe(1)
     expect(ponder('rite')).toMatch(/level II/)
     a.level = 2
@@ -114,7 +120,7 @@ describe('temple projects', () => {
     expect(f.progress.rite).toBe(50)
     expect(manaRate(w)).toBe(1)
     expect(assign(a, temple)).toBe('')
-    advance(200)
+    advance(360) // Includes a sleep cycle for both worshippers.
     expect(f.levels.rite).toBe(1)
     expect(f.charge).toBe(100)
     expect(f.ponder).toBe('')
@@ -124,9 +130,11 @@ describe('temple projects', () => {
     const { w, f, temple, worker, assign, ponder } = settlement()
     const d = worker()
     assign(d, temple)
-    step(w, 40)
+    step(w, 32 * 20)
+    // Measure uninterrupted work so rest and travel do not enter the rate calculation.
+    d.infinite = true
     for (const id of ['seats', 'spawn']) {
-      for (const [tier, cost] of [180, 540, 1440].entries()) {
+      for (const [tier, cost] of [243, 729, 1944].entries()) {
         f.age = tier === 2 ? 2 : 1
         d.level = tier + 1
         expect(ponder(id)).toBe('')
@@ -146,7 +154,7 @@ describe('temple projects', () => {
     const { w, f, temple, worker, build, assign, ponder, advance } = settlement()
     const lead = worker()
     assign(lead, temple)
-    advance(1)
+    advance(31)
     f.age = 2
     f.gift = 'alchemy'
     f.levels.revelation = 1
@@ -162,7 +170,7 @@ describe('temple projects', () => {
     expect(ponder('haste')).toBe('')
     expect(f.progress.haste).toBe(0)
     const copy = decodeSnapshot(encodeSnapshot(w)).world
-    step(copy, 270 * 20)
+    step(copy, 430 * 20) // 729 points at two per second plus a sleep cycle.
     expect(copy.factions.p.levels.haste).toBe(1)
     expect(ponder('renewal')).toMatch(/level IV/)
   })
@@ -181,7 +189,7 @@ describe('science', () => {
     assign(a, hall)
     assign(b, hall)
     assign(c, other)
-    advance(4)
+    advance(34)
     expect(research('ice')).toMatch(/Age II/)
     expect(research('spawn')).toBeTruthy()
     expect(research('university')).toMatch(/Copper/)
@@ -191,7 +199,7 @@ describe('science', () => {
     expect(f.progress.copper).toBe(270)
     release(c)
     expect(scienceRate(w)).toBe(2)
-    advance(15)
+    advance(67.5)
     expect(f.levels.copper).toBe(1)
     expect(hall.project).toBeUndefined()
     expect(other.project).toBeUndefined()
@@ -206,7 +214,7 @@ describe('science', () => {
     expect(override(b, 'industrial')).toMatch(/level II/)
     expect(override(c, 'science')).toBeTruthy()
     expect(override(a, 'science')).toBe('')
-    advance(40)
+    advance(55.75)
     expect(f.levels.science).toBe(1)
     expect(hall.fallback).toBeUndefined()
     expect(a.override).toBeUndefined()
@@ -228,7 +236,7 @@ describe('science', () => {
     hall.branch = 'industrial'
     expect(research('mastery')).toMatch(/speed/)
     expect(research('speed')).toBe('')
-    advance(363)
+    advance(585) // Conversion, 486 seconds of research and a sleep cycle.
     expect(f.levels.speed).toBe(1)
     expect(research('speed')).toMatch(/Age II/)
     expect(research('mastery')).toBe('')
@@ -341,7 +349,7 @@ describe('school attendance', () => {
     assign(a, temple)
     assign(b, hall)
     expect(research('copper')).toBe('')
-    advance(4)
+    advance(34)
     const initial = f.progress.copper
     expect(assign(a, chapel)).toBe('')
     expect(assign(b, school)).toBe('')

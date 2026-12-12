@@ -1,9 +1,10 @@
 import { type World, type Entity, type Good, live, dist } from './model'
-import { buildings, colors, goods, processors, products, schools, numerals as ranks } from './data'
+import { buildings, colors, goods, processors, products, numerals as ranks } from './data'
 import { science } from './curriculum'
-import { buildIssue, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
+import { availableWorker, buildIssue, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
 import { storageCapacity, recipe, inputLimit, outputLimit } from './production'
-import { action, btn, esc, focus, go, icon, nav } from './ui'
+import './buildMenu.css'
+import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
 import {
   symbols,
   codes,
@@ -21,12 +22,13 @@ export function construction(w: World, e: Entity, actor: Entity) {
     time = siteTime(e),
     level = siteLevel(e),
     inv = siteStock(e)
-  const qualified = live(w, 'p').some(
-    (d) => d.kind === 'dot' && d.dotType === 'worker' && !d.post && d.level >= level,
-  )
+  const qualified = live(w, 'p').some((d) => d.kind === 'dot' && d.dotType === 'worker' && d.level >= level)
+  const { count, divine, rate, eta } = constructionCrew(w, e)
+  const crew = [count && count + (count === 1 ? ' worker' : ' workers'), divine && 'God'].filter(Boolean).join(' + ')
   return `<div class="inspect-grid"><section><h3>${e.upgrading ? 'Upgrade' : 'Construction'} · Level ${ranks[level - 1]}</h3>
     <strong>${esc(e.status)}</strong>${meter(e.work, time)}
-    <small>${Math.floor((100 * e.work) / time)}% built</small></section>
+    <small>${Math.floor((100 * e.work) / time)}% built · ${eta === null ? time + 's base time' : '~' + eta + 's left'}</small>
+    ${crew ? `<small>${crew} · ${Number(rate.toFixed(2))}× build speed</small>` : '<small>No active builders</small>'}</section>
     <section><h3>Materials delivered</h3>
     ${codes
       .filter((g) => cost[g])
@@ -34,7 +36,7 @@ export function construction(w: World, e: Entity, actor: Entity) {
       .join('')}</section>
     <section><h3>Supply and build</h3><div class="row">
     ${btn('Help with God', 'assist', { target: e.id }, 'primary')}
-    ${actor.kind === 'dot' && actor.dotType === 'worker' && !actor.post ? btn('Send ' + actor.name, 'assist', { actor: actor.id, target: e.id }) : ''}
+    ${availableWorker(actor) ? btn('Send ' + actor.name, 'assist', { actor: actor.id, target: e.id }) : ''}
     ${locate(e)}</div>
     ${
       level === 1
@@ -82,7 +84,7 @@ function transfer(w: World, e: Entity, actor: Entity) {
   const plant = processors[e.type]
   return `<div class="row">
     ${btn(plant ? 'Feed with God' : 'Deliver with God', 'unload', { target: e.id }, 'primary', !cargo(god))}
-    ${actor.kind === 'dot' && actor.dotType === 'worker' && !actor.post && cargo(actor) ? btn('Deliver with ' + actor.name, 'unload', { target: e.id, actor: actor.id }) : ''}
+    ${availableWorker(actor) && cargo(actor) ? btn('Deliver with ' + actor.name, 'unload', { target: e.id, actor: actor.id }) : ''}
     ${locate(e)}</div><small>God’s cargo · ${manifest(god.inv)}</small>`
 }
 
@@ -162,44 +164,91 @@ export function dedication(e: Entity, good?: Good) {
     <div class="row">${nav('Choose another', 'dedication', e.id)}${btn('Confirm permanent dedication', 'inspectOrder', { action: 'dedicate', target: e.id, good, confirm: true }, 'primary')}</div>`
 }
 
-export function buildList(w: World) {
-  const categories: [string, string[]][] = [
-    ['Settlement', ['ironPlant', 'house', 'hall', 'storehouse']],
-    ['Education', Object.keys(schools)],
-    ['Materials', Object.keys(processors).filter((t) => t !== 'ironPlant')],
-    ['Expeditions', ['station']],
-  ]
-  function plan(type: string) {
-    const b = buildings[type],
-      raw = processors[type],
-      blocked = buildIssue(w, type)
-    const faith = type === 'faithSchool',
-      f = w.factions.p
-    const issue =
-      blocked && b.tech && science[b.tech]
-        ? 'Research ' + science[b.tech].name + ' first'
-        : faith && !f.levels.revelation
-          ? 'Ponder Revelation first'
-          : blocked
-    const text = raw
-      ? `Process 4 ${goods[raw].toLowerCase()} into 1 ${goods[products[raw]!].toLowerCase()} every 8 seconds.`
-      : description[type]
-    const next = !blocked
-      ? btn('Place ' + b.name, 'aim', { type }, 'primary')
-      : faith && f.levels.revelation
-        ? btn('Consecrate site', 'aim', { type: 'spell', spell: 'revelation' })
-        : faith
-          ? go('Sparkles', 'View faith tree', 'ponder')
-          : go('Atom', 'View research', 'research')
-    return `<div class="card"><h4>${icon(buildingGlyph(type))}${b.name}</h4>
-      <p>${text}</p>
-      <strong>${manifest(b.cost)}</strong><small>Builder ${ranks[b.level - 1]} · ${b.time}s with one worker</small>
-      ${issue ? `<small>${esc(issue)}</small>` : ''}
-      ${faith ? '<small>Cast Revelation while two dots pray, then place within 50 units of the blessed site.</small>' : ''}
-      <div class="row">${next}</div></div>`
+// Unlock order and minimum builder rank are independent. Each column lists
+// its buildings in the order they should be visited with the arrow keys.
+const stages = ['Starting', 'First discoveries', 'Awakening', 'Advanced industry']
+const columns = [
+  { role: 'Settlement', tiers: [['house', 'storehouse']] },
+  { role: 'Processing', tiers: [['ironPlant'], ['copperPlant'], ['icePlant'], ['orangePlant', 'purplePlant', 'limePlant']] },
+  { role: 'Science', tiers: [['hall']] },
+  { role: 'Training', tiers: [[], ['workerSchool', 'university', 'faithSchool']] },
+  { role: 'Military', tiers: [[], [], ['station']] },
+]
+
+export function adjacentBlueprint(type: string, key: string) {
+  const col = columns.findIndex(({ tiers }) => tiers.flat().includes(type))
+  if (col < 0) return 'house'
+  const { tiers } = columns[col]
+  if (key === 'arrowup' || key === 'arrowdown') {
+    const list = tiers.flat()
+    return list[list.indexOf(type) + (key === 'arrowup' ? -1 : 1)] ?? type
   }
-  return `<p>Place a blueprint near the temple. Workers haul supplies and qualified builders construct it.</p>
-    <section class="catalog">${categories.map(([name, types]) => `<h3>${name}</h3><div class="plans">${types.map(plan).join('')}</div>`).join('')}</section>`
+  const neighbor = columns[col + (key === 'arrowleft' ? -1 : 1)]
+  if (!neighbor) return type
+  const row = tiers.findIndex((group) => group.includes(type))
+  return neighbor.tiers[row]?.[0] ?? neighbor.tiers.flat()[0]
+}
+
+export function buildList(w: World, selected = 'house', planned: PlannedSite[] = []) {
+  function tile(type: string) {
+    const b = buildings[type]
+    const blocked = buildIssue(w, type, planned)
+    const raw = processors[type]
+    const active = selected === type
+    const cost = codes
+      .filter((g) => b.cost[g])
+      .map((g) => b.cost[g] + ' ' + (raw ? goods[g].toLowerCase() : g))
+      .join(' · ')
+    return `<button ${attr('blueprint', { type })} class="blueprint${blocked ? ' locked' : ''}"
+        aria-label="${b.name}" aria-pressed="${active}" tabindex="${active ? 0 : -1}"
+        aria-description="${esc([blocked, manifest(b.cost), 'Builder ' + ranks[b.level - 1], b.time + ' seconds'].filter(Boolean).join(' · '))}"
+        title="${esc(blocked || manifest(b.cost))}">
+      <span style="color:${raw ? colors[raw] : 'var(--tone)'}">${icon(raw ? symbols[raw] : buildingGlyph(type), 17)}
+        ${blocked ? icon('LockKeyhole', 13) : ''}</span>
+      <span>${b.name}
+        <small>Builder ${ranks[b.level - 1]} · ${b.time}s · <span>${cost}</span></small></span></button>`
+  }
+  const b = buildings[selected]
+  const raw = processors[selected]
+  const faith = selected === 'faithSchool'
+  const issue = buildIssue(w, selected, planned)
+  const text = raw
+    ? `Process 4 ${goods[raw].toLowerCase()} into 1 ${goods[products[raw]!].toLowerCase()} every 8 seconds.`
+    : description[selected]
+  const controls = !issue
+    ? btn('Place Once', 'aim', { type: selected }, 'primary') +
+      (faith ? '' : btn('Place Multiple', 'aim', { type: selected, multiple: true }))
+    : !faith
+      ? go('Atom', 'View research', 'research')
+      : !w.factions.p.levels.revelation
+        ? go('Sparkles', 'View faith tree', 'ponder')
+        : planned.some((site) => site.type === selected)
+          ? go('Clock', 'View plans', 'time')
+          : btn('Consecrate site', 'aim', { type: 'spell', spell: 'revelation' })
+  return `<section class="build-menu">
+    <nav class="build-jump" aria-label="Jump to role">
+      ${columns.map(({ role, tiers }) => {
+        const types = tiers.flat()
+        return `<button ${attr('blueprint', { type: types[0] })} aria-label="${role}" title="${role}" aria-pressed="${types.includes(selected)}">
+          ${icon(buildingGlyph(types[0]))}</button>`
+      }).join('')}
+    </nav>
+    <div class="build-scroll">
+      <table aria-label="Buildings by role and unlock stage">
+        <thead><tr><th scope="col">Unlock</th>${columns.map(({ role }) => `<th scope="col">${role}</th>`).join('')}</tr></thead>
+        <tbody>${stages.map((stage, row) => `<tr><th scope="row">${stage}</th>
+          ${columns.map(({ tiers }) => `<td>${tiers[row]?.map(tile).join('') || ''}</td>`).join('')}</tr>`).join('')}</tbody>
+      </table>
+    </div>
+    <section class="blueprint-detail" aria-live="polite">
+      <div><h4>${icon(buildingGlyph(selected))}${b.name}</h4>
+        <strong>${manifest(b.cost)}</strong><small>Builder ${ranks[b.level - 1]} · ${b.time}s with one worker</small></div>
+      <div><p>${text}</p>
+        ${faith ? '<small>Each school needs a site consecrated with Revelation while two dots pray.</small>' : ''}
+        ${issue ? `<small class="blueprint-issue">${esc(issue)}</small>` : ''}</div>
+      <div class="row">${controls}</div>
+    </section>
+  </section>`
 }
 
 export function stock(w: World) {
@@ -221,7 +270,7 @@ export function stock(w: World) {
   return (
     `<section><h3>Stored resources</h3>
     <div class="row">${stores.map((e) => nav(e.name + ' · ' + cargo(e) + '/' + storageCapacity(e), 'inspect', e.id)).join('')}
-      ${go('Hammer', 'Build storage', 'build')}</div></section>` +
+      ${action('Hammer', 'Build storage', 'panel', { panel: 'build', blueprint: 'storehouse' })}</div></section>` +
     codes
       .filter((g) => products[g] || g === 'N')
       .map((code) => {

@@ -1,4 +1,6 @@
-import { agePanel } from './ages'
+import { energyMeter } from './inspectorParts'
+import { output } from './trainingPanels'
+import { agePanel, goalsButton } from './ages'
 import { spellbook, icePanel, challengePanel, aimPanel } from './divineUI'
 import { neighborColor } from './regions'
 import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './ui'
@@ -6,9 +8,9 @@ import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
 import { type World, type Point, type Good, live, dist } from './model'
-import { buildings, spawnIron, spawnMana } from './data'
+import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { stored } from './production'
-import { canRekindle, placement, capacity } from './economy'
+import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
 import { manaRate, projects } from './progression'
 import { faithCandidate } from './faithPrompt'
 import {
@@ -116,6 +118,7 @@ export interface View {
   picks?: string[]
   party?: string[]
   candidate?: string
+  blueprint?: string
   faithOffer?: string
   seat?: number
   stack: { fields: Record<string, unknown>; scroll: number; open: boolean[] }[]
@@ -130,8 +133,9 @@ export interface Session {
   o: Setup
   speed: number
   aim?: {
-    params: { type: string; spell?: string; actor?: string }
+    params: { type: string; spell?: string; actor?: string; multiple?: boolean }
     pos: Point
+    placed?: boolean
     from?: Point
     target?: string
     finger?: Point
@@ -146,10 +150,14 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity from 160 to 240. Ore and ingots are separate items.</p>
 <h3>Unlock copper</h3>
 <p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
+<p>Choose Place Once or Place Multiple in Build. Workers add their building speeds together. God builds as fast as four base workers.</p>
+<h3>Work and rest</h3>
+<p>New specialists train for 30 seconds at their posts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
+<p>All roles can study Energy reserves and Efficient sleep at a Worker Training School. In Age II, complete both tracks to unlock Infinite energy.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
-<p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Assign junior scientists a fallback project while others study advanced topics.</p>
-<p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open the temple’s Ascension checklist to track your next milestones and choose a permanent gift.</p>
+<p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
+<p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open Goals at the top of the screen to track your next milestones and choose a permanent gift.</p>
 <h3>Age II · Awakening</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
 <p>Send patrols to explore. Find known ruins under Focus. Ruin guardians remain peaceful until challenged. Send up to four military dots, cast spells and retreat if needed. Injured dots recover at the temple.</p>
@@ -239,7 +247,7 @@ function content(s: Session): string {
     case 'stock':
       return stock(w)
     case 'build':
-      return buildList(w)
+      return buildList(w, v.blueprint, plannedSites(v.plans))
     case 'buildings':
       return live(w, 'p')
         .filter((b) => b.kind === 'building')
@@ -289,6 +297,7 @@ function hint(w: World) {
   const own = live(w, 'p'),
     status = spawnStatus(w)
   const target = (i: Icon, label: string, id: string) => action(i, label, 'panel', { panel: 'inspect', id })
+  const build = (label: string, blueprint: string) => action('Hammer', label, 'panel', { panel: 'build', blueprint })
   if (f.encounter)
     return action('Shield', 'Return to guardian challenge', 'panel', {
       panel: 'challenge',
@@ -301,7 +310,7 @@ function hint(w: World) {
       const site = own.find((b) => b.type === 'house' && !b.built)
       return site
         ? target('Hammer', 'Check house construction', site.id)
-        : go('Home', 'Build a house for more dots', 'build')
+        : build('Build a house for more dots', 'house')
     }
     if (!status.blocked)
       return target('Sparkles', status.dots ? 'Spawn a worker' : 'Spawn your first dot', god.id)
@@ -312,7 +321,7 @@ function hint(w: World) {
     const plant =
       own.find((b) => b.type === 'ironPlant' && b.built) || own.find((b) => b.type === 'ironPlant')
     if (god.task?.kind === 'hold') return target('Navigation', god.task.resumeAt ? god.status : 'Select God to resume work', god.id)
-    if (!plant) return go('Hammer', 'Build an Iron Processor', 'build')
+    if (!plant) return build('Build an Iron Processor', 'ironPlant')
     if (!plant.built) return target('Hammer', 'Iron Processor · ' + plant.status, plant.id)
     if ((plant.inv.O || 0) >= 4)
       return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
@@ -324,15 +333,15 @@ function hint(w: World) {
     return go('Star', status.autoBlocked, 'ages')
   if (f.autoSpawn && status.autoBlocked) return go('Hammer', status.autoBlocked, 'buildings')
   const hall = own.find((b) => b.type === 'hall')
-  if (!hall) return go('Hammer', 'Build a Science Hall', 'build')
+  if (!hall) return build('Build a Science Hall', 'hall')
   if (!hall.built) return target('Hammer', 'Check Science Hall construction', hall.id)
   if (!own.some((d) => d.dotType === 'scientist' && d.post))
     return target('Hexagon', 'Assign a scientist', hall.id)
   if (!hall.project && !f.levels.copper) return go('Atom', 'Research copper extraction', 'research')
   if (f.levels.copper && !own.some((b) => b.type === 'copperPlant'))
-    return go('Hammer', 'Build a Copper Processor', 'build')
+    return build('Build a Copper Processor', 'copperPlant')
   if (!own.some((b) => b.type === 'storehouse'))
-    return go('Boxes', 'Expand storage with a storehouse', 'build')
+    return build('Expand storage with a storehouse', 'storehouse')
   if (f.age === 1 && f.levels.mastery && f.levels.rite) return go('Star', 'Check Ascension offering', 'ages')
   for (const track of ['research', 'ponder'] as const) {
     const project = projects(w, track).find((x) => x.active)
@@ -360,7 +369,7 @@ function prayerOffer(w: World, v: View) {
     <div role="status">
       <h3 id="prayer-title">${icon('Droplet', 17)}God is out of mana</h3>
       Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
-      ${convert ? '<small>This permanently converts the worker to Faith I and clears all worker training.</small>' : ''}
+      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training. Energy upgrades carry over. Training takes 30s at the temple.</small>' : ''}
     </div>
     <div class="row">
       ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert }, 'primary')}
@@ -376,9 +385,12 @@ function hud(s: Session) {
     unit = w.entities[v.actor]
   if (aim) {
     if (aim.params.type === 'spell' || aim.params.type === 'patrol') return aimPanel(w, aim)
-    const issue = placement(w, aim.params.type, aim.pos)
-    return `<div class="aim glass"><strong>${buildings[aim.params.type].name}</strong> · ${esc(issue || 'Ready to build')}
-      <small>Click to place, or tap a site and confirm.</small><div class="row">${btn('Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
+    const { type, multiple } = aim.params
+    const issue = aim.placed ? 'Choose the next site' : placement(w, type, aim.pos, plannedSites(v.plans))
+    return `<div class="aim glass"><strong>${buildings[type].name}${multiple ? ' · Place Multiple' : ''}</strong>
+      <small>${esc(issue || (speed ? 'Ready to build' : 'Build on resume'))}</small>
+      <small>Click to place, or tap a site and confirm.</small>
+      <div class="row">${btn(multiple ? 'Done' : 'Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
   }
   const { dots, beds, blocked, remaining } = spawnStatus(w)
   const mana = Math.floor(f.charge),
@@ -387,7 +399,7 @@ function hud(s: Session) {
   const age = f.age === 1 ? 'I' : 'II'
   const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
   const hintAction = !v.panel && !offer && v.hints ? hint(w) : ''
-  const top = `<header class="glass">
+  const top = `<header class="glass${s.pref.motion ? ' still' : ''}">
     <div class="strip economy">
       <button class="town" aria-label="Main temple" ${attr('panel', { panel: 'inspect', id: f.temple })}>${icon('Landmark')}<span>${esc(f.name)}<small>Age ${age}</small></span><b>${age}</b></button>
       <button class="stores" aria-label="Resources" ${attr('panel', { panel: 'stock' })}>${material('Fe', stored(w, 'Fe'))}${f.levels.copper ? material('Cu', stored(w, 'Cu')) : ''}</button>
@@ -395,6 +407,7 @@ function hud(s: Session) {
     </div>
     <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Temple prayer">
       ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/100</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : (rate >= 0 ? '+' : '') + rate + '/s'}</small></span><i style="width:${mana}%"></i></button></div>
+    ${goalsButton(w)}
     <div class="objective">${hintAction ? '<div class="hint glass">' + hintAction + '</div>' : ''}</div>
     <div class="strip controls">${ib(speed ? 'Pause' : 'Play', speed ? 'Pause' : 'Play', 'pause')}
       <button aria-label="Time" ${attr('panel', { panel: 'time' })}><span class="secondary">${clock(w.tick)}</span>${speed}×${v.plans.length ? ' +' + v.plans.length : ''}</button>
@@ -407,7 +420,7 @@ function hud(s: Session) {
     `<div class="orders glass">
     <div class="strip unit">
       <button class="subject" ${attr('panel', { panel: 'inspect', id: unit.id })}>${icon(glyph(unit), 21)}<span>
-        <strong>${esc(unit.name)}</strong><small class="vitals">${god ? '2× work' : unit.dotType}</small><small>${esc(unit.status)}</small></span></button>
+        <strong>${esc(unit.name)}</strong><small class="vitals">${god ? divineWork.constructionRate + '× build' : unit.dotType}</small><small class="activity">${esc(unit.rest || unit.conversion ? output(w, unit) : unit.status)}</small>${god ? '' : energyMeter(unit)}</span></button>
       ${
         god
           ? `<button class="hold" aria-label="God cargo" ${attr('panel', { panel: 'inspect', id: unit.id })}>${material(held, unit.inv[held] || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
@@ -416,7 +429,7 @@ function hud(s: Session) {
       <button class="auto-toggle" role="switch" aria-label="Auto-spawn" title="Auto-spawn" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>${icon('RotateCcw', 16)}<span>Auto</span></button>
       ${canRekindle(w) && !f.kindling ? btn('Rekindle', 'rekindle') : ''}
       ${cargo(unit) ? ib('Home', 'Return and unload', 'unload') : ''}`
-          : (unit.dotType === 'worker' && !unit.post ? btn('Auto', 'auto', { actor: unit.id }) : '') +
+          : (availableWorker(unit) ? btn('Auto', 'auto', { actor: unit.id }) : '') +
             ib('Navigation', 'Find God', 'focus', { id: f.god })
       }
     </div>

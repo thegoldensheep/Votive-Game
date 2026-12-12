@@ -1,0 +1,96 @@
+#goals {
+  position: relative;
+  flex: none;
+  color: var(--gold);
+  white-space: nowrap;
+  padding: 4px 10px;
+  gap: 7px;
+  background: transparent;
+  border-color: transparent;
+}
+#goals:hover { background: #263448 }
+header.still #goals { transition: none }
+#goals small { display: block; color: inherit; font-size: .76rem }
+#goals.ready {
+  background: #382e23;
+  border-color: var(--gold);
+  box-shadow: 0 0 14px #f1ce9433;
+}
+.ascension ol { padding: 0; list-style: none }
+.ascension li {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 60px;
+  padding: 10px 0;
+  border-top: 1px solid var(--rule);
+}
+.ascension h4 { margin: 0 }
+.ascension li.done { color: var(--muted) }
+.goal-check {
+  display: grid;
+  place-items: center;
+  height: 24px;
+  width: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--muted);
+}
+.goal-check svg { transform: scale(0) }
+.done .goal-check {
+  border-color: var(--gold);
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 0 12px #f1ce9433;
+}
+.done .goal-check svg { transform: none; stroke-width: 3 }
+
+/* Transition only on live state changes so loading a save or reopening the
+   checklist doesn't replay completed goals. */
+@media (prefers-reduced-motion: no-preference) {
+  header:not(.still) #goals::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 2px solid var(--gold);
+    border-radius: inherit;
+    pointer-events: none;
+    transform: scale(0);
+  }
+  header:not(.still) #goals.ready::after {
+    transform: scale(1.28);
+    opacity: 0;
+    transition: transform .55s cubic-bezier(.2,.9,.25,1), opacity .36s .19s;
+  }
+  #app:has(header:not(.still)) .ascension {
+    & .meter i { transition: width .5s cubic-bezier(.25,.85,.38,1) }
+    & .done { transition: color .48s }
+    & .done .goal-check { transition: background .32s, box-shadow .4s, border-color .32s }
+    & .done .goal-check svg { transition: transform .42s .07s cubic-bezier(.25,1.8,.5,1) }
+  }
+}
+@media (max-width: 720px) {
+  #goals { padding-inline: 4px; font-size: .8rem }
+  #goals svg { display: none }
+  .ascension li { grid-template-columns: auto 1fr; gap: 4px 10px }
+  .ascension li .goal-check { align-self: start }
+  .ascension li > :last-child { grid-column: 2; justify-self: start }
+}
+@media (max-width: 640px) {
+  #app header .economy > button:last-child { flex-direction: column; gap: 0; font-size: min(.8rem, 14px) }
+  #app header .controls button:not(.ib) { width: 44px; padding-inline: 0; font-size: min(.8rem, 14px) }
+  #app header .mana small { font-size: min(.7rem, 12px); max-width: 44px; overflow: hidden }
+}
+@media (max-width: 450px) {
+  #goals { width: 44px; padding: 0; font-size: min(.8rem, 14px) }
+  #goals small { font-size: min(.74rem, 12px) }
+  #app header .economy > button:last-child { width: 44px; padding: 0; font-size: min(.8rem, 12px) }
+  #app header .stores, #app header .mana button { width: 44px; padding-inline: 0 }
+  #app header .town span { display: none }
+  #app header .town svg { display: block; width: 15px }
+  #app header .town b { display: block; color: var(--gold) }
+}
+@media (max-width: 364px) {
+  /* The Temple control also lives in the main command bar. */
+  #app header .town { display: none }
+}

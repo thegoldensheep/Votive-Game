@@ -1,5 +1,7 @@
 import { dist, live, log, spawn, type World } from './model'
 import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './data'
+import { leaveEncounter } from './encounters'
+import { nextHome, tickEnergy } from './energy'
 import { populate, discover } from './regions'
 import { activeSite, needs, reserved } from './construction'
 import { cmdEconomy, tickEconomy, spendStock, stored, population } from './economy'
@@ -23,6 +25,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
+    revision: 1,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -131,8 +134,7 @@ export function spawnStatus(w: World) {
 
 function birth(w: World, automatic = false): string {
   const f = w.factions.p,
-    g = w.entities[f.god],
-    home = w.entities[f.temple]
+    g = w.entities[f.god]
   const { blocked, autoBlocked, cargo, autoCargo, dots } = spawnStatus(w)
   if (blocked) return blocked
   if (automatic && autoBlocked) return autoBlocked
@@ -146,7 +148,7 @@ function birth(w: World, automatic = false): string {
   const dot = spawn(w, {
     name: 'Dot ' + String(dots + 1).padStart(2, '0'),
     owner: 'p',
-    home: home.id,
+    home: nextHome(w),
     kind: 'dot',
     x: g.x + g.r + 5,
     y: g.y,
@@ -196,6 +198,7 @@ export function step(w: World, ticks = 1) {
     tickProgression(w)
     tickDivine(w)
     tickEconomy(w)
+    tickEnergy(w, leaveEncounter)
     if (w.tick % 5 === 0) discover(w)
     if (w.factions.p.autoSpawn) birth(w, true)
   }

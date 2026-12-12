@@ -33,6 +33,9 @@ it('offers help at displayed zero and sends just one worker to pray, even across
   expect(worker.courses).toBeUndefined()
   expect(assign(dot(20).id)).not.toBe('')
   step(w, 45)
+  expect(worker.status).toBe('Training')
+  expect(f.charge).toBe(0.975)
+  step(w, 30 * 20)
   expect(worker.status).toBe('Praying')
   expect(f.charge).toBeGreaterThan(1)
   const copy = reload(w)
@@ -45,6 +48,7 @@ it('preserves manual orders, prioritizes training investment, then idleness and 
   const { w, dot } = setup()
   const manual = dot(1)
   expect(command(w, 'hold', { actor: manual.id })).toBe('')
+  Object.assign(dot(2), { energy: 0, rest: 100 })
   expect(faithCandidate(w)).toBeUndefined()
   dot(2).level = 2
   dot(3).courses = ['craft']
@@ -95,6 +99,9 @@ it('does not offer another worker while a worshipper is on the way or already se
   f.charge = 0
   expect(faithCandidate(w)).toBeUndefined()
   step(w, 30)
+  expect(priest.seated).toBe(false)
+  expect(faithCandidate(w)).toBeUndefined()
+  step(w, 30 * 20)
   expect(priest.seated).toBe(true)
   f.charge = 0
   expect(faithCandidate(w)).toBeUndefined()

@@ -75,7 +75,7 @@ it('distinguishes project targets and student level restrictions', () => {
 it('renders all building upgrades, including fully improved processors', () => {
   const w = createWorld()
   const god = w.entities[w.factions.p.god]
-  expect(buildList(w)).toContain('Place Iron Processor')
+  expect(buildList(w)).toContain('aria-label="Iron Processor"')
   for (const type of Object.keys(buildings)) {
     const b = type === 'temple' ? w.entities[w.factions.p.temple] : place(w, type)
     expect(inspect(w, b, god)).not.toMatch(/undefined|NaN/)

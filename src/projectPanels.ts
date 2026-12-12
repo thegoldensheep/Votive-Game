@@ -1,7 +1,7 @@
 import { type Entity, type World, live } from './model'
 import { numerals as ranks } from './data'
 import { projects, type Project } from './progression'
-import { btn, esc, go, icon, type Icon } from './ui'
+import { action, btn, esc, go, icon, type Icon } from './ui'
 import { details, meter, roster, title } from './inspectorParts'
 import { queueControl } from './trainingPanels'
 
@@ -35,8 +35,11 @@ const glyphs: Record<string, Icon> = {
 
 function progress(w: World, p: Project) {
   const n = w.factions.p.progress[p.id] || 0
+  const rate = p.rate
+    ? ` · ${p.rate}/s · ${Math.ceil((p.cost - n) / p.rate)}s left`
+    : p.active ? ' · Waiting for eligible staff' : ''
   return `${meter(n, p.cost)}
-    <small>${Math.floor(n)} / ${p.cost} pts${p.rate ? ' · ' + p.rate + '/s · ' + Math.ceil((p.cost - n) / p.rate) + 's left' : p.active ? ' · Waiting for eligible staff' : ''}</small>`
+    <small>${Math.floor(100 * n / p.cost)}% · ${Math.floor(n)} / ${p.cost} pts${rate}</small>`
 }
 
 export function projectSummary(w: World, post: Entity) {
@@ -44,9 +47,13 @@ export function projectSummary(w: World, post: Entity) {
   const list = projects(w, faith ? 'ponder' : 'research', faith ? undefined : post)
   const item = list.find((p) => p.id === (faith ? w.factions.p.ponder : post.project))
   const junior = !faith && list.find((p) => p.id === post.fallback)
+  const summary = (p: Project, prefix = '') =>
+    `<strong>${prefix}${esc(p.name)}</strong>${progress(w, p)}${p.rate && !p.contributing ? '<small>Other halls are contributing.</small>' : ''}`
+  const personal = list.filter((p) => p.contributing && p !== item && p !== junior)
   return `<h3>${faith ? 'Pondering' : 'Main project'}</h3>
-    ${item ? '<strong>' + esc(item.name) + '</strong>' + progress(w, item) : '<p>Choose a project. Switching preserves progress.</p>'}
-    ${junior ? `<small>Junior · ${esc(junior.name)}</small>` : ''}
+    ${item ? summary(item) : '<p>Choose a project. Switching preserves progress.</p>'}
+    ${junior && junior !== item ? summary(junior, 'Junior · ') : ''}
+    ${personal.map((p) => summary(p, 'Individual · ')).join('')}
     <div class="row">${
       faith
         ? go('Sparkles', 'Ponder upgrades', 'ponder', 'primary')
@@ -71,7 +78,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
   const switchTo = (name: string, selected: boolean, candidate?: string, seat?: number) =>
     btn(name, 'panel', { panel: 'research', id: post.id, candidate, seat }, selected ? 'selected' : '')
   const controls = !post
-    ? go('Hammer', 'Build a Science Hall', 'build')
+    ? action('Hammer', 'Build a Science Hall', 'panel', { panel: 'build', blueprint: 'hall' })
     : faith
       ? `<div class="row">${details(post)}${go('Sparkles', 'Spellbook', 'spells')}</div>
      <small>Higher blessings require a trained worshipper to lead the temple.</small>`
@@ -79,7 +86,8 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
       ${halls.length > 1 ? halls.map((h, i) => btn(h.name + ' ' + (i + 1), 'panel', { panel: 'research', id: h.id }, post === h ? 'selected' : '')).join('') : ''}</div>
     <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
     ${scientists.map((d) => `<div class="row">${switchTo(d.name + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat)}${queueControl(w, d)}</div>`).join('')}
-    <small>Junior work is for scientists below the main project’s required level. A dot’s own project takes priority.</small>`
+    <small>Junior work is for scientists below the main project’s required level. A dot’s own project takes priority.</small>
+    ${!junior && !dot ? '<small>Choose “All halls” to switch the main project in every compatible hall. Junior and individual projects stay in place.</small>' : ''}`
 
   function node(item: Project) {
     const active = item.id === current
@@ -87,6 +95,9 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
       item.blocked ||
       (dot && dot.level < item.level ? 'Train ' + dot.name + ' to level ' + ranks[item.level - 1] : '')
     const state = item.done ? 'complete' : active ? 'active' : block ? 'blocked' : 'ready'
+    const all = !faith && !junior && !dot && item.availableHalls
+      ? btn('All halls · ' + item.availableHalls, 'research', { id: item.id, all: true }, '', item.assignedHalls === item.availableHalls)
+      : ''
     const assign = active
       ? ''
       : block
@@ -100,7 +111,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
           : `<small>Age ${ranks[item.age - 1]} · ${faith ? 'Faith' : 'Scientist'} ${ranks[item.level - 1]}</small>
       <p>${esc(item.description)}</p>
       ${progress(w, item)}
-      <div class="between">${active ? '<small>' + esc(block || 'Selected') + '</small>' : assign}</div>`
+      <div class="between">${active ? '<small>' + esc(block || 'Selected') + '</small>' : assign}${all}</div>`
       }
     </div></li>`
   }

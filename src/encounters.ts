@@ -1,4 +1,5 @@
 import { dist, live, log, type Entity, type World } from './model'
+import { useEnergy, unavailable } from './energy'
 import { travelUnit } from './gates'
 import { contents, room, storageCapacity } from './production'
 import { reveal } from './regions'
@@ -7,9 +8,10 @@ export function isSoldier(e: Entity) {
   return e?.kind === 'dot' && e.owner === 'p' && !e.dead && e.dotType === 'military'
 }
 
-function ready(w: World, e: Entity) {
+export function ready(w: World, e: Entity) {
   return (
     isSoldier(e) &&
+    !unavailable(e) &&
     e.seated &&
     e.post &&
     w.entities[e.post]?.type === 'station' &&
@@ -55,7 +57,7 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
   if (action === 'patrol' || action === 'recall') {
     const d = w.entities[p.actor]
     if (action === 'recall') {
-      if (!isSoldier(d) || !d.patrol) return 'Choose a patrolling military dot'
+      if (!isSoldier(d) || unavailable(d) || !d.patrol) return 'Choose a patrolling military dot'
       delete d.patrol
       delete d.patrolReturn
       d.status = 'Returning to station'
@@ -75,6 +77,14 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
     d.status = 'Patrolling'
     return ''
   }
+}
+
+export function leaveEncounter(w: World, d: Entity) {
+  const battle = w.factions.p.encounter
+  if (!battle || !d.inBattle) return
+  withdraw(d)
+  battle.units = battle.units.filter((id) => id !== d.id)
+  if (!battle.units.length) finish(w, false)
 }
 
 function withdraw(d: Entity) {
@@ -141,7 +151,8 @@ export function tickEncounters(w: World) {
   const battle = f.encounter
   const home = w.entities[f.temple]
   for (const d of live(w, 'p')) {
-    if (!isSoldier(d)) continue
+    if (!isSoldier(d) || unavailable(d)) continue
+    if (d.patrol || d.inBattle) useEnergy(d)
     if (d.returningHome) {
       if (travelUnit(w, d, home, 55, home.r + 6)) {
         d.status = 'Recovering at the temple'
@@ -176,8 +187,6 @@ export function tickEncounters(w: World) {
   const first = party[0]
   first.hp = Math.max(0, (first.hp ?? 100) - 6)
   if (!first.hp) {
-    withdraw(first)
-    battle.units = battle.units.filter((id) => id !== first.id)
-    if (!battle.units.length) finish(w, false)
+    leaveEncounter(w, first)
   }
 }

@@ -1,0 +1,115 @@
+/* Only the matrix scrolls. Keep both axes labeled and the selected plan in reach. */
+#app .dock[data-panel='build'] .body {
+  padding-block: 0;
+}
+.dock[data-panel='build'] .sheet-content,
+.build-menu {
+  height: 100%;
+}
+.build-menu {
+  display: grid;
+  grid-template-rows: minmax(8rem, 1fr) auto;
+  --stage-width: 7.6rem;
+}
+.build-scroll {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #526379 var(--ink);
+  scroll-padding: 2.8rem 4px 4px var(--stage-width);
+  overscroll-behavior: contain;
+}
+.build-scroll table {
+  table-layout: fixed;
+  border-spacing: 0;
+  width: 100%;
+  min-width: calc(var(--stage-width) + 55rem);
+}
+.build-scroll th {
+  position: sticky;
+  z-index: 1;
+  background: var(--ink);
+  text-align: left;
+  font: 550 .88rem/1.35 'Space Grotesk Variable', sans-serif;
+}
+.build-scroll thead th {
+  top: 0;
+  padding: .65rem .8rem;
+  color: var(--gold);
+  border-bottom: 1px solid var(--rule);
+}
+.build-scroll th:first-child {
+  width: var(--stage-width);
+  left: 0;
+  padding-inline: 4px .6rem;
+  color: var(--muted);
+  border-right: 1px solid var(--rule);
+}
+.build-scroll thead th:first-child { z-index: 2 }
+.build-scroll tbody :is(th,td) {
+  border-bottom: 1px solid color-mix(in srgb,var(--rule),transparent 42%);
+}
+.build-scroll td {
+  padding: .4rem;
+  vertical-align: top;
+}
+.build-scroll td:nth-child(odd) { background: #a7c7ff05 }
+.blueprint {
+  width: 100%;
+  padding: .48rem .58rem;
+  text-align: left;
+  justify-content: flex-start;
+  gap: .5rem;
+  font-size: .88rem;
+}
+.blueprint + .blueprint { margin-top: .34rem }
+.build-scroll .blueprint small {
+  font-size: .76rem;
+  font-weight: 450;
+  margin: 2px 0 0;
+}
+.blueprint.locked { background: transparent; color: var(--muted) }
+.blueprint[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--tone) 12%, var(--ink));
+  box-shadow: inset 3px 0 var(--tone);
+  border-color: var(--tone);
+  color: white;
+}
+.blueprint-detail {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(16rem, 1fr) 2fr auto;
+  gap: 1.4rem;
+  padding: .8rem 0;
+  border-top: 1px solid var(--rule);
+}
+.blueprint-detail :is(.row, p, h4, small) { margin: 0 }
+.blueprint-detail h4 { margin-bottom: .2rem }
+.blueprint-detail strong { font-weight: 500 }
+.blueprint-detail .blueprint-issue { color: var(--gold) }
+@media (max-width: 940px) {
+  .blueprint-detail {
+    grid-template-columns: 1fr auto;
+    gap: .4rem 1rem;
+  }
+  .blueprint-detail .row { grid-area: 1 / 2 }
+}
+@media (max-width: 670px) {
+  .build-menu { --stage-width: min(6.5rem, 26vw) }
+  .build-scroll th:first-child { font-size: .79rem }
+  .blueprint-detail {
+    padding: .6rem 0;
+    grid-template-columns: 1fr;
+  }
+  .blueprint-detail .row { grid-area: auto }
+  .blueprint-detail button { flex: 1 }
+  .blueprint-detail p { font-size: .85rem }
+}
+.blueprint svg + svg { margin: 4px auto 0; color: var(--gold) }
+.blueprint small span { display: inline-block }
+.build-jump { display: none }
+@media (max-width: 940px) and (min-height: 560px) {
+  .build-menu { grid-template-rows: auto minmax(8rem, 1fr) auto }
+  .build-jump { display: flex; gap: .3rem; padding: .35rem 0 }
+  .build-jump button { flex: 1; padding: 0 }
+  .build-jump button[aria-pressed='true'] { color: var(--tone); border-color: var(--tone) }
+}

@@ -1,5 +1,5 @@
 import type { Good } from './model'
-import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, workRates } from './data'
+import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, workRates } from './data'
 
 export type Branch = 'basic' | 'industrial' | 'military' | 'faith'
 export interface Subject {
@@ -18,20 +18,20 @@ export const discoveries: Record<string, { name: string; description: string; co
   copper: {
     name: 'Copper extraction',
     description: 'Mine copper ore and build Copper Processors.',
-    cost: 300,
+    cost: studyCost(300),
   },
-  ice: { name: 'Ice extraction', description: 'Mine ice and refine Pure Ice to restore mana.', cost: 360 },
+  ice: { name: 'Ice extraction', description: 'Mine ice and refine Pure Ice to restore mana.', cost: studyCost(360) },
   orange: {
     name: 'Orange extraction',
     description: 'Mine orange shards and refine orange crystals.',
-    cost: 540,
+    cost: studyCost(540),
   },
   purple: {
     name: 'Purple extraction',
     description: 'Mine purple shards and refine purple crystals.',
-    cost: 540,
+    cost: studyCost(540),
   },
-  lime: { name: 'Lime extraction', description: 'Mine lime shards and refine lime crystals.', cost: 540 },
+  lime: { name: 'Lime extraction', description: 'Mine lime shards and refine lime crystals.', cost: studyCost(540) },
 }
 
 function extraction(id: string, level: number, requires?: string[]): Subject {
@@ -46,14 +46,14 @@ function basic(
   level: number,
   ...requires: string[]
 ): Subject {
-  return { name, description, costs: [cost], levels: [level], branch: 'basic', requires }
+  return { name, description, costs: [studyCost(cost)], levels: [level], branch: 'basic', requires }
 }
 
 function industrial(name: string, description: Subject['description'], count = 2): Subject {
   return {
     name,
     description,
-    costs: [360, 540, 900].slice(0, count),
+    costs: [360, 540, 900].slice(0, count).map(studyCost),
     levels: [2, 3, 4],
     branch: 'industrial',
     requires: ['industrial'],
@@ -73,7 +73,7 @@ function military(
   return {
     name,
     description,
-    costs: [360, 720].slice(0, count),
+    costs: [360, 720].slice(0, count).map(studyCost),
     levels: [2, 3],
     branch: 'military',
     requires: [requires],
@@ -110,7 +110,7 @@ export const science: Record<string, Subject> = {
   mastery: {
     ...industrial('Mastery of Metallurgy', 'Complete the industrial milestone for Awakening.', 1),
     requires: ['speed'],
-    costs: [540],
+    costs: [studyCost(540)],
   },
   yield: industrial(
     'Extraction efficiency',
@@ -161,7 +161,7 @@ function spell(level: number, crystal?: Good): Subject {
     description: '',
     branch: 'faith',
     levels: [level],
-    costs: [level === 1 ? 180 : level === 4 ? 1440 : 540],
+    costs: [studyCost(level === 1 ? 180 : level === 4 ? 1440 : 540)],
     crystal,
     requires: crystal ? ['revelation', crystal.toLowerCase()] : level === 1 ? [] : ['revelation'],
   }

@@ -62,6 +62,15 @@ export interface Entity extends Point {
   task?: Task
   work: number
 
+  // Energy and rest are in simulation ticks. A missing reserve is full.
+  energy?: number
+  energyRank?: number
+  sleepRank?: number
+  infinite?: boolean
+  conversion?: number
+  rest?: number // -1 while walking home, then remaining sleep time
+  completedAt?: number
+
   // Education and local research assignments
   autoAssign?: boolean
   courses?: string[]
@@ -126,6 +135,7 @@ export interface Faction {
 }
 export interface World {
   version: 4
+  revision?: 1
   seed: string
   tick: number
   serial: number

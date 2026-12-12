@@ -92,7 +92,7 @@ it.each(['first-light', 'candle', 'votive'])(
     until('education', () => !!f.levels.education && population(w).dots >= 8)
     research('university')
     const school = build('workerSchool', -8, -70)
-    const [builder, secondPriest] = workers()
+    const [builder, secondPriest] = workers().filter((d) => d.rest === undefined)
     // Queue priorities before construction finishes. All three schools enroll automatically.
     const bump = (dot: Entity) => order('schoolQueue', { actor: dot.id, enabled: true })
     bump(builder)
@@ -136,18 +136,24 @@ it.each(['first-light', 'candle', 'votive'])(
     expect(f.age).toBe(2)
     expect(decodeSnapshot(encodeSnapshot(w)).world.factions.p.gift).toBe('scholar')
     if (process.env.TIMINGS) console.log(seed, milestones)
-    expect(milestones['copper ingot']).toBeGreaterThanOrEqual(300)
-    expect(milestones['copper ingot']).toBeLessThanOrEqual(480)
-    expect(w.tick / 20).toBeGreaterThanOrEqual(1200)
-    expect(w.tick / 20).toBeLessThanOrEqual(1800)
+    expect(milestones['copper ingot']).toBeGreaterThanOrEqual(390)
+    expect(milestones['copper ingot']).toBeLessThanOrEqual(540)
+    expect(w.tick / 20).toBeGreaterThanOrEqual(1680)
+    expect(w.tick / 20).toBeLessThanOrEqual(2520)
     if (seed !== 'first-light') return
 
     // Follow this same save through the first crystal blessing and a guardian.
     // Train two scientists at once using the new gift.
     order('autoSpawn', { enabled: false })
+    // Let any ongoing energy courses and sleep finish before reserving role classes.
+    const schools = [university, school, chapel]
+    for (const b of schools) order('schoolAuto', { target: b.id, enabled: false })
+    until('available for class', () => [a, b, builder, priest].every((d) =>
+      d.rest === undefined && !d.training && (d === builder || d.seated)))
     order('ponder', { id: 'gate' })
     bump(builder)
     bump(priest)
+    for (const b of schools) order('schoolAuto', { target: b.id, enabled: true })
     until('two scientists enrolled', () => [a, b].every((d) => d.post === university.id))
     // Keep both scientists available for the four processing chains after this class.
     for (const b of [university, school, chapel]) order('schoolAuto', { target: b.id, enabled: false })
@@ -181,6 +187,7 @@ it.each(['first-light', 'candle', 'votive'])(
     until('military research', () => !!f.levels.military)
     order('upgrade', { target: military.id, key: 'military' })
     until('military hall', () => military.branch === 'military')
+    until('staff ready', () => [a, b].every((d) => d.seated))
     for (const dot of [a, b]) {
       order('release', { actor: dot.id })
       assign(dot, military)
@@ -189,8 +196,10 @@ it.each(['first-light', 'candle', 'votive'])(
     until('military construction', () => !!f.levels.station && !!f.levels.bolt)
     const station = build('station', -136, -7)
     until('station ready', () => station.built)
+    until('four rested workers', () => workers().filter((d) => d !== builder && d.rest === undefined).length >= 4)
     const party = workers()
-      .filter((d) => d !== builder)
+      .filter((d) => d !== builder && d.rest === undefined)
+      .sort((a, b) => (b.energy ?? 6000) - (a.energy ?? 6000))
       .slice(0, 4)
     for (const soldier of party) assign(soldier, station)
     until('expedition ready', () => party.every((s) => !!s.seated))
