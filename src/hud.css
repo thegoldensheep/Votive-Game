@@ -110,7 +110,6 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
     min-height: min(38%, 290px);
   }
 }
-#app:has(.ritualbar) .dock { max-height: calc(100% - var(--top) - var(--bottom) - max(90px, 5.4rem)) }
 .dock .panelhead { min-height: 50px; padding: 3px 8px 3px 20px; gap: 4px }
 .dock .panelhead h2 {
   display: flex;
@@ -138,15 +137,15 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
 .dock #search { margin: 10px auto 0; width: min(54rem, 100% - 28px) }
 .dock:is([data-panel=people],[data-panel=buildings]) #search { width: min(105rem, 100% - 40px) }
 .dock :is(.card .card, .inspect-grid .card) { padding: 6px 0; background: none; border: 0; border-radius: 0 }
-.inspect-grid, .civilization {
+.inspect-grid {
   --gap: clamp(12px,1.55vw,28px);
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0,1fr);
   gap: var(--gap);
 }
-.inspect-grid section, .civilization section { min-width: 0 }
-.inspect-grid section + section, .civilization section + section {
+.inspect-grid section { min-width:0 }
+.inspect-grid section + section {
   border-left: 1px solid var(--rule);
   padding-left: var(--gap);
 }
@@ -157,20 +156,6 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
 .inspector .sheet-content > .row:first-child { margin: -4px 0 10px; gap: 12px }
 .inspect-grid button { padding: 6px 10px }
 .inspect-grid .row > strong { flex: 1 }
-.civilization { padding-top: 6px }
-.civilization button {
-  width: 100%;
-  justify-content: flex-start;
-  text-align: left;
-  border: 1px solid transparent;
-  background: transparent;
-  gap: 10px;
-  padding: 10px 8px;
-  min-height: 52px;
-}
-.civilization svg { color: var(--tone) }
-.civilization small { margin-left: auto; text-align: right }
-.civilization .warn { color: #ffaf90 }
 @media (min-width: 900px) {
   .dock:is([data-panel=people],[data-panel=buildings],[data-panel=stock]) .sheet-content,
   .dock[data-panel=build] .sheet-content > div:last-child {
@@ -183,8 +168,6 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   .dock:is([data-panel=people],[data-panel=buildings],[data-panel=stock],[data-panel=build]) .card { margin: 0 }
 }
 @media (max-width: 1050px) {
-  .civilization { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-flow: row }
-  .civilization section:nth-child(odd) { border: 0; padding-left: 0 }
   .mainbar .act span { display: none }
   .mainbar .act { width: 44px; padding: 0 }
 }
@@ -233,8 +216,6 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   header .stat { gap: 3px; font-size: .76rem }
   .mana svg, .max-mana { display: none }
   .mana small { font-size: .7rem }
-  .civilization { display: block }
-  .civilization section + section { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--rule); margin-top: 10px }
   .unit .subject svg { display: none }
   .unit .create small { display: none }
   .unit .create { max-width: 24vw }
@@ -256,9 +237,7 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   .large .economy > button:last-child { flex-direction: column; gap: 0 }
   .large .unit .subject small { font-size: .69rem }
 }
-@media (max-width: 369px) {
-  .orders:has(.mainbar.equipped) .zoom [title^="Zoom"] { display: none }
-}
+
 @media (max-width: 365px) {
   header .strip button, .mana button { width: 44px; padding-inline: 0 }
   .strip .town span { display: none }
@@ -280,11 +259,27 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
 }
 
 .dock[data-panel=research] .sheet-content { max-width: 84rem }
-.research-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 2rem }
-.research-layout > section + section { border-left: 1px solid var(--rule); padding-left: 2rem }
-.research-layout .row:first-child { margin-top: 0 }
-@media (max-width: 940px) {
-  .research-layout { grid-template-columns: minmax(0, 1fr); gap: 1rem }
-  .research-layout > section + section { border: 0; padding: 0 }
-  .research-layout.from-hall > section:last-child { grid-row: 1 }
+.sheet-content h4 { display:flex; align-items:center; gap:8px; font-size:1rem }
+.sheet-content h4 svg, .seat svg, .between .act svg { color:var(--tone) }
+.sheet-content small, .aim small { display:block; margin:4px 0 }
+.sheet-content .stat { display:inline-flex }
+.seats,.projects { display:grid; gap:8px; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)) }
+.projects { grid-template-columns:repeat(auto-fit,minmax(min(100%,15.5rem),1fr)); margin-top:18px }
+.projects .card { margin:0; display:flex; flex-direction:column }
+.projects .card p { flex:1; margin-top:6px }
+.projects .card.active, button[aria-checked=true] { border-color:var(--tone); color:var(--tone) }
+.seat { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px; grid-column:1/-1 }
+.seat .act { min-height:32px; padding:0; border:none; background:none; text-align:left }
+.open-seat { border:1px dashed #53657c; background:#152131 }#app .orders .auto-toggle[aria-checked=true] { color:var(--tone); background:color-mix(in srgb,var(--tone) 12%, transparent) }
+#app .orders .create:disabled { opacity:1; color:#c6b394; background:#28282b }
+@media(min-width:1080px) {
+  body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: visible }
+}
+@media(max-width:1060px) {
+  .unit .auto-toggle span { display:none }
+  .orders .unit { flex:1 }
+}
+@media(max-width:410px) {
+  .unit .hold small { font-size:.68rem }
+  #app .orders .unit:has(.auto-toggle) .subject { min-width:0 }
 }

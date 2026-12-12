@@ -8,6 +8,9 @@ import {
   temple,
   star,
   rock,
+  iceCube,
+  blackDiamond,
+  ruin,
   arc,
   glow,
   poly,
@@ -20,21 +23,18 @@ import {
   gold,
   random,
 } from './art'
-import { Entity, Point, World, dist, live } from './model'
-import { Session } from './display'
-import { visible, known } from './vision'
-import { biome, flare } from './regions'
-import { buildings, goods } from './data'
+import { Entity, Good, Point, World, dist, live } from './model'
+import type { Session } from './display'
+import { buildings, divineWork, colors, serviceRadius, upgradeTime } from './data'
 import { placement } from './economy'
-import { previewPlan } from './steward'
-import { closeRange, farRange, spellStats } from './mana'
-import { powerInfo } from './civic'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
 // expand and the HUD wraps at large text sizes.
 let observedSheet: HTMLElement | null = null
 let bounds: (Point & { top: number; bottom: number }) | undefined
-const sheetResize = new ResizeObserver(() => { bounds = undefined })
+const sheetResize = new ResizeObserver(() => {
+  bounds = undefined
+})
 export function playfield(s: Session, refresh = false) {
   const sheet = s.v.panel && s.w ? document.getElementById('sheet') : null
   if (!refresh && sheet && sheet === observedSheet && bounds) return bounds
@@ -62,14 +62,16 @@ export function revealSelection(s: Session) {
   const { v, w } = s
   const e = w?.entities[v.selected]
   if (!w || !e || e.dead || !viewed(w, e)) return
-  const { top, bottom, x, y } = playfield(s, true)
+  const { top, bottom, x } = playfield(s, true)
   const { camera } = v
   const margin = Math.max(12, e.r * camera.z + 10)
   // Pan only enough to put a hidden subject back in view.
-  const dx = (e.x - camera.x) * camera.z, dy = (e.y - camera.y) * camera.z
+  const dx = (e.x - camera.x) * camera.z,
+    dy = (e.y - camera.y) * camera.z
   const over = (d: number, half: number) =>
     Math.sign(d) * Math.max(0, Math.abs(d) - Math.max(0, half - margin))
-  const px = over(dx, x), py = over(dy, (bottom - top) / 2)
+  const px = over(dx, x),
+    py = over(dy, (bottom - top) / 2)
   if (!px && !py) return
   v.previousCamera = { ...camera }
   camera.x += px / camera.z
@@ -86,8 +88,7 @@ export function worldPos(s: Session, p: Point) {
   return { x: a.x + (p.x - b.x) / a.z, y: a.y + (p.y - b.y) / a.z }
 }
 export function viewed(w: World, e: Entity) {
-  const f = w.factions.p
-  return e.owner === 'p' || (e.kind === 'resource' ? e.seen?.p !== undefined : visible(w, f, e))
+  return e.owner === w.factions.p.id || e.seen
 }
 const hitRadius = (e: Entity, zoom: number, pad: number) => Math.max(e.r * zoom + 5, pad)
 export function picks(s: Session, p: Point, r = 22) {
@@ -109,478 +110,375 @@ function outline(x: number, y: number, r: number, col: string) {
     arc(x, y, r, col, 1.4, a - 0.32, a + 0.32)
   }
 }
-const mineralColor: Record<string, string> = {
-  O: '#929bac', C: '#ff9e59', I: '#9fd9fb', F: '#efb477', X: '#cdb5fa', R: '#ff6465', Z: '#5de4f5',
-}
-function deposit(e: Entity, x: number, y: number, r: number, t: number, w: World) {
-  if (r < 5) {
-    fill(x, y, 3, mineralColor[e.type])
-    return
+function ore(e: Entity, x: number, y: number, r: number) {
+  const seed = Math.floor(e.angle * 3143)
+  const rand = random(seed)
+  const copper = e.type === 'C'
+  if (r > 9) {
+    for (let i = 0; i < 18; i++) {
+      const a = rand() * ta,
+        d = (0.8 + rand() * 0.8) * r
+      rock(x + cos(a) * d, y + sin(a) * d, r * (0.032 + rand() ** 4 * 0.19), i + seed, copper)
+    }
   }
-  const seed = Math.floor(e.angle * 3143),
-    rand = random(seed)
-  if (e.type === 'C') {
-    glow(x, y, r * 1.8, '#ff9046', 0.26)
-    rock(x, y, r, seed)
+  rock(x, y, r, seed, copper)
+  if (copper) {
     c.save()
     c.translate(x, y)
     c.rotate(e.angle)
     for (let i = -1; i <= 1; i++) {
-      const d = i * r * 0.34, l = r * (0.76 - Math.abs(i) * 0.2)
-      poly([-l, d, -0.15*r, d-0.15*r, l, d-0.2*r, 0.2*r, d, -l, d+0.11*r], '#c86732', '#ffb06b')
+      const d = i * r * 0.34,
+        l = r * (0.76 - Math.abs(i) * 0.2)
+      poly(
+        [-l, d, -0.15 * r, d - 0.15 * r, l, d - 0.2 * r, 0.2 * r, d, -l, d + 0.11 * r],
+        '#c86732',
+        '#ffb06b',
+      )
     }
     c.restore()
-  } else if (e.type === 'O' || e.type === 'I') {
-    const ice = e.type === 'I'
-    glow(x, y, r * 1.62, ice ? '#a2ddff' : '#b3c3da', 0.13)
-    for (let i = 0; i < 20; i++) {
-      const a = rand() * ta,
-        d = (0.72 + rand() * 0.97) * r
-      rock(x + cos(a) * d, y + sin(a) * d, r * (0.033 + rand() ** 4 * 0.19), i + seed, ice)
-    }
-    rock(x, y, r, seed, ice)
-    if (ice) star(x + r * 0.45, y - r * 0.55, (0.2 + 0.12 * sin(t * 2)) * r, '#f2fdff')
-  } else if (e.type === 'R' || e.type === 'Z') {
-    // A six-pointed bloom and a fan are distinguishable even without hue.
-    const ember = e.type === 'R', light = ember ? '#ffb285' : '#b5faff'
-    glow(x, y, r * 1.8, mineralColor[e.type], 0.42)
-    for (let i = 0; i < (ember ? 6 : 5); i++) {
-      c.save()
-      c.translate(x, y + (ember ? 0 : 0.54 * r))
-      c.rotate(ember ? i * ta / 6 : (i - 2) * 0.47)
-      const h = r * (ember ? 1.1 : 1.64 - 0.2 * Math.abs(i - 2))
-      poly([0, 0, -0.24*r, -h*0.55, 0, -h, 0.24*r, -h*0.55], ember ? '#ae2b44' : '#155a94', light)
-      poly([0, 0, 0, -h, 0.24*r, -h*0.55], mineralColor[e.type])
-      c.restore()
-    }
-    star(x, y + (ember ? 0 : 0.48 * r), r * (0.28 + 0.05 * sin(t * 2)), light)
-  } else if (e.type === 'X') {
-    glow(x, y, r * 1.6, '#9477ff', 0.42)
-    for (let i = 0; i < 8; i++) {
-      c.save()
-      c.translate(x, y)
-      c.rotate(rand() * ta)
-      const h = (rand() * 0.6 + 0.65) * r
-      poly([-r * 0.17, 0, -r * 0.2, -h * 0.72, 0, -h, r * 0.2, -h * 0.73, r * 0.14, 0], '#62599d', '#b9adff')
-      poly([0, -h, r * 0.2, -h * 0.73, r * 0.14, 0, 0, 0], '#37386c')
-      c.restore()
-    }
-  } else {
-    glow(x, y, r * 2, danger, 0.5)
-    for (let i = 0; i < 6; i++) arc(x, y, r * (0.92 - i * 0.1), i % 2 ? gold : danger, 1.6, i + t, i + t + 2)
-    if (flare(w)) arc(x, y, r * 2.5, danger, 2, t, t + 5.7)
   }
 }
-const glyphs: Record<string, string> = {
-  depot: '▤',
-  habitat: '⌂',
-  solar: '☼',
-  foundry: '♨',
-  mill: '∿',
-  forge: '✦',
-  relay: '⌁',
-  hall: '∴',
-  condenser: '❄',
-  training: '⚑',
-  watch: '◉',
-  defense: '◎',
-  workshop: '✧',
-  fabricator: '▦',
-  dock: '⇄',
-  court: '✣',
-  garden: '+',
-  tower: '⌖',
-  hub: '◇',
-  collector: '≋',
-  plant: 'ϟ',
-  accumulator: '▥',
-  observatory: '✺',
-  assembly: '◈',
-}
-function structure(x: number, y: number, r: number, type: string, col: string, built = true) {
-  c.save()
-  if (!built) c.setLineDash([4, 4])
-  const n = ['solar', 'depot', 'workshop', 'dock', 'habitat'].includes(type) ? 4 : 6
-  const a = n === 4 ? Math.PI / 4 : 0,
-    q = r * (n === 4 ? 1.18 : 1)
-  poly(
-    Array.from({ length: n }, (_, i) => [
-      x + cos((i * ta) / n + a) * q,
-      y + sin((i * ta) / n + a) * q,
-    ]).flat(),
-    '#0b111ccc',
-    col,
-    1.25,
-  )
-  c.setLineDash([])
-  if (r > 9) {
-    c.font = Math.max(12, r * 1.08) + 'px sans-serif'
-    c.textAlign = 'center'
-    c.textBaseline = 'middle'
-    c.fillStyle = col
-    c.fillText(glyphs[type] ?? '+', x, y)
-    for (const k of [-1, 1]) fill(x + k * r * 0.93, y, 2, ivory)
+
+// Distinct crystal silhouettes keep all three colors legible without relying on hue.
+function shards(type: 'R' | 'X' | 'Z', x: number, y: number, r: number, t: number) {
+  const [dark, light] = {
+    R: ['#a93e14', '#ffe1aa'],
+    X: ['#533490', '#e8ccff'],
+    Z: ['#3d7e1e', '#e2ffb8'],
+  }[type]
+  const bloom = type === 'R'
+  const count = bloom ? 6 : type === 'X' ? 3 : 5
+  const root = y + (bloom ? 0 : 0.65 * r)
+  for (let i = 0; i < count; i++) {
+    const side = i - Math.floor(count / 2)
+    const h = r * (bloom ? 1.08 : 1.65 - 0.21 * Math.abs(side))
+    const width = r * (type === 'X' ? 0.35 : 0.23)
+    c.save()
+    c.translate(x, root)
+    c.rotate(bloom ? (i * ta) / 6 : side * (type === 'X' ? 0.67 : 0.49))
+    poly([0, 0, -width, -h * 0.63, 0, -h, width, -h * 0.63], dark, light, Math.min(1.2, r * 0.052))
+    poly([0, 0, 0, -h, width, -h * 0.63], colors[type])
+    poly([-width, -h * 0.63, 0, -h, width, -h * 0.63], light + '93')
+    c.restore()
   }
-  c.restore()
+  star(x, root, r * (0.26 + 0.05 * sin(t * 2)), light)
 }
-function dashed(p: Point, q: Point, col: string, width = 1) {
-  c.setLineDash([3, 6])
-  line(p.x, p.y, q.x, q.y, col, width)
-  c.setLineDash([])
+
+function deposit(e: Entity, x: number, y: number, r: number, t: number) {
+  const type = e.type as Good
+  const color = colors[type]
+  if (type === 'N') blackDiamond(x, y, Math.max(5, r), t)
+  else if (r < 5) fill(x, y, 3, color)
+  else {
+    glow(x, y, r * 1.9, color, type === 'O' ? 0.18 : 0.32)
+    if (type === 'O' || type === 'C') ore(e, x, y, r)
+    else if (type === 'I') {
+      iceCube(x, y, 0.92 * r)
+      if (r > 8) {
+        iceCube(x + r * 0.72, y + r * 0.48, 0.42 * r)
+        iceCube(x - r * 0.91, y - r * 0.6, 0.23 * r)
+        star(x + r * 0.78, y - r * 0.46, (0.22 + 0.09 * sin(t * 2)) * r, '#f2fdff')
+      }
+    } else shards(type, x, y, r, t)
+  }
+  if (e.surveyed) {
+    // A small solid tick remains on the deposit once the god leaves.
+    const a = x + r * 0.91,
+      b = y - r * 0.91
+    fill(a, b, 6.5, '#0c131d')
+    arc(a, b, 6.5, color)
+    line(a - 3.2, b, a - 0.7, b + 2.5, color, 1.5)
+    line(a - 0.7, b + 2.5, a + 3.2, b - 2.5, color, 1.5)
+  }
 }
-// A foundation is a faint scaffold. The connection fills in the structural
-// members and dedication lights the central element of each work.
-function landmark(x: number, y: number, z: number, i: number, stage: number, col: string) {
-  const scale = Math.max(0.37, z),
-    pen = Math.max(1.05 / scale, 0.65)
+
+function polygon(x: number, y: number, r: number, n: number, angle = 0) {
+  return Array.from({ length: n }, (_, i) => [
+    x + cos((i * ta) / n + angle) * r,
+    y + sin((i * ta) / n + angle) * r,
+  ]).flat()
+}
+
+function structure(
+  x: number,
+  y: number,
+  r: number,
+  type: string,
+  col: string,
+  built = true,
+  upgraded = false,
+) {
+  const hall = type === 'hall',
+    house = type === 'house'
+  const ink = '#0e1420'
+  const shape = polygon(x, y, house ? r * 1.18 : r, hall ? 6 : 4, hall ? 0 : ta / 8)
   c.save()
-  c.translate(x, y)
-  c.scale(scale, scale)
-  if (stage === 3) glow(0, 0, 28, gold, 0.23)
-  const ink = stage === 3 ? gold : stage === 2 ? ivory : '#8498ae'
-  if (stage === 0) c.setLineDash([4, 4])
-  if (i === 0) {
-    // Meridian Array · an armillary sphere
-    fill(0, 0, 17, '#101620')
-    arc(0, 0, 17, ink, pen)
-    c.rotate(-0.43)
-    line(0, -21, 0, 21, ink, pen)
-    if (stage > 0) {
-      c.beginPath()
-      c.ellipse(0, 0, 7, 17, 0, 0, ta)
-      c.stroke()
-      if (stage > 1) {
+  if (built) glow(x, y, r * 1.6, col, 0.15)
+  else c.setLineDash([4, 3])
+  poly(shape, ink, col, 1.35)
+  c.setLineDash([])
+  if (r >= 9) {
+    c.translate(x, y)
+    c.scale(r, r)
+    const pen = Math.max(0.045, 1.1 / r)
+    if (hall) {
+      poly(polygon(0, 0, 0.83, 6), '', col + '70', pen * 0.65)
+      for (let i = 0; i < 3; i++) {
+        c.rotate(ta / 6)
         c.beginPath()
-        c.ellipse(0, 0, 20, 5, 0, 0, ta)
+        c.ellipse(0, 0, 0.6, 0.22, 0, 0, ta)
+        c.strokeStyle = col
+        c.lineWidth = pen
         c.stroke()
-        fill(-20, 0, 2, col)
-        fill(20, 0, 2, col)
       }
-    }
-  } else if (i === 1) {
-    // Pilgrim Way · a path through two facing gates
-    c.rotate(-0.36)
-    for (const sign of [1, -1]) {
-      c.save()
-      c.scale(sign, 1)
-      poly([8, -14, 18, -8, 18, 8, 8, 14, 8, 8, 13, 5, 13, -5, 8, -8], '#101620', ink, pen)
-      if (stage > 0) for (const dy of [-8, 8]) line(8, dy, 0, dy, ink, pen)
-      if (stage > 1) {
-        line(3, -4, 7, 0, col, pen)
-        line(7, 0, 3, 4, col, pen)
+      fill(0, 0, 0.09, gold)
+    } else if (house) {
+      poly([-0.56, 0.03, 0, -0.51, 0.56, 0.03], '', col, pen)
+      poly([-0.39, 0, -0.39, 0.46, 0.39, 0.46, 0.39, 0], '', col, pen)
+      c.fillStyle = upgraded ? gold : col
+      c.fillRect(-0.1, 0.11, 0.2, 0.34)
+      if (upgraded) {
+        c.strokeStyle = gold
+        c.lineWidth = pen
+        c.strokeRect(-0.99, -0.99, 1.98, 1.98)
       }
-      c.restore()
-    }
-  } else {
-    // Archive of Colors · three suspended folios
-    for (let j = Math.min(2, stage); j >= 0; j--) {
-      const y = j * 8 - 8
-      poly([0, y - 10, 16, y, 0, y + 10, -16, y], '#101620', ink, pen)
-      if (j > 0) line(0, y + 5, 8, y, col, pen)
+    } else {
+      poly([-0.42, -0.39, 0.42, -0.39, 0.42, 0.08, 0, 0.51, -0.42, 0.08], col + '34', col, pen)
+      line(-0.28, -0.02, 0, -0.18, col, pen)
+      line(0, -0.18, 0.28, -0.02, col, pen)
+      for (const i of [-1, 1]) for (const j of [-1, 1]) fill(i * 0.69, j * 0.69, 0.1, col)
     }
   }
-  if (stage === 3) star(0, i === 2 ? -8 : 0, i === 1 ? 4 : 6, ivory)
   c.restore()
 }
+
+function dot(e: Entity, x: number, y: number, r: number, col: string, contrast: boolean) {
+  const edge = contrast ? ivory : '#080e16'
+  if (e.seated) glow(x, y, 3 * r, col, 0.2)
+  switch (e.dotType) {
+    case 'faith':
+      poly(polygon(x, y, r * 1.5, 3, -ta / 4), col, edge, 1.2)
+      break
+    case 'scientist':
+      poly(polygon(x, y, r * 1.28, 6), col, edge, 1.2)
+      break
+    case 'military':
+      poly(polygon(x, y, r * 1.4, 4, ta / 8), col, edge, 1.2)
+      break
+    default:
+      fill(x, y, r, col)
+      arc(x, y, r, edge, 1.1)
+  }
+  if (e.dotType === 'faith' && e.level > 1)
+    for (let i = 0; i < e.level - 1; i++) fill(x + (i - (e.level - 2) / 2) * 3.5, y + r + 3, 1.2, gold)
+  const cargo = (Object.keys(e.inv) as Good[]).find((g) => e.inv[g])
+  if (cargo) line(x - r / 2, y - r - 3, x + r / 2, y - r - 3, colors[cargo], 2.5)
+}
+
+function dashed(p: Point, q: Point, col: string) {
+  c.setLineDash([3, 6])
+  line(p.x, p.y, q.x, q.y, col)
+  c.setLineDash([])
+}
+
+const frames = new WeakMap<Entity, { tick: number; previous: Point; current: Point }>()
+function interpolate(e: Entity, tick: number, alpha: number) {
+  if (e.kind !== 'dot' && e.kind !== 'god') return e
+  let frame = frames.get(e)
+  if (!frame || frame.tick !== tick) {
+    const current = { x: e.x, y: e.y }
+    const previous = frame && tick === frame.tick + 1 ? frame.current : current
+    frames.set(e, (frame = { tick, previous, current }))
+  }
+  const { previous } = frame
+  return { x: e.x + (previous.x - e.x) * (1 - alpha), y: e.y + (previous.y - e.y) * (1 - alpha) }
+}
+
+function preview(s: Session, e: Entity, p: Point) {
+  const area = playfield(s)
+  const reason =
+    e.kind === 'resource'
+      ? e.type === 'N'
+        ? 'Unminable'
+        : e.surveyed
+          ? e.stock + ' available'
+          : 'Unsurveyed'
+      : e.kind === 'landmark'
+        ? 'Landmark'
+        : e.kind === 'dot'
+          ? e.dotType[0].toUpperCase() + e.dotType.slice(1)
+          : e.type === 'temple'
+            ? 'Main temple'
+            : e.status
+  c.save()
+  c.font = '13px "Inter Variable", sans-serif'
+  const width = Math.min(W - 16, Math.max(c.measureText(e.name).width, c.measureText(reason).width) + 28)
+  const x = Math.max(8, Math.min(W - 8 - width, p.x - width / 2))
+  const gap = Math.max(28, e.r * s.v.camera.z + 17)
+  const top = p.y - gap - 54
+  const y = Math.max(area.top + 6, Math.min(area.bottom - 60, top < area.top + 6 ? p.y + gap : top))
+  c.beginPath()
+  c.roundRect(x, y, width, 54, 7)
+  c.fillStyle = '#0c131df7'
+  c.fill()
+  c.lineWidth = 1
+  c.strokeStyle = '#526478'
+  c.stroke()
+  c.textAlign = 'center'
+  c.fillStyle = ivory
+  c.fillText(e.name, x + width / 2, y + 20, width - 14)
+  c.fillStyle = e.kind === 'resource' ? colors[e.type as Good] : gold
+  c.fillText(reason, x + width / 2, y + 39, width - 14)
+  c.restore()
+}
+
 function renderMap(s: Session, t: number, alpha: number) {
   const w = s.w!,
     f = w.factions.p,
     v = s.v,
-    sel = w.entities[v.selected],
-    cam = v.camera,
-    z = cam.z,
     aim = s.aim
-  const regional = (v.regional = z < (v.regional ? 0.64 : 0.54)),
-    all = live(w),
-    seen = all.filter(
-      (e) => Math.abs(e.x - cam.x) * z < W + 100 && Math.abs(e.y - cam.y) * z < H + 100 && viewed(w, e),
-    )
-  const origin = center(s)
+  const cam = v.camera,
+    z = cam.z,
+    origin = center(s)
   const at = (p: Point) => ({ x: origin.x + (p.x - cam.x) * z, y: origin.y + (p.y - cam.y) * z })
-  // A worker can leave the pointer even when the mouse is stationary.
+  const sel = w.entities[v.selected],
+    god = w.entities[f.god],
+    home = w.entities[f.temple]
+  const seen = live(w).filter(
+    (e) => Math.abs(e.x - cam.x) * z < W + 180 && Math.abs(e.y - cam.y) * z < H + 180 && viewed(w, e),
+  )
   if (v.hover) {
     const target = w.entities[v.hover]
-    if (!target || target.dead || !viewed(w, target) ||
-        (v.hoverPoint && dist(at(target), v.hoverPoint) >= hitRadius(target, z, 12))) {
+    if (
+      !target ||
+      !seen.includes(target) ||
+      (v.hoverPoint && dist(at(target), v.hoverPoint) >= hitRadius(target, z, 12))
+    ) {
       delete v.hover
       delete v.hoverPoint
     }
   }
   sky({ x: cam.x * z, y: cam.y * z }, t)
-  if (regional || v.panel === 'frontier') {
-    for (const key of Object.keys(w.chunks ?? {})) {
-      const [cx, cy] = key.split(',').map(Number)
-      const pt = { x: cx * 1024, y: cy * 1024 }
-      if (
-        !known(w, f, pt) ||
-        Math.abs(pt.x - cam.x) * z > W + 512 * z ||
-        Math.abs(pt.y - cam.y) * z > H + 512 * z
-      )
-        continue
-      const { x, y } = at(pt),
-        size = 1024 * z
-      c.strokeStyle = '#34405088'
-      c.strokeRect(x - size / 2, y - size / 2, size, size)
-      const zone = biome(w, pt)
-      const risk = (zone === 'Solar Reach' && w.tick % 6000 >= 4200) || (zone === 'Rift Garden' && flare(w))
-      if (risk || zone === 'Pale Drift') {
-        const height = zone === 'Pale Drift' ? 260 * z : size
-        c.fillStyle = risk ? '#fba9720f' : '#9ed6ff0f'
-        c.fillRect(x - size / 2, y - height / 2, size, height)
-        c.setLineDash([4, 6])
-        c.strokeStyle = risk ? '#ff9d8c' : '#96dfff66'
-        c.strokeRect(x - size / 2, y - height / 2, size, height)
-        c.setLineDash([])
-      }
-      label(x, y - size / 2 + 19, zone.toUpperCase(), risk ? danger : '#8498ae')
+  const base = at(home)
+  const regional = z < 0.4
+  const opening = f.lastSpawn === null && v.hints && !aim && !regional
+  if (sel === home || aim || opening) {
+    c.setLineDash([3, 7])
+    if (opening) {
+      arc(base.x, base.y, 82 * z, '#849eb33c')
+      arc(base.x, base.y, 206 * z, '#849eb33c')
     }
-    for (const a of Object.values<any>(f.sightings ?? {}))
-      if (!visible(w, f, a)) {
-        const { x, y } = at(a)
-        arc(x, y, 6, '#b89e95')
-        label(x, y + 20, Math.floor((w.tick - a.tick) / 20) + 's ago', '#b89e95')
-      }
+    if (sel === home || aim) arc(base.x, base.y, serviceRadius * z, f.color + '73')
+    c.setLineDash([])
   }
-  const home = at(w.entities[f.temple])
-  const ageProgress = (w.tick - v.ageAt) / 42
-  if (ageProgress >= 0 && ageProgress < 1 && !s.pref.motion) {
-    c.save()
-    c.globalAlpha = 1 - ageProgress
-    for (const offset of [0, 10])
-      arc(home.x, home.y, (36 + offset + 96 * ageProgress) * z, gold, 2)
-    glow(home.x, home.y, 94 * z, gold, .33)
-    c.restore()
-  }
-  if (!regional && v.hints && !f.firstDot) {
-    for (const r of [82, 206]) {
-      c.setLineDash([2, 8])
-      arc(home.x, home.y, r * z, '#7690aa39')
-      c.setLineDash([])
-    }
-  }
-  for (const r of w.routes || [])
-    if (r.f === 'p' && (regional || v.panel === 'routes' || r.crew.includes(v.selected))) {
-      const a = w.entities[r.a],
-        b = w.entities[r.b]
-      if (!a || !b) continue
-      const col = r.paused ? danger : gold + 'b0'
-      if (r.waypoint) dashed(at(a), at(r.waypoint), col)
-      dashed(at(r.waypoint ?? a), at(b), col, 1.6)
-    }
-  for (const a of f.fields ?? []) {
-    const p = at(a)
-    arc(p.x, p.y, z * a.r, f.color)
-    glow(p.x, p.y, z * a.r, f.color, 0.11)
-  }
-  for (const a of w.landmarks ?? [])
-    if (a.owner === 'p' || visible(w, f, a)) {
-      const { x, y } = at(a)
-      landmark(x, y, z, a.i, a.stage, w.factions[a.owner].color)
-    }
+
   for (const e of seen) {
-    if (e.owner !== 'p') continue
-    const from = at(e),
-      task = e.task,
-      id = task?.phase === 'pick' || task?.phase === 'mine' ? task.src : task?.dest
-    const waypoint = e.dest ?? (e.manual?.kind === 'move' ? e.manual : undefined)
-    const end = waypoint ?? w.entities[id]
-    if (end && (e === sel || end === sel || (task?.src === sel?.id && sel)))
-      dashed(from, at(end), f.color + '79')
-    if (waypoint && (!e.manual || sel === e)) {
-      const p = at(waypoint)
+    if (!e.task && !e.post) continue
+    const task = e.task
+    const target =
+      task?.returning || task?.kind === 'rekindle' ? home : w.entities[task?.target ?? e.post ?? '']
+    const point = task?.kind === 'move' ? { x: task.x!, y: task.y! } : undefined
+    const end = point ?? target
+    if (end && (e === sel || target === sel || e === god) && !e.seated) dashed(at(e), at(end), f.color + '80')
+    if (point) {
+      const p = at(point)
       outline(p.x, p.y, 7, f.color)
     }
-    if (e.kind === 'building' && e.built) {
-      const r =
-        e.type === 'solar'
-          ? 190
-          : e.type === 'relay'
-            ? 220
-            : ['hub', 'temple'].includes(e.type)
-              ? 360
-              : e.type === 'defense'
-                ? 100
-                : 0
-      if (r && (e === sel || aim?.action === 'place' || (regional && e.type === 'defense'))) {
-        c.setLineDash([4, 6])
-        arc(from.x, from.y, r * z, e.type === 'solar' ? gold + '99' : f.color + '64')
-        c.setLineDash([])
-      }
-    }
   }
-  // Leave the opening clean until a hostile comes into view.
-  if (sel?.id === f.god && !regional && !aim && !v.panel && f.state === 'Alive' &&
-    seen.some(e => e.owner && e.owner !== f.id && dist(e, sel) <= farRange * 2)) {
-    const p = at(sel)
-    c.setLineDash([3, 5])
-    arc(p.x, p.y, closeRange * z, '#ff996891', 1.5)
-    arc(p.x, p.y, farRange * z, '#8adeff96')
-    c.setLineDash([])
-    const target = w.entities[sel.focus]
-    if (target && !target.dead && seen.includes(target)) {
-      const b = at(target), info = spellStats(f, dist(target, sel))
-      const amount = target.kind === 'building' ? Math.min(12, info.damage) : info.damage
-      const tint = info.spell === 'ember' ? '#ffae75' : '#9ae7ff'
-      outline(b.x, b.y, target.r * z + 9, tint)
-      label(b.x, b.y - target.r * z - 16,
-        amount ? info.spell.toUpperCase() + ' · ' + amount + ' DMG' : 'OUT OF RANGE', tint)
-    }
-  }
-  const layers: Record<string, number> = { resource: 0, building: 1, dot: 3, god: 4 }
-  seen.sort((a, b) => (layers[a.kind] ?? 2) - (layers[b.kind] ?? 2))
+
+  const layers = { resource: 0, landmark: 1, building: 2, dot: 3, god: 4 }
+  seen.sort((a, b) => layers[a.kind] - layers[b.kind])
   for (const e of seen) {
-    const { x, y } = at(
-      e.prevTick === w.tick
-        ? { x: e.x + (e.px - e.x) * (1 - alpha), y: e.y + (e.py - e.y) * (1 - alpha) }
-        : e,
-    )
-    if (x < -100 || x > W + 100 || y < -100 || y > H + 100) continue
-    const r = Math.max(e.kind === 'dot' ? 1.65 : 3, e.r * z),
-      team = w.factions[e.owner],
-      col = team?.color ?? gold
-    const active = e === sel,
-      enemy = e.owner && e.owner !== 'p'
-    if (
-      !s.pref.motion &&
-      e.prevTick === w.tick &&
-      e.kind === 'dot' &&
-      dist(e, { x: e.px, y: e.py }) > 1 &&
-      !regional
-    )
-      line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, col + '58', 1.4)
-    if (e.kind === 'resource') {
-      deposit(e, x, y, r, t, w)
+    const { x, y } = at(interpolate(e, w.tick, alpha))
+    const r = Math.max(e.kind === 'dot' ? 4.25 : 3, e.r * z)
+    if (x < -r * 2 || x > W + r * 2 || y < -r * 2 || y > H + r * 2) continue
+    if (regional) {
+      // At system scale, simplify each silhouette before neighboring icons collide.
+      if (e.kind === 'resource') fill(x, y, Math.max(1.35, z * 9), colors[e.type as Good])
+      else if (e.kind === 'landmark') {
+        if (e.type === 'ruin') c.setLineDash([3, 3])
+        arc(x, y, 5, e.type === 'ruin' ? '#bcab92' : (e.color ?? ivory), 1.5)
+        c.setLineDash([])
+      } else if (e === home) {
+        star(x, y, 7, gold)
+        arc(x, y, 8, gold)
+      } else if (e === god) ship(x, y, e.angle, 0.43, f.color, 0, s.pref.outline)
+      else if (e.kind === 'dot') dot(e, x, y, Math.max(1.3, z * 6), f.color, false)
+      else fill(x, y, 2, ivory)
+    } else if (e.kind === 'resource') {
+      deposit(e, x, y, r, t)
       if (
+        opening &&
         e.type === 'O' &&
-        dist(e, w.entities[f.temple]) < 135 &&
-        v.hints &&
-        !f.firstDot &&
-        !w.entities[f.god].task
+        dist(e, home) < 135 &&
+        !god.task &&
+        !god.inv.O &&
+        sel !== e &&
+        v.hover !== e.id
       ) {
         outline(x, y, r + 10 + sin(t * 2) * 3, gold)
-        label(x, y + r + 30, 'ORE', gold, 12)
+        label(x, y + r + 30, 'IRON ORE', gold, 12)
       }
-    } else if (e.kind === 'god') {
-      ship(x, y, e.angle, Math.max(0.72, z), col, e.dest || e.task ? 20 : 0, s.pref.outline || !!enemy)
-      if (e.task?.phase === 'mine') {
-        const a = w.entities[e.task.src]
-        if (a && dist(e, a) < a.r + 24) {
+      if (god.task?.kind === 'survey' && god.task.target === e.id && god.task.progress) {
+        const progress = Math.min(1, god.task.progress / divineWork.surveySeconds)
+        arc(x, y, r + 6, f.color, 2, -ta / 4, ta * (progress - 0.25))
+        arc(x, y, r * (1 - progress) + 0.5, f.color + '88')
+      }
+    } else if (e.kind === 'landmark') {
+      const foreign = e.type === 'foreign'
+      const col = e.color ?? ivory
+      if (foreign) temple(x, y, r, col, t, col)
+      else ruin(x, y, r, e.angle)
+      if (z > 0.46 && x > 54 && x < W - 54) label(x, y + r + 21, e.name, foreign ? col : '#bcab92')
+    } else if (e.kind === 'building') {
+      if (e === home) {
+        temple(x, y, Math.max(10, r), f.color, t)
+        if (z >= 0.5 && x > 48 && x < W - 48 && (opening || sel === e))
+          label(x, y + r + 18 + z * 8, e.name.toUpperCase(), gold, 12)
+      } else {
+        structure(x, y, Math.max(r, 5), e.type, e.built ? f.color : '#9aaec2', e.built, e.upgraded)
+        if ((!e.built || e.upgrading) && e.work) {
+          const progress = e.work / (e.upgrading ? upgradeTime : buildings[e.type].time)
+          arc(x, y, r + 4, gold, 2, -ta / 4, ta * (progress - 0.25))
+        }
+      }
+    } else {
+      const task = e.task
+      const prev = frames.get(e)!.previous
+      const moving = !s.pref.motion && dist(prev, e) > 0.01
+      if (e.kind === 'god') {
+        ship(x, y, e.angle, Math.max(0.72, z), f.color, moving ? 20 : 0, s.pref.outline)
+      } else {
+        if (moving) line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, f.color + '58', 1.4)
+        dot(e, x, y, r, f.color, s.pref.outline)
+      }
+      if ((task?.kind === 'mine' || task?.kind === 'assist') && !task.returning) {
+        const a = w.entities[task.target!]
+        if (a && dist(e, a) <= a.r + e.r + 3 && !moving) {
           const b = at(a)
+          const color = a.kind === 'resource' ? colors[a.type as Good] : gold
           for (let i = 0; i < 6; i++) {
             const u = (t * 0.9 + i / 6) % 1
-            fill(x * u + b.x * (1 - u), y * u + b.y * (1 - u) + sin(i) * 4, 1.7, ivory)
+            fill(x * u + b.x * (1 - u), y * u + b.y * (1 - u) + sin(i) * 4, 1.65, color)
           }
         }
       }
-      if (e.fab) arc(x, y, 17 * z, gold, 2, -ta / 4, ta * (e.fab.progress / e.fab.duration - 0.25))
-    } else if (e.kind === 'dot') {
-      const army = e.role === 'soldier',
-        q = army ? r * 1.36 : r
-      if (e.survivor || s.pref.outline || army || enemy) arc(x, y, q + 2, enemy ? danger : ivory, 0.85)
-      if (army && e.rank) {
-        const n = [0, 3, 4, 6][e.rank]
-        c.save()
-        c.translate(x, y)
-        c.rotate(e.angle)
-        poly(
-          Array.from({ length: n }, (_, i) => [
-            q * cos((i * ta) / n),
-            q * sin((i * ta) / n) * (n === 4 ? 0.66 : 1),
-          ]).flat(),
-          col,
-        )
-        c.restore()
-      } else fill(x, y, q, col)
-      if (e.inv.length) line(x - q / 2, y - q - 3, x + q / 2, y - q - 3, ivory, 2)
-      if (e.commander && (active || v.panel === 'army')) outline(x, y, q + 6, col)
-      if (e.role === 'offering') arc(x, y, q + 5, gold)
-      if (e.star && s.pref.insignia && !regional) star(x + q + 4, y - q - 5, 4, gold)
-    } else if (e.kind === 'building') {
-      if (e.type === 'temple') {
-        const fallen = team.state === 'Fallen'
-        temple(x, y, r, col, t, team.age, fallen, fallen ? team.ritual.offered / team.ritual.q : 0)
-      } else {
-        structure(x, y, r, e.type, e.built ? col : '#8594aa', e.built)
-        if (!e.built || e.cycle) {
-          const k = e.cycle ? e.cycle.progress / e.cycle.duration : e.work / (20 * buildings[e.type].time)
-          if (k) arc(x, y, r + 4, gold, 2, -ta / 4, ta * (k - 0.25))
-        }
-        if (e.built && !e.powered && buildings[e.type]?.power > 0) label(x, y - r - 5, 'ϟ', danger, 15)
-      }
-      if (regional && ['hub', 'temple'].includes(e.type)) label(x, y + r + 18, e.name, col)
-      const dt = w.tick - e.arrival
-      if (dt >= 0 && dt < 29 && !s.pref.motion) {
-        arc(x, y, r + dt, col + '78')
-        if (e.owner === 'p' && e.arrivalQty)
-          label(
-            x,
-            y - r - 8 - dt,
-            '+' + e.arrivalQty + ' ' + (goods[e.arrivalGood as keyof typeof goods] || '').toLowerCase(),
-            col,
-            14,
-          )
-      }
-    } else {
-      outline(x, y, r + 2, gold)
-      star(x, y, r, gold)
     }
-    if (enemy && s.pref.insignia) line(x - 4, y + r + 5, x + 4, y + r + 5, danger, 2)
-    if (active || v.pin === e.id || f.mark === e.id) outline(x, y, r + 7, active ? ivory : gold)
-    if (v.hover === e.id && !aim) outline(x, y, r + 11, f.color)
-    if (e.hp < e.maxHp && e.kind !== 'resource') {
-      line(x - 10, y + r + 10, x + 10, y + r + 10, '#344050', 2)
-      line(x - 10, y + r + 10, x - 10 + (20 * e.hp) / e.maxHp, y + r + 10, danger, 2)
-    }
-    if (e.shot?.until > w.tick) {
-      const b = at(e.shot)
-      if (!e.shot.spell) line(x, y, b.x, b.y, col, 1.5)
-      else {
-        const ember = e.shot.spell === 'ember'
-        const tint = ember ? '#ff9859' : '#89dfff'
-        const phase = s.pref.motion ? 1 : Math.min(1, (5 - e.shot.until + w.tick + alpha) / 4)
-        const dx = b.x - x, dy = b.y - y
-        const tip = ember ? b : { x: x + dx * phase, y: y + dy * phase }
-        c.save()
-        c.globalAlpha = ember ? 1 : Math.max(.4, 1 - Math.hypot(dx,dy) / (z * farRange) * .6)
-        line(x, y, tip.x, tip.y, tint + '55', ember ? 8 : 5)
-        line(x, y, tip.x, tip.y, tint, ember ? 3 : 1.5)
-        glow(tip.x, tip.y, (ember ? 29 : 14) * z, tint, .65)
-        fill(tip.x, tip.y, 3, ivory)
-        if (ember) arc(b.x, b.y, (3 + phase * 15) * z, tint, 2)
-        for (const point of e.shot.chains ?? []) {
-          const chain = at(point)
-          line(b.x, b.y, chain.x, chain.y, tint, 1.5)
-          arc(chain.x, chain.y, 7 * z, tint)
-        }
-        c.restore()
-      }
-    }
+    if (e === sel || v.pin === e.id) outline(x, y, r + 8, e === sel ? ivory : gold)
+    if (v.hover === e.id && !aim) outline(x, y, r + 12, f.color)
   }
   if (aim) {
     const { x, y } = at(aim.pos)
-    if (aim.action === 'place' || aim.action === 'plan') {
-      const plan =
-        aim.action === 'plan'
-          ? previewPlan(w, f, aim.params.index, aim.pos)
-          : [{ type: aim.params.type, ...aim.pos, error: placement(w, f, aim.params.type, aim.pos).reason }]
-      for (const p of plan) {
-        const a = at(p),
-          d = buildings[p.type]
-        structure(a.x, a.y, d.r * z, p.type, p.error ? danger : f.color, false)
-        if (['solar', 'relay', 'defense'].includes(p.type))
-          arc(a.x, a.y, (p.type === 'solar' ? 190 : p.type === 'relay' ? 220 : 100) * z, gold + '77')
-      }
-    } else {
-      outline(x, y, 14, gold)
-      if (aim.action === 'cast') arc(x, y, powerInfo(w, f, aim.params.target).radius * z, gold)
-    }
+    const type = aim.params.type
+    const invalid = placement(w, type, aim.pos)
+    structure(x, y, buildings[type].r * z, type, invalid ? danger : f.color, false)
     if (aim.finger) line(x, y, aim.finger.x, aim.finger.y, ivory)
   }
-  if (sel?.kind === 'god' && !sel.dead && sel.owner === 'p' && !v.panel && !aim) {
-    const b = at(sel),
+  if (sel === god && !v.panel && !aim) {
+    const b = at(god),
       dx = b.x - W / 2,
-      dy = b.y - H / 2,
-      k = Math.min((W * 0.5 - 44) / Math.abs(dx), (H * 0.5 - 114) / Math.abs(dy))
+      dy = b.y - H / 2
+    const k = Math.min((W * 0.5 - 44) / Math.abs(dx), (H * 0.5 - 114) / Math.abs(dy))
     if (k > 0 && k < 1 && (Math.abs(dx) > W / 2 || Math.abs(dy) > H / 2)) {
       const x = W / 2 + dx * k,
         y = H / 2 + dy * k
@@ -588,7 +486,12 @@ function renderMap(s: Session, t: number, alpha: number) {
       label(x, y + 23, 'GOD', f.color)
     }
   }
+  if (v.hover && !aim) {
+    const e = w.entities[v.hover]
+    preview(s, e, at(e))
+  }
 }
+
 export function draw(s: Session, ms: number, p: Point, alpha: number) {
   if (!s.w)
     opening(

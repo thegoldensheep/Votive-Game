@@ -1,157 +1,164 @@
-import { World, Faction, Entity, Point, dist, log, live, move } from './model'
-import { tickEconomy, cmdEconomy, release } from './economy'
-import { cmdDirect } from './direct'
-import { tickCivic, cmdCivic } from './civic'
-import { tickSteward, cmdSteward } from './steward'
-import { control, rekindle, pilot } from './pilot'
-import { workMana } from './mana'
-import { tickRivals } from './rivals'
-import { tickFrontier, cmdFrontier } from './frontier'
-import { visible } from './vision'
-import { tickWar, cmdWar } from './war'
+import { dist, live, log, spawn, type World } from './model'
+import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './data'
+import { populate, discover } from './regions'
+import { cmdEconomy, tickEconomy } from './economy'
+import { cmdProgression, tickProgression } from './progression'
+
+export const palette = ['#62e9d5', '#ffba69', '#a794ff', '#ff7886', '#78baff', '#c7ed77', '#ff9adf']
+export const hex = (color: string) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+
 export interface Options {
-  seed?: string
   name?: string
   color?: string
-  aggression?: number
-  productivity?: number
-  abundance?: number
+  seed?: string
 }
-import { foundFaction, palette, rivalColors } from './factions'
-export { palette, hex, rivalColors } from './factions'
+
 export function createWorld(o: Options = {}): World {
+  const home = 'p-home',
+    god = 'p-ship'
   const w: World = {
-    version: 2,
+    version: 3,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
     entities: {},
-    factions: {},
     events: [],
-    aggression: o.aggression ?? 40,
-    productivity: o.productivity ?? 1,
-    abundance: o.abundance ?? 1,
-    seq: 0,
-    plans: [],
+    factions: {
+      p: {
+        id: 'p',
+        name: o.name || 'Aster',
+        color: o.color || palette[0],
+        god,
+        temple: home,
+        charge: 100,
+        kindling: 0,
+        lastSpawn: null,
+        autoSpawn: false,
+        levels: {},
+        progress: {},
+        research: '',
+        ponder: '',
+      },
+    },
   }
-  const color = o.color || palette[0],
-    [red, blue] = rivalColors(color)
-  foundFaction(w, 'p', o.name || 'Aster', color, 0, 0)
-  foundFaction(w, 'r1', 'Vesper', red, 3072, -1024)
-  foundFaction(w, 'r2', 'Orison', blue, -3072, 1024)
+  spawn(w, {
+    id: home,
+    name: 'First Light',
+    kind: 'building',
+    type: 'temple',
+    home,
+    owner: 'p',
+    x: 0,
+    y: 0,
+    r: buildings.temple.r,
+  })
+  spawn(w, {
+    id: god,
+    name: 'God',
+    kind: 'god',
+    role: 'god',
+    home,
+    owner: 'p',
+    x: 50,
+    y: -10,
+    r: 11,
+    angle: -0.51,
+  })
+  populate(w)
+  discover(w)
   return w
 }
-export function cmdCore(w: World, f: Faction, a: string, p: any): string | undefined {
-  if (a === 'control') return control(w, f, p.target)
-  if (a === 'rekindle') return rekindle(w, f)
-  if (f.recalling && (['move','mine','loadShip','unload','assist','attack','survey','cast'].includes(a) ||
-    (a === 'birth' && p.target === f.god))) return 'Returning to temple.'
-  if (a === 'move') {
-    const g = w.entities[f.god]
-    if (g.dead || f.state !== 'Alive' || !validPoint(p)) return 'Cannot travel there'
-    release(g)
-    g.dest = { x: p.x, y: p.y }
-    g.status = 'In flight'
+
+export function population(w: World) {
+  let dots = 0,
+    beds = 0
+  for (const e of live(w, 'p')) {
+    if (e.kind === 'dot') dots++
+    if (e.kind === 'building' && e.built) beds += buildings[e.type].beds * (e.upgraded ? 2 : 1)
+  }
+  return { dots, beds }
+}
+
+// Both manual and automatic spawning use this precise stock and cooldown calculation.
+export function spawnStatus(w: World) {
+  const f = w.factions.p,
+    g = w.entities[f.god],
+    home = w.entities[f.temple]
+  const { dots, beds } = population(w)
+  const near = dist(g, home) <= serviceRadius
+  const cargo = g.inv.O ?? 0
+  const iron = cargo + (near ? (home.inv.O ?? 0) : 0)
+  const mana = f.charge + (!dots && near ? f.kindling : 0)
+  const duration = cooldowns[f.levels.spawn || 0]
+  const remaining = f.lastSpawn === null ? 0 : Math.max(0, duration * 20 - (w.tick - f.lastSpawn))
+  const blocked = []
+  if (g.task?.kind === 'rekindle') blocked.push('Returning to temple')
+  if (dots >= beds) blocked.push('Build a house for more beds')
+  if (iron < spawnIron)
+    blocked.push('Need ' + (spawnIron - iron) + ' more iron' + (near ? '' : ' or return to temple range'))
+  if (mana < spawnMana) blocked.push('Need ' + Math.ceil(spawnMana - mana) + ' more mana')
+  if (remaining) blocked.push('Ready in ' + Math.ceil(remaining / 20) + 's')
+  return { blocked: blocked.join(' · '), duration, remaining, iron, near, cargo, beds, dots }
+}
+
+function birth(w: World): string {
+  const f = w.factions.p,
+    g = w.entities[f.god],
+    home = w.entities[f.temple]
+  const { blocked, cargo, dots } = spawnStatus(w)
+  if (blocked) return blocked
+  const held = Math.min(spawnIron, cargo)
+  if (held) g.inv.O = cargo - held
+  if (held < spawnIron) home.inv.O = home.inv.O! - (spawnIron - held)
+  f.charge = Math.max(0, f.charge - spawnMana)
+  f.kindling = 0
+  f.lastSpawn = w.tick
+  if (!g.task) g.status = 'Idle'
+  const dot = spawn(w, {
+    name: 'Dot ' + String(dots + 1).padStart(2, '0'),
+    owner: 'p',
+    home: home.id,
+    kind: 'dot',
+    x: g.x + g.r + 5,
+    y: g.y,
+    r: 4,
+    history: ['Spawned by God'],
+  })
+  log(w, dot.name + ' spawned', dot.id, 'birth')
+  return ''
+}
+
+// Orders are rechecked against the current world, including orders issued while paused.
+export function command(w: World, type: string, p: Record<string, any> = {}, faction = 'p'): string {
+  if (faction !== 'p' || !p || typeof p !== 'object') return 'Invalid order'
+  const f = w.factions.p
+  if (type === 'birth' || type === 'autoSpawn') {
+    if ((p.target !== undefined && p.target !== f.god) || (p.actor !== undefined && p.actor !== f.god))
+      return 'Only the god can spawn dots'
+    if (type === 'birth') return birth(w)
+    if (typeof p.enabled !== 'boolean') return 'Choose an auto-spawn setting'
+    f.autoSpawn = p.enabled
     return ''
   }
-  if (a === 'sliders') {
-    if (!(
-      p.aggression >= 0 &&
-      p.aggression <= 100 &&
-      p.productivity >= 0.5 &&
-      p.productivity <= 2 &&
-      p.abundance >= 0.5 &&
-      p.abundance <= 2
-    ))
-      return 'Outside supported range'
-    w.aggression = +p.aggression
-    w.productivity = +p.productivity
-    w.abundance = +p.abundance
-    return ''
-  }
-}
-const validPoint = (p: Point) =>
-  Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
-export interface Order {
-  seq: number
-  tick: number
-  faction: string
-  type: string
-  p: any
-}
-export function execute(w: World, o: Order) {
-  const f = w.factions[o.faction],
-    a = o.type,
-    p = o.p
-  if (o.seq !== w.seq + 1 || o.tick !== w.tick || !f || typeof a !== 'string' || !p) return 'Expired order'
-  w.seq = o.seq
-  if (f.state !== 'Alive' && !(f.state === 'Fallen' && a === 'offer')) return 'No authority in this state'
-  if (('x' in p || 'y' in p) && !validPoint(p)) return 'Invalid location'
-  const t = w.entities[p.target]
-  if (t && t.owner && t.owner !== f.id && !visible(w, f, t)) return 'Target outside sight'
-  for (const fn of [cmdCore, cmdDirect, cmdEconomy, cmdSteward, cmdFrontier, cmdCivic, cmdWar]) {
-    const result = fn(w, f, a, p)
-    if (result !== undefined) {
-      if (!result && ['move','mine','loadShip','unload','assist','survey'].includes(a) && (!p.actor || p.actor === f.god)) {
-        const g = w.entities[f.god]
-        delete g.automatic
-        if (a !== 'move') delete g.focus
-      }
-      return result
+  if (type === 'rename') {
+    const e = w.entities[p.target]
+    const name = typeof p.name === 'string' && p.name.trim()
+    if (e?.kind !== 'dot' || e.owner !== f.id || !name || name.length > 36) return 'Choose a dot and a name'
+    if (e.name !== name) {
+      e.history.push('Renamed from ' + e.name)
+      e.name = name
     }
+    return ''
   }
-  return 'Unknown action · ' + a
+  return cmdProgression(w, f, type, p) ?? cmdEconomy(w, f, type, p) ?? 'Unknown order'
 }
-export function command(w: World, type: string, p: any = {}, faction = 'p') {
-  return execute(w, { seq: w.seq + 1, tick: w.tick, faction, type, p })
-}
-function fly(w: World, g: Entity) {
-  if (!g.dest || g.dead || g.task || g.role === 'survey') return
-  const p = g.dest,
-    dx = p.x - g.x,
-    dy = p.y - g.y,
-    d = Math.hypot(dx, dy)
-  if (d < 0.2) {
-    release(g)
-    g.speed = 0
-    return
+
+export function step(w: World, ticks = 1) {
+  for (let i = 0; i < ticks; i++) {
+    w.tick++
+    tickProgression(w)
+    tickEconomy(w)
+    if (w.tick % 5 === 0) discover(w)
+    if (w.factions.p.autoSpawn) birth(w)
   }
-  if (!workMana(w.factions[g.owner], g, .5 / 20)) return
-  let target = p,
-    nearest = Infinity
-  for (const b of Object.values(w.entities)) {
-    if (b.dead || !(b.kind === 'building' || b.kind === 'resource')) continue
-    const x = b.x - g.x,
-      y = b.y - g.y,
-      m = (dx * x + dy * y) / d,
-      off = (x * dy - y * dx) / d,
-      r = b.r + 6
-    if (m <= 0 || m > Math.min(90, d) || m >= nearest || Math.abs(off) > r || dist(p, b) <= r) continue
-    nearest = m
-    const side = off < 0 ? 1 : -1
-    target = { x: b.x + (side * (r + 5) * dy) / d, y: b.y - (side * (r + 5) * dx) / d }
-  }
-  g.speed = Math.min(125, (g.speed ?? 0) + 19, Math.sqrt(760 * d))
-  if (move(g, target, g.speed) && target === p) {
-    release(g)
-    g.speed = 0
-  }
-}
-export function step(w: World) {
-  if (w.factions.p.state === 'Extinct') return
-  for (const order of w.plans.splice(0)) {
-    const error = command(w, order.type, order.p)
-    if (error) log(w, order.type + ' · ' + error, undefined, 'alert')
-  }
-  w.tick++
-  tickRivals(w)
-  for (const f of Object.values(w.factions)) if (f.state === 'Alive') {
-    pilot(w, f)
-    if (!f.recalling) fly(w, w.entities[f.god])
-  }
-  tickSteward(w)
-  tickEconomy(w)
-  tickFrontier(w)
-  tickWar(w)
-  tickCivic(w)
 }

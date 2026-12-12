@@ -98,32 +98,15 @@ export function startAudio() {
 
 // MIDI tones, spacing in seconds, decay, bus. Unrecognized events remain silent.
 const chimes: Record<string, [number[], number, number, Bus]> = {
-  arrival: [[74, 81, 86], 0.12, 1.35, 'effects'],
   birth: [[62, 69], 0.1, 1.1, 'effects'],
   build: [[50, 57, 62], 0.09, 0.55, 'effects'],
   discover: [[78, 83, 88, 90], 0.14, 1.8, 'effects'],
-  route: [[67, 61, 59], 0.24, 0.8, 'alerts'],
-  fall: [[50, 45, 38, 33], 0.4, 3.8, 'alerts'],
-  offer: [[62, 71], 0.16, 1.7, 'effects'],
-  return: [[38, 57, 62, 66, 69, 76, 81], 0.2, 3.5, 'alerts'],
-  age: [[57, 64, 69, 74], 0.16, 2.3, 'effects'],
+  research: [[57, 64, 69, 74], 0.16, 2.3, 'alerts'],
+  ponder: [[62, 71, 78], 0.16, 1.7, 'alerts'],
   alert: [[69, 69], 0.18, 0.42, 'alerts'],
 }
-const match: [RegExp, string][] = [
-  [/\+4|first (autonomous )?(load|receipt|delivery)/i, 'arrival'],
-  [/reviv|resurrect|reborn|returned to life/i, 'return'],
-  [/god (has )?(fallen|fell)|temple exposed/i, 'fall'],
-  [/offer(ed|ing)|sacrific|gave their life/i, 'offer'],
-  [/route .*(blocked|wait|lost|failed)/i, 'route'],
-  [/discover|surveyed|learned/i, 'discover'],
-  [/constructed|built|construction complete/i, 'build'],
-  [/born|fabricated a dot/i, 'birth'],
-]
-export function cue(kind: string, text = '') {
+export function cue(sound: string) {
   if (!context || context.state !== 'running' || document.hidden) return
-  const sound =
-    match.find(([regex]) => regex.test(text))?.[1] ??
-    (kind === 'route' && !/lost|interrupt|blocked/i.test(text) ? 'birth' : kind)
   if (!Object.hasOwn(chimes, sound)) return
   const [notes, step, length, bus] = chimes[sound]
   const now = context.currentTime

@@ -1,78 +1,80 @@
 export type ID = string
-export type Good = 'O' | 'I' | 'X' | 'F' | 'A' | 'K' | 'B' | 'E' | 'C' | 'W' | 'R' | 'Z' | 'T'
+export type Good = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
 export type Cost = Partial<Record<Good, number>>
-export type Lot = {
-  g: Good
-  n: number
-  origin: ID
-  owner: ID
-  batch?: ID
-  local?: boolean
-  via?: ID
-  delivered?: boolean
-  [k: string]: any
-}
-export type Inventory = Lot[]
+export type DotType = 'worker' | 'faith' | 'military' | 'scientist'
+export type Kind = 'god' | 'dot' | 'building' | 'resource' | 'landmark'
 export interface Point {
   x: number
   y: number
 }
-export type Kind = 'god' | 'dot' | 'building' | 'resource' | 'cache' | 'relic'
+export interface Task {
+  kind: 'mine' | 'survey' | 'move' | 'hold' | 'assist' | 'unload' | 'rekindle'
+  target?: string
+  x?: number
+  y?: number
+  progress?: number
+  returning?: boolean
+  manual?: boolean
+}
 export interface Entity extends Point {
   id: ID
   kind: Kind
   name: string
   owner: ID
   home: ID
-  inv: Inventory
+  inv: Cost
   r: number
-  hp: number
-  maxHp: number
   born: number
   history: string[]
-  type: string // building key, resource Good or empty
+  type: string
   built: boolean
   dead: boolean
-  powered: boolean
-  role: string // god, auto, mine, haul, build, operate, study, pray, soldier, route, ...
+  role: string
   angle: number
   status: string
-  priority: number
-  paused: boolean
-  [k: string]: any
+  dotType: DotType
+  post?: ID
+  seat?: number
+  seated?: boolean
+  level: number
+  task?: Task
+  work: number
+  upgrading?: boolean
+  upgraded?: boolean
+  seen: boolean
+  surveyed: boolean
+  stock: number
+  cap: number
+  color?: string
 }
 export interface Faction {
-  id: ID
+  id: string
   name: string
   color: string
   god: ID
   temple: ID
-  age: number
-  state: 'Alive' | 'Fallen' | 'Extinct' | 'Reviving'
-  devotion: number
-  knowledge: number
-  tech: string[]
-  [k: string]: any
+  charge: number
+  kindling: number
+  autoSpawn: boolean
+  lastSpawn: number | null
+  levels: Record<string, number>
+  research: string
+  ponder: string
+  progress: Record<string, number>
 }
 export interface World {
-  version: number
+  version: 3
   seed: string
   tick: number
   serial: number
   entities: Record<ID, Entity>
   factions: Record<ID, Faction>
-  aggression: number
-  productivity: number
-  abundance: number
   events: { id: string; tick: number; text: string; target?: ID; kind: string }[]
-  [k: string]: any
 }
 export const player = 'p'
 export const dist = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
 export const uid = (w: World) => 'e' + ++w.serial
-// Cache enumeration order only. Every query rechecks liveness and ownership,
-// including deaths, returns and transfers in the current tick. All insertions
-// go through spawn. Reloaded worlds have fresh maps and cannot share the cache.
+// All insertions go through spawn. Reloaded worlds have fresh maps and cannot share the cache.
 const enumeration = new WeakMap<Record<ID, Entity>, Entity[]>()
 export function invalidate(w: World) {
   enumeration.delete(w.entities)
@@ -85,21 +87,23 @@ export function spawn(w: World, p: Partial<Entity> & Point & { kind: Kind }): En
     name: id,
     owner: '',
     home: '',
-    inv: [],
+    inv: {},
     r: 3,
-    hp: p.maxHp ?? 100,
-    maxHp: 100,
+    dotType: 'worker',
+    level: 1,
+    work: 0,
+    seen: false,
+    surveyed: false,
+    stock: 0,
+    cap: 0,
     born: w.tick,
     history: [],
     type: '',
     built: true,
     dead: false,
-    powered: true,
     role: 'auto',
     angle: 0,
     status: 'Idle',
-    priority: 1,
-    paused: false,
     ...p,
   })
 }

@@ -547,8 +547,7 @@ input[type='range'] {
   text-overflow: ellipsis;
   overflow: hidden;
 }
-.aim,
-.ritualbar {
+.aim {
   position: absolute;
 }
 .hint {
@@ -564,8 +563,7 @@ input[type='range'] {
 .mainbar svg {
   color: var(--gold);
 }
-.aim,
-.ritualbar {
+.aim {
   left: 50%;
   transform: translateX(-50%);
   width: min(560px, 96vw);
@@ -703,50 +701,6 @@ input[type='range'] {
   }
 }
 
-/* Keep the altar visible above the phone roster. */
-.ritualbar:has(.procession-strip) {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 8px 7px 12px;
-}
-.procession-strip {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  font-size: 0.93rem;
-}
-.procession-strip > div {
-  flex: 1;
-}
-.procession-strip button {
-  padding: 6px 10px;
-}
-.procession-strip .meter {
-  margin: 4px 0 0;
-}
-.procession-order {
-  display: grid;
-  align-items: center;
-  gap: 7px;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-}
-.procession-order button {
-  font-size: 1.35rem;
-  padding: 0;
-}
-.procession-order .meter {
-  margin: 3px 0;
-}
-@media (max-width: 385px) {
-  .procession-strip {
-    font-size: 0.84rem;
-  }
-  .procession-strip button {
-    padding: 6px;
-  }
-}
 .sample-map {
   display: none;
 }
@@ -790,11 +744,11 @@ input[type='range'] {
   width: var(--view-width, 100%);
   height: var(--view-height, 100dvh);
 }
-#app:has(.orders, .aim, .ritualbar),
+#app:has(.orders, .aim),
 #app :is(.strip, .hint, .zoom, .mana, .panelhead) {
   touch-action: pan-x pan-y;
 }
-#app :is(button, input, select, summary, .body, .aim, .ritualbar) {
+#app :is(button, input, select, summary, .body, .aim) {
   touch-action: pan-x pan-y;
 }
 #app input, #app select { font-size: max(16px, .91rem) }
@@ -805,15 +759,4 @@ input[type='range'] {
 #app .grid { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)) }
 #app .body { min-height: 0 }
 #app .panelhead h2 { font-size: clamp(1.1rem, 5vw, 1.42rem) }
-#app .aim, #app .ritualbar { max-height: calc(100% - var(--top) - var(--bottom)); overflow: auto }
-.workforce-row, .workforce-row > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-}
-.workforce-row { padding: 7px 0; border-bottom: 1px solid var(--rule) }
-.workforce-row > div { flex: none; font-variant-numeric: tabular-nums }
-.workforce-row > div button { padding-inline: 6px; font-size: 1.1rem }
-.workforce-row > span { min-width: 0 }
-.workforce-note { color: var(--muted); font-size: .85rem }
+#app .aim { max-height: calc(100% - var(--top) - var(--bottom)); overflow: auto }

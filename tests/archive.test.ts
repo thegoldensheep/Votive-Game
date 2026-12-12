@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeEach, expect, it } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { spawn, type World } from '../src/model'
+import { command, createWorld, step } from '../src/sim'
 import {
   archiveAction,
   archivePanel,
@@ -15,15 +16,10 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 
 function sample(): World {
   const w: World = {
-    version: 2,
+    version: 3,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,
-    seq: 0,
-    plans: [],
-    routes: [],
-    regions: {},
-    chunks: {},
     entities: {},
     events: [],
     factions: {
@@ -31,55 +27,86 @@ function sample(): World {
         id: 'p',
         name: 'Ilex',
         color: '#eea576',
-        age: 2,
         god: 'g',
         temple: 't',
-        state: 'Alive',
-        tech: [],
-        knowledge: 24,
-        devotion: 9,
+        charge: 58.5,
+        kindling: 0,
+        autoSpawn: true,
+        lastSpawn: 0,
+        levels: { copper: 1, seats: 1, spawn: 2 },
+        research: 'ice',
+        ponder: 'f',
+        progress: { ice: 134, f: 12, efficiency: 6, spawn: 25 },
       },
     },
-    aggression: 40,
-    abundance: 1,
-    productivity: 1,
   }
-  spawn(w, { kind: 'building', type: 'temple', id: 't', x: 0, y: 0, owner: 'p', home: 't' })
-  spawn(w, { kind: 'god', id: 'g', x: 30, y: 0, owner: 'p', home: 't' })
+  const own = { owner: 'p', home: 't', x: 0, y: 0 }
+  spawn(w, { ...own, kind: 'building', type: 'temple', id: 't' })
+  spawn(w, { ...own, kind: 'building', type: 'hall', id: 'h', x: -90 })
+  spawn(w, { ...own, kind: 'god', id: 'g', x: 30, task: { kind: 'survey', progress: 1, target: 'c' } })
   spawn(w, {
+    kind: 'resource',
+    id: 'i',
+    x: 80,
+    y: 0,
+    type: 'O',
+    seen: true,
+    surveyed: true,
+    stock: 7,
+    cap: 20,
+  })
+  spawn(w, { kind: 'resource', id: 'c', x: -140, y: 0, type: 'C', seen: true, stock: 100, cap: 100 })
+  spawn(w, {
+    ...own,
     kind: 'dot',
     id: 'd',
-    name: 'Dot 01',
-    owner: 'p',
-    home: 't',
     x: 11,
-    y: 0,
-    inv: [{ g: 'O', n: 4, origin: 't', owner: 'p' }],
-    task: { src: 'd1,-1:2', dest: 't', phase: 'deliver' },
+    inv: { O: 4 },
+    task: { kind: 'mine', target: 'i', returning: true },
   })
+  spawn(w, {
+    ...own,
+    kind: 'dot',
+    id: 'f',
+    name: 'Juniper',
+    dotType: 'faith',
+    level: 2,
+    post: 't',
+    seat: 5,
+    seated: true,
+  })
+  spawn(w, { ...own, kind: 'dot', id: 's', dotType: 'scientist', post: 'h', seat: 1, seated: false })
   return w
 }
 beforeEach(initArchive)
 afterEach(releaseWorld)
 
-it('checks save versions, references, identity, bounded cargo and untrusted fields', () => {
+it('checks versions, references, inventory, jobs, assignments and project progress before loading a world', () => {
   const text = encodeSnapshot(sample())
   for (const mutate of [
-    (s: any) => (s.version = 3),
+    (s: any) => (s.version = 4),
     (s: any) => (s.world.version = 42),
     (s: any) => (s.world.factions.p.temple = 'missing'),
     (s: any) => (s.world.entities.d.home = 'missing'),
     (s: any) => (s.world.entities.d.id = 'g'),
-    (s: any) => (s.world.entities.d.inv[0].n = -1),
-    (s: any) => (s.world.entities.d.inv[0].n = 1.5),
-    (s: any) => (s.world.entities.d.inv[0].g = 'wood'),
-    (s: any) => (s.world.entities.d.manual = { kind: 'move', x: 12 }),
-    (s: any) => (s.world.entities.d.nextPost = { job: 'Build', site: 't' }),
-    (s: any) => (s.world.entities.t.autoBirth = true),
+    (s: any) => (s.world.entities.d.inv = { O: -1 }),
+    (s: any) => (s.world.entities.d.inv = { O: 1.5 }),
+    (s: any) => (s.world.entities.d.inv = { wood: 1 }),
+    (s: any) => (s.world.entities.d.inv = { N: 1 }),
+    (s: any) => (s.world.entities.d.task = { kind: 'move', x: 12 }),
+    (s: any) => (s.world.entities.i.surveyed = false),
+    (s: any) => (s.world.entities.f.level = 5),
+    (s: any) => (s.world.entities.s.post = 't'),
+    (s: any) => (s.world.entities.f.seat = 6),
+    (s: any) => (s.world.entities.f2 = { ...s.world.entities.f, id: 'f2' }),
+    (s: any) => (s.world.entities.s.dotType = 'soldier'),
     (s: any) => (s.world.factions.p.charge = 125),
-    (s: any) => (s.world.factions.p.controlled = 't'),
-    (s: any) => (s.world.factions.p.manaWork = { site: 't', id: 'wrong' }),
-    (s: any) => (s.world.productivity = 4),
+    (s: any) => (s.world.factions.p.levels.copper = 2),
+    (s: any) => (s.world.factions.p.progress.ice = 240),
+    (s: any) => (s.world.factions.p.research = 'shards'),
+    (s: any) => (s.world.factions.p.ponder = 's'),
+    (s: any) => (s.world.factions.p.autoSpawn = 'yes'),
+    (s: any) => (s.world.factions.p.lastSpawn = 530),
     (s: any) => (s.world.entities.g.dead = 'false'),
   ]) {
     const data = JSON.parse(text)
@@ -92,32 +119,39 @@ it('checks save versions, references, identity, bounded cargo and untrusted fiel
   expect(() => decodeSnapshot('{')).toThrow()
 })
 
-it('round trips physical lots, view preferences and partial altar work during a fall', async () => {
+it('captures cargo, active tasks, individual levels, assignments and concurrent projects before asynchronous writes', async () => {
   const w = sample(),
     slot = newSlot(),
-    view = { follow: 'd', zoom: 1.25, bookmarks: ['d'], pin: 'industry' }
-  w.entities.g.dead = true
-  w.factions.p.state = 'Fallen'
-  w.factions.p.ritual = {
-    tick: 400,
-    remaining: 380,
-    eligible: ['d'],
-    offered: 0,
-    queue: [{ id: 'd', seq: 1 }],
-    service: 12,
-    lost: [],
-    losses: [],
-  }
+    view = { follow: 'd', camera: { x: 0, y: 0, z: 1.25 } }
   const original = structuredClone(w)
   const job = saveWorld(slot, w, view)
   w.tick++
-  w.factions.p.ritual.service++
+  w.factions.p.progress.ice++
   await job
   releaseWorld()
   const restored = await loadWorld(slot)
   expect(restored.world).toEqual(original)
   expect(restored.view).toEqual(view)
   expect(restored.readOnly).toBe(false)
+})
+
+it('resumes a real survey, then auto-spawns a worker at the same tick as uninterrupted play', () => {
+  const w = createWorld({ seed: 'continuity' })
+  const deposit = Object.values(w.entities).find((e) => e.type === 'O' && e.seen)!
+  expect(command(w, 'autoSpawn', { enabled: true })).toBe('')
+  expect(command(w, 'survey', { target: deposit.id })).toBe('')
+  step(w, 20)
+  expect(deposit.surveyed).toBe(false)
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  for (const timeline of [w, copy]) {
+    step(timeline, 40)
+    expect(timeline.entities[deposit.id].surveyed).toBe(true)
+    expect(command(timeline, 'mine', { target: deposit.id })).toBe('')
+    step(timeline, 200)
+    expect(timeline.factions.p.lastSpawn).not.toBeNull()
+  }
+  expect(copy).toEqual(w)
+  expect(decodeSnapshot(encodeSnapshot(copy)).world).toEqual(w)
 })
 
 it('sequences writes, rotates 3 autosaves independently from manual saves and forks old snapshots', async () => {
@@ -137,12 +171,12 @@ it('sequences writes, rotates 3 autosaves independently from manual saves and fo
   expect((await loadWorld(slot)).world.tick).toBe(7)
 })
 
-function externalWrite(slot: string, rev: number, text: string) {
+function externalWrite(slot: string, rev: number, text: string, hash = 0) {
   return new Promise<void>((resolve, reject) => {
     const req = indexedDB.open('Votive', 1)
     req.onsuccess = () => {
       const tx = req.result.transaction('snapshots', 'readwrite')
-      tx.objectStore('snapshots').put({ id: slot, rev, time: Date.now(), manual: false, text, hash: 0 })
+      tx.objectStore('snapshots').put({ id: slot, rev, time: Date.now(), manual: false, text, hash })
       tx.oncomplete = () => {
         req.result.close()
         resolve()
@@ -177,3 +211,49 @@ it('keeps a recovery target even if saving the current session rotates it out', 
   expect(copy?.world.tick).toBe(1)
   expect((await loadWorld(slot)).world.tick).toBe(4)
 })
+
+it.each([1, 2])(
+  'reserves version %i worlds for export, leaving Continue and restore for current worlds',
+  async (version) => {
+    const id = 'legacy-' + version
+    const old = JSON.stringify({
+      format: 'votive',
+      version,
+      world: {
+        version,
+        tick: 640,
+        seed: 'original',
+        factions: { p: { name: '<First Light>', color: '#112233' } },
+      },
+      view: {},
+    })
+    let hash = 2166136261
+    for (let i = 0; i < old.length; i++) hash = Math.imul(hash ^ old.charCodeAt(i), 16777619)
+    await externalWrite(id, 1, old, hash >>> 0)
+    await externalWrite(id, 2, old, hash >>> 0)
+    await initArchive()
+    const panel = archivePanel()
+    expect(panel).not.toContain('<First Light>')
+    expect(panel).toContain('Earlier versions')
+    expect(panel).toContain('export:' + id + ':1')
+    expect(panel).toContain('export:' + id + ':2')
+    expect(panel).not.toContain('load:' + id)
+    expect(worlds.some((s) => s.id === id)).toBe(false)
+    expect(() => decodeSnapshot(old)).toThrow(/earlier version/i)
+    await expect(archiveAction('load:' + id + ':1')).rejects.toThrow(/earlier version/i)
+    await expect(loadWorld(id)).rejects.toThrow(/earlier version/i)
+
+    // Export must preserve the original file byte-for-byte, including legacy fields.
+    const anchor = { click: vi.fn(), remove: vi.fn() }
+    const url = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+    vi.stubGlobal('document', { createElement: () => anchor, body: { append: vi.fn() } })
+    try {
+      await archiveAction('export:' + id + ':2')
+      expect(anchor.click).toHaveBeenCalledOnce()
+      expect(await (url.mock.calls[0][0] as Blob).text()).toBe(old)
+    } finally {
+      vi.unstubAllGlobals()
+      url.mockRestore()
+    }
+  },
+)

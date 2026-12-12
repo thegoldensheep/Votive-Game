@@ -18,10 +18,6 @@ import {
   Loaded,
 } from './archive'
 import { audioAction, startAudio, cue } from './audio'
-import { powerInfo } from './civic'
-import { quickOrder } from './orders'
-import { canDirect } from './economy'
-import { spellStats } from './mana'
 resize()
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
 const newView = (): View => ({
@@ -31,13 +27,18 @@ const newView = (): View => ({
   camera: { x: 38, y: -12, z: clamp(Math.min(W / 455, H / 328), 0.94, 3.3) },
   pin: '',
   hints: true,
-  q: '',
-  filter: '',
+  actor: '',
+  plans: [],
   stack: [],
 })
 const s: Session = { slot: '', v: newView(), pref: settingsData(), o: setup(), readOnly: false, speed: 1 }
 try {
-  Object.assign(s.pref, JSON.parse(localStorage.getItem('votive.pref') || '{}'))
+  const saved = JSON.parse(localStorage.getItem('votive.pref') || '{}')
+  for (const key of ['motion', 'contrast', 'outline', 'left', 'perf'] as const)
+    if (typeof saved[key] === 'boolean') s.pref[key] = saved[key]
+  if (saved.scale >= 100 && saved.scale <= 150) s.pref.scale = Number(saved.scale)
+  for (const key of Object.keys(keymap))
+    if (typeof saved.keys?.[key] === 'string') s.pref.keys[key] = saved.keys[key]
 } catch {}
 let mapping = '',
   lastFrame = 0,
@@ -46,7 +47,6 @@ let mapping = '',
   autoAt = 0,
   latest = '',
   timeout = 0,
-  lastTap = 0,
   previousSpeed = 1
 const note = document.getElementById('notice')!,
   app = document.getElementById('app')!
@@ -80,60 +80,38 @@ function prefs() {
 }
 // Keep navigation state separate from world state. In particular, Back never
 // changes the unit receiving orders, time, pins or the current camera zoom.
-const panelFields = ['panel', 'selected', 'expanded', 'routeFocus', 'q', 'filter', 'pg', 'pick',
-  'material', 'ageView', 'showNext', 'ground', 'company', 'dock', 'source', 'receiver', 'volunteerPage',
-  'spellBook', 'techList', 'techNode', 'school', 'branch', 'choosingStaff', 'chosenWorker', 'allResearchers']
+const panelFields = ['panel', 'selected', 'expanded', 'candidate', 'seat'] as const
 function rememberPanel(v: View) {
   const body = document.querySelector('#sheet .body')
-  const open = [...(body?.querySelectorAll('details') ?? [])].map(el => el.open)
+  const open = [...(body?.querySelectorAll('details') ?? [])].map((el) => el.open)
   v.stack.push({
-    fields: Object.fromEntries(panelFields.map(key => [key, v[key]])),
-    scroll: body?.scrollTop ?? 0, open,
+    fields: Object.fromEntries(panelFields.map((key) => [key, v[key]])),
+    scroll: body?.scrollTop ?? 0,
+    open,
   })
   if (v.stack.length > 10) v.stack.shift()
 }
 function reveal() {
-  if (s.v.panel === 'inspect' || s.v.panel === 'resource') revealSelection(s)
+  if (s.v.panel === 'inspect') revealSelection(s)
 }
-function resetPicker(v: View) {
-  delete v.draftWorker
-  delete v.choosingStaff
-  delete v.chosenWorker
-}
+
 function panel(name = '', id?: string, replace = false, options: Partial<View> = {}) {
-  const v = s.v
-  if (name && v.panel && !replace && (v.panel !== name || id && v.selected !== id ||
-    v.routeFocus || options.routeFocus || options.material && v.material !== options.material)) rememberPanel(v)
+  const { v, w } = s
+  if (name && v.panel && !replace && (v.panel !== name || (id && v.selected !== id))) rememberPanel(v)
   if (!name || replace) v.stack = []
-  if (!name && s.w?.factions.p.state === 'Alive') v.selected = actor().id
-  resetPicker(v)
-  delete v.hover
-  delete v.hoverPoint
-  delete v.routeFocus
-  delete v.allResearchers
-  if (name === 'build' && name !== v.panel) v.showNext = false
+  clearPreview()
   v.panel = name
-  v.q = ''
-  v.pg = 0
-  v.volunteerPage = 0
-  v.filter = ''
-  v.expanded = !!s.w && !!name && !['inspect','resource','pick','time','focus'].includes(name) && !options.routeFocus
+  delete v.candidate
+  delete v.seat
+  v.expanded = !!w && !['inspect', 'time', 'focus', 'pick', ''].includes(name)
   Object.assign(v, options)
   mapping = ''
-  if (name === 'rival' && s.w)
-    Object.assign(s.o, {
-      aggression: s.w.aggression,
-      productivity: s.w.productivity,
-      abundance: s.w.abundance,
-    })
-  const target = id && s.w?.entities[id]
+  const target = id && w?.entities[id]
   if (target) {
     v.selected = target.id
-    if (name === 'inspect' && !replace && target.owner === 'p' && !target.dead &&
-      (target.kind === 'dot' || target.kind === 'god')) selectActor(target.id)
-  }
+    if (name === 'inspect' && (target.kind === 'god' || target.kind === 'dot')) selectActor(target.id)
+  } else if (!name && w) v.selected = actor().id
   if (name === 'new') s.o = setup()
-  if (name === 'inspect' || name === 'resource') v.lastInspect = id
   if (name) s.aim = undefined
   update()
   reveal()
@@ -151,7 +129,7 @@ function focusAt(p: Point, id = '', follow = false) {
   v.previousCamera = { ...v.camera }
   v.camera.x = p.x
   v.camera.y = p.y
-  if (id && s.w?.factions.p.state === 'Alive') {
+  if (id && s.w) {
     const e = s.w.entities[id]
     if (e && !e.dead && e.owner === 'p' && ['god', 'dot'].includes(e.kind)) selectActor(id)
   }
@@ -170,13 +148,32 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
   const f = w.factions.p,
     v = newView(),
     cam = view?.camera
-  if (cam && Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.z >= 0.045 && cam.z <= 7)
+  if (
+    cam &&
+    Number.isFinite(cam.x) &&
+    Number.isFinite(cam.y) &&
+    Math.max(Math.abs(cam.x), Math.abs(cam.y)) <= 1e12 &&
+    cam.z >= 0.045 &&
+    cam.z <= 7
+  )
     v.camera = { x: cam.x, y: cam.y, z: Number(cam.z) }
-  v.selected = w.entities[f.controlled]?.id || f.god
+  const restored = w.entities[view?.actor]
+  v.actor = v.selected = restored?.kind === 'dot' && restored.owner === f.id ? restored.id : f.god
+  if (Array.isArray(view?.plans))
+    v.plans = view.plans.filter(
+      (order: unknown) =>
+        !!order &&
+        typeof order === 'object' &&
+        'type' in order &&
+        typeof order.type === 'string' &&
+        'p' in order &&
+        !!order.p &&
+        typeof order.p === 'object' &&
+        !Array.isArray(order.p),
+    )
   v.follow = w.entities[view?.follow]?.id || ''
   v.pin = w.entities[view?.pin]?.id || ''
   v.hints = view?.hints !== false
-  v.distinction = typeof view?.distinction === 'string' ? view.distinction : ''
   v.stack = []
   Object.assign(s, {
     w,
@@ -184,14 +181,14 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
     slot,
     readOnly,
     aim: undefined,
-    speed: readOnly ? 0 : f.state === 'Alive' && resume ? 0 : 1,
+    speed: readOnly ? 0 : resume ? 0 : 1,
   })
   latest = w.events[0]?.id || ''
   autoAt = w.tick + 600
   lastFrame = 0
   acc = 0
   prefs()
-  panel(readOnly ? 'saves' : f.state !== 'Alive' ? 'ritual' : resume ? 'resume' : '')
+  panel(readOnly ? 'saves' : resume ? 'resume' : '')
   if (!resume) void save()
 }
 async function save(manual = false) {
@@ -202,12 +199,12 @@ async function save(manual = false) {
       s.slot,
       w,
       {
-        selected: v.selected,
+        actor: v.actor,
+        plans: v.plans,
         follow: v.follow,
         camera: { ...v.camera },
         hints: v.hints,
         pin: v.pin,
-        distinction: v.distinction,
       },
       manual,
     )
@@ -218,131 +215,75 @@ async function save(manual = false) {
     return false
   }
 }
+
 function actor() {
-  const w = s.w!, f = w.factions.p, unit = w.entities[f.controlled]
-  return unit && !unit.dead ? unit : w.entities[f.god]
+  const w = s.w!
+  return w.entities[s.v.actor] ?? w.entities[w.factions.p.god]
 }
 function selectActor(id: string) {
-  const w = s.w!
-  if (s.readOnly || w.factions.p.state !== 'Alive') return
-  // Selection is immediate while paused. Each queued order retains its original actor.
-  if (actor().id !== id) {
-    const error = command(w, 'control', { target: id })
-    if (error) return notify(error)
-  }
-  s.v.selected = id
+  s.v.actor = id
   if (s.v.follow !== id) s.v.follow = ''
 }
 function action(type: string, p: any = {}) {
-  const w = s.w!,
-    f = w.factions.p
+  const w = s.w!
   if (s.readOnly) return false
-  const pilot = ['loadShip', 'mine', 'survey', 'unload', 'assist', 'rekindle'].includes(type)
-  const shipOrder = pilot || type === 'attack'
-  const selected = s.v.selected
-  const mapOrder = shipOrder || type === 'move' || (type === 'dotOrder' && p.kind !== 'auto')
-  if (!s.speed && f.state === 'Alive') {
-    w.plans.push({ type, p })
-    if (shipOrder) selectActor(f.god)
-    if (mapOrder) panel()
-    notify('Planned · ' + (type === 'dotOrder' ? p.kind : type) + ' on resume')
-    return true
+  const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto'].includes(type)
+  if (!s.speed) {
+    s.v.plans.push({ type, p })
+    notify('Planned · ' + type + ' on resume')
+  } else {
+    const error = command(w, type, p)
+    if (error) {
+      notify(error)
+      return false
+    }
+    if (['birth', 'assign', 'research', 'ponder', 'build'].includes(type)) void save()
   }
-  if (shipOrder && f.state === 'Alive' && actor().id !== f.god) selectActor(f.god)
-  const error = command(w, type, p)
-  if (error) {
-    s.v.selected = selected
-    notify(error)
-    return false
+  if (order) {
+    selectActor(p.actor || w.factions.p.god)
+    panel()
   }
-  if (p._panel) panel(p._panel)
-  if (mapOrder) panel()
-  if (type === 'place' && !s.aim) notify('Blueprint placed')
-  if (type === 'attack') {
-    const d = dist(w.entities[f.god], w.entities[p.target])
-    const stats = spellStats(f, d)
-    notify(d > 95 ? 'Target locked · move within 95 to attack' :
-      (stats.spell === 'ember' ? 'Ember' : 'Tide') + ' · ' +
-      Math.round(w.entities[p.target].kind === 'building' ? Math.min(12, stats.damage) : stats.damage) +
-      ' damage · ' + stats.price + ' mana')
-  }
-  if (['offer', 'found', 'birth', 'startWork', 'cast'].includes(type)) void save()
   return true
 }
-function aimAt(pos: Point, shift = false) {
-  const a = s.aim
-  if (!a) return
-  a.pos = pos
-  const target = picks(s, pos, 14)[0]
-  a.target = target?.id
-  if (shift) a.params.queue = true
+function aimAt(pos: Point) {
+  if (s.aim) s.aim.pos = pos
 }
 function commit() {
   const a = s.aim
-  if (a && action(a.action, { target: a.target, ...a.params, x: a.pos.x, y: a.pos.y })) {
-    if (a.action !== 'place' || !s.v.brush) s.aim = undefined
-    if (a.action === 'place' && s.speed) notify('Blueprint placed')
+  if (a && action('build', { ...a.params, ...a.pos })) {
+    s.aim = undefined
+    if (s.speed) notify('Blueprint placed')
+    update()
   }
-}
-// Hit-testing a visible trade leg opens its actual route and crew.
-function streamAt(w: World, p: Point) {
-  const v = s.v
-  const near = (a: Point, b: Point) => {
-    const dx = b.x - a.x,
-      dy = b.y - a.y
-    const t = clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1)
-    return dist(p, { x: a.x + t * dx, y: a.y + t * dy }) * v.camera.z < 10
-  }
-  return w.routes.find((r: any) => {
-    if (r.f !== 'p' || !(v.regional || v.panel === 'routes' || r.crew.includes(v.selected))) return false
-    const a = w.entities[r.a],
-      b = w.entities[r.b]
-    return a && b && (r.waypoint ? near(a, r.waypoint) || near(r.waypoint, b) : near(a, b))
-  })
 }
 function choose(id: string, right = false) {
-  const w = s.w!,
-    e = w.entities[id],
-    f = w.factions.p,
-    v = s.v
-  if (!e || !viewed(w, e)) return
-  if (f.state === 'Fallen' && e.owner === 'p' && e.kind === 'dot') {
-    if (performance.now() - lastTap < 170) return
-    lastTap = performance.now()
-    action('offer', { target: id, death: f.ritual.tick })
-    return
+  const e = s.w?.entities[id]
+  if (!e || !viewed(s.w!, e)) return
+  if (right) {
+    const p = { actor: actor().id, target: id }
+    if (e.kind === 'resource') return action(!e.surveyed && actor().kind === 'god' ? 'survey' : 'mine', p)
+    if (e.kind === 'building' && (!e.built || e.upgrading)) return action('assist', p)
+    if (e.type === 'temple') return action('unload', p)
   }
-  if (e.dead) return
-  if (f.state === 'Alive' && !s.readOnly) {
-    if (right) {
-      const order = quickOrder(w, e, actor())
-      if (order) {
-        if (order.reason) notify(order.reason)
-        else action(order.type, order.p)
-        return
-      }
-    }
-    if (e.owner === 'p' && (e.kind === 'dot' || e.kind === 'god')) selectActor(id)
-  }
-  if (v.follow !== id) v.follow = ''
-  panel(e.kind === 'resource' ? 'resource' : 'inspect', id, true)
+  if (s.v.follow !== id) s.v.follow = ''
+  panel('inspect', id, true)
 }
 async function handle(a: string, p: any = {}) {
   const { v, w, o, pref } = s,
     f = w?.factions.p
   switch (a) {
-    case 'panel': {
-      const e = w?.entities[p.id]
-      const options: Partial<View> = {}
-      if (p.panel === 'ages') options.ageView = p.age
-      if (p.panel === 'materials')
-        options.material = p.g || (w?.entities[v.selected]?.kind === 'resource' ? w.entities[v.selected].type : 'O')
-      if (p.panel === 'army' && e?.company) options.company = e.company
-      if (p.panel === 'army' && e?.type === 'training') Object.assign(options, { ground: e.id, company: 'new' })
-      if (p.panel === 'frontier' && e?.type === 'dock') options.dock = e.id
-      if (p.panel === 'routes' && e?.kind === 'building') options.source = e.id
-      if (p.panel === 'routes' && p.routeFocus) options.routeFocus = p.routeFocus
-      panel(p.panel, p.id, false, options)
+    case 'panel':
+      panel(p.panel, p.id, false, { candidate: p.candidate, seat: p.seat })
+      break
+    case 'assign':
+      if (action(a, p)) {
+        if (v.actor === p.actor && f) selectActor(f.god)
+        panel('inspect', p.target, true)
+      }
+      break
+    case 'rename': {
+      const input = document.querySelector<HTMLInputElement>('#rename')
+      if (input && action(a, { target: p.target, name: input.value })) input.blur()
       break
     }
     case 'close':
@@ -358,12 +299,11 @@ async function handle(a: string, p: any = {}) {
       if (!prior) return close()
       delete v.hover
       delete v.hoverPoint
-      resetPicker(v)
       Object.assign(v, prior.fields)
       update()
       const body = document.querySelector('#sheet .body')
       if (body) {
-        body.querySelectorAll('details').forEach((el, i) => el.open = !!prior.open[i])
+        body.querySelectorAll('details').forEach((el, i) => (el.open = !!prior.open[i]))
         body.scrollTop = prior.scroll
       }
       reveal()
@@ -383,15 +323,7 @@ async function handle(a: string, p: any = {}) {
       break
     case 'setup':
       ;(o as any)[p.key] = p.value
-      break
-    case 'adjust':
-      ;(o as any)[p.key] = p.reset
-        ? (setup() as any)[p.key]
-        : +clamp(
-            (o as any)[p.key] + p.by,
-            p.key === 'aggression' ? 0 : 0.5,
-            p.key === 'aggression' ? 100 : 2,
-          ).toFixed(1)
+      if (p.key === 'color') prefs()
       break
     case 'shuffle':
       o.seed = randomSeed()
@@ -400,9 +332,6 @@ async function handle(a: string, p: any = {}) {
       if (!o.seed) o.seed = randomSeed()
       await navigator.clipboard.writeText(w?.seed || o.seed)
       notify('Seed copied')
-      break
-    case 'peaceful':
-      Object.assign(o, { aggression: 0, productivity: 1.5, abundance: 1.2 })
       break
     case 'begin':
       launch(
@@ -433,38 +362,29 @@ async function handle(a: string, p: any = {}) {
       s.aim = undefined
       s.readOnly = false
       s.o = setup()
+      note.textContent = ''
+      prefs()
       break
+
     case 'resume':
-      s.speed = 1
-      panel()
-      break
     case 'speed':
     case 'pause':
-      if (!w || f?.state !== 'Alive' || s.readOnly) return
+      if (!w || s.readOnly) return
       if (s.speed) previousSpeed = s.speed
-      s.speed = a === 'speed' ? p.value : s.speed ? 0 : previousSpeed
-      if (v.panel === 'time') {
-        if (v.stack.length) return handle('prev')
-        panel()
+      s.speed = a === 'resume' ? 1 : a === 'speed' ? p.value : s.speed ? 0 : previousSpeed
+      if (s.speed) {
+        for (const plan of v.plans.splice(0)) {
+          const error = command(w, plan.type, plan.p)
+          if (error) notify(error)
+        }
       }
-      break
-    case 'alertAt':
-      delete v.alarm
-      if (p.id && w?.entities[p.id] && viewed(w, w.entities[p.id])) focusAt(w.entities[p.id], p.id)
-      if (s.speed > 1) s.speed = 1
+      if (['time', 'resume'].includes(v.panel)) panel()
       break
     case 'remove':
-      if (f?.state === 'Alive') w!.plans.splice(p.i, 1)
+      v.plans.splice(p.i, 1)
       break
-    case 'sliders':
-      if (action(a, p)) panel('menu')
-      break
-    case 'search':
-      v.q = p.value
-      v.pg = v.volunteerPage = 0
-      break
-    case 'set':
-      v[p.key] = p.value
+    case 'hints':
+      v.hints = !v.hints
       break
     case 'focus':
     case 'follow': {
@@ -483,52 +403,19 @@ async function handle(a: string, p: any = {}) {
         const previous = v.previousCamera
         focusAt(previous)
         v.camera.z = previous.z
-      } else notify('No earlier view')
+      }
       break
-    case 'last': {
-      const ev = w?.events.find((x) => x.target && w.entities[x.target] && viewed(w, w.entities[x.target]))
-      if (ev) await handle('focus', { id: ev.target })
-      else notify('No events yet')
-      break
-    }
-    case 'lookAt':
-      focusAt(p)
-      break
+
     case 'choose':
-      if (f?.state === 'Fallen' && p.death !== f.ritual.tick) return
       choose(p.id)
       break
     case 'zoom':
       zoom(p.by)
       break
-    case 'workforce':
-      if (w && action(a, p)) resetPicker(v)
-      break
-    case 'dismiss':
-      if (f?.mark) action('pinSurvey', { target: f.mark })
-      else if (v.distinction) v.distinction = ''
-      else if (v.pin) v.pin = ''
-      else v.hints = false
-      break
-    case 'hints':
-      v.hints = true
-      break
-    case 'power':
-      if (w && f && p.name) {
-        const d = powerInfo(w, f, p.name)
-        if (d.error) notify(d.error)
-        else
-          await handle('aim', {
-            action: 'cast',
-            params: { target: p.name },
-            label: p.name + ' · ' + d.price + ' mana · ' + d.radius + ' radius',
-          })
-      }
-      break
     case 'aim':
-      if (f?.state !== 'Alive' || s.readOnly) return
+      if (!w || s.readOnly) return
       panel()
-      s.aim = { ...p, pos: { x: v.camera.x, y: v.camera.y } }
+      s.aim = { params: { type: p.type }, pos: { x: v.camera.x, y: v.camera.y } }
       break
     case 'cancelAim':
       s.aim = undefined
@@ -550,16 +437,18 @@ let cancelTap = false
 // Safari can start page gestures over HTML while a map finger is captured.
 // Scope prevention to the live game, preserving single-finger sheet scrolling.
 const guardPinch = (e: Event) => {
-  if (s.w && e.cancelable && (!('touches' in e) || (e as TouchEvent).touches.length > 1))
-    e.preventDefault()
+  if (s.w && e.cancelable && (!('touches' in e) || (e as TouchEvent).touches.length > 1)) e.preventDefault()
 }
 for (const type of ['gesturestart', 'gesturechange', 'touchstart', 'touchmove'])
   document.addEventListener(type, guardPinch, { passive: false, capture: true })
-document.addEventListener('wheel', (e) => {
-  if (s.w && e.ctrlKey && e.target !== canvas) e.preventDefault()
-}, { passive: false })
-let heldOffer = '',
-  offerStart: Point | undefined
+document.addEventListener(
+  'wheel',
+  (e) => {
+    if (s.w && e.ctrlKey && e.target !== canvas) e.preventDefault()
+  },
+  { passive: false },
+)
+let gestureStart: Point | undefined
 document.addEventListener(
   'pointerdown',
   (e) => {
@@ -570,18 +459,14 @@ document.addEventListener(
       dragAim = false
       if (s.aim) delete s.aim.finger
     }
-    const b = (e.target as Element).closest<HTMLButtonElement>('button')
-    heldOffer =
-      touches.size === 1 && ['offer', 'choose'].includes(b?.dataset.a || '') ? b?.dataset.p || '' : ''
-    offerStart = point(e)
+    gestureStart = point(e)
   },
   true,
 )
 document.addEventListener(
   'pointermove',
   (e) => {
-    if (touches.has(e.pointerId) && offerStart && dist(offerStart, point(e)) > 8) {
-      heldOffer = ''
+    if (touches.has(e.pointerId) && gestureStart && dist(gestureStart, point(e)) > 8) {
       cancelTap = true
     }
   },
@@ -593,7 +478,6 @@ document.addEventListener(
   (e) => {
     touches.delete(e.pointerId)
     cancelTap = true
-    heldOffer = ''
   },
   true,
 )
@@ -613,17 +497,6 @@ app.addEventListener('click', async (e) => {
     audioAction(d.audio)
     update()
   } else if (d.a) {
-    if (d.a === 'offer' || (d.a === 'choose' && s.w?.factions.p.state === 'Fallen')) {
-      if (
-        !e.isTrusted ||
-        e.detail > 1 ||
-        performance.now() - lastTap < 170 ||
-        (e.detail > 0 && heldOffer !== d.p)
-      )
-        return
-      heldOffer = ''
-      if (d.a === 'offer') lastTap = performance.now()
-    }
     run(d.a, JSON.parse(d.p || '{}'))
   }
 })
@@ -640,7 +513,6 @@ function edit(ev: Event) {
 app.addEventListener('input', edit)
 app.addEventListener('change', edit)
 const down = new Map<number, Point>()
-let downIds: string[] = []
 let start: Point = { x: 0, y: 0 },
   pan = false,
   pinch = false,
@@ -648,9 +520,10 @@ let start: Point = { x: 0, y: 0 },
   mouse = { x: 0, y: 0 }
 const point = (e: MouseEvent) => {
   const rect = canvas.getBoundingClientRect()
-  return { x: (e.clientX - rect.left) * W / rect.width, y: (e.clientY - rect.top) * H / rect.height }
+  return { x: ((e.clientX - rect.left) * W) / rect.width, y: ((e.clientY - rect.top) * H) / rect.height }
 }
-let pendingHover = '', hoverTimer = 0
+let pendingHover = '',
+  hoverTimer = 0
 function showPreview(id = '', cursor?: Point) {
   window.clearTimeout(hoverTimer)
   pendingHover = ''
@@ -660,7 +533,9 @@ function showPreview(id = '', cursor?: Point) {
   v.hoverPoint = cursor
   if (changed) update()
 }
-const clearPreview = () => { if (pendingHover || s.v.hover) showPreview() }
+const clearPreview = () => {
+  if (pendingHover || s.v.hover) showPreview()
+}
 function hoverAt(p: Point) {
   const { v, w } = s
   const id = picks(s, worldPos(s, p), 12)[0]?.id
@@ -678,8 +553,7 @@ function hoverAt(p: Point) {
   hoverTimer = window.setTimeout(() => {
     pendingHover = ''
     const cursor = v.hoverPoint
-    if (!cursor || s.v !== v || !w || w.factions.p.state !== 'Alive' ||
-        s.aim || touches.size || document.hidden) return
+    if (!cursor || s.v !== v || !w || s.aim || touches.size || document.hidden) return
     if (picks(s, worldPos(s, cursor), 12)[0]?.id === id) showPreview(id, cursor)
     else delete v.hoverPoint
   }, 130)
@@ -699,10 +573,6 @@ canvas.addEventListener('pointerdown', (e) => {
     return
   }
   start = point(e)
-  downIds =
-    s.w.factions.p.state === 'Fallen'
-      ? picks(s, worldPos(s, start), e.pointerType === 'touch' ? 22 : 12).map((b) => b.id)
-      : []
   pan = e.button === 1
   pinch = false
   dragAim = !!s.aim && e.pointerType === 'touch' && dist(screen(s, s.aim.pos), start) < 50
@@ -713,9 +583,8 @@ canvas.addEventListener('pointermove', (e) => {
   if (!s.w) return
   const prev = down.get(e.pointerId)
   if (!prev) {
-    if (s.aim && e.pointerType === 'mouse' && !s.aim.locked) aimAt(worldPos(s, p))
-    if (!s.aim && !touches.size && e.pointerType === 'mouse' && s.w.factions.p.state === 'Alive')
-      hoverAt(p)
+    if (s.aim && e.pointerType === 'mouse') aimAt(worldPos(s, p))
+    if (!s.aim && !touches.size && e.pointerType === 'mouse') hoverAt(p)
     return
   }
   down.set(e.pointerId, p)
@@ -751,38 +620,27 @@ canvas.addEventListener('pointercancel', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (!down.delete(e.pointerId) || !s.w) return
   if (s.aim) delete s.aim.finger
-  if (pinch || pan || cancelTap || dist(start, point(e)) > 8 || document.elementFromPoint(e.clientX, e.clientY) !== canvas) return
+  if (
+    pinch ||
+    pan ||
+    cancelTap ||
+    dist(start, point(e)) > 8 ||
+    document.elementFromPoint(e.clientX, e.clientY) !== canvas
+  )
+    return
   const pos = worldPos(s, point(e)),
-    w = s.w,
-    f = w.factions.p,
     v = s.v
   if (s.aim) {
-    aimAt(pos, e.shiftKey)
-    if (e.pointerType === 'mouse' && ['place', 'plan', 'waypoint'].includes(s.aim.action)) commit()
-    else if (s.aim) s.aim.locked = true
+    aimAt(pos)
+    if (e.pointerType === 'mouse') commit()
   } else {
     const list = picks(s, pos, e.pointerType === 'touch' ? 22 : 12)
-    if (f.state === 'Fallen' && list.map((e) => e.id).join() !== downIds.join()) return
-    if (list.length > 1 && (e.pointerType === 'touch' || f.state === 'Fallen')) {
-      v.picks = list.map((b) => b.id)
+    if (list.length > 1 && e.pointerType === 'touch') {
+      v.picks = list.map((e) => e.id)
       panel('pick')
     } else if (list.length) choose(list[0].id, e.button === 2)
-    else {
-      const route = f.state === 'Alive' && streamAt(w, pos)
-      if (route) {
-        panel('routes', undefined, true, { routeFocus: route.id })
-        return
-      }
-      if (v.panel && !(v.panel === 'inspect' && f.state === 'Alive' && v.selected === actor().id)) {
-        close()
-        return
-      }
-      if (f.state !== 'Alive') return
-      const unit = actor()
-      if (unit.kind === 'god') action('move', pos)
-      else if (canDirect(unit)) action('dotOrder', { actor: unit.id, kind: 'move', ...pos })
-      else notify(unit.role === 'soldier' ? 'Use Company to issue orders' : 'Release this dot from its assignment first')
-    }
+    else if (v.panel && !(v.panel === 'inspect' && v.selected === actor().id)) close()
+    else action('move', { actor: actor().id, ...pos })
   }
   update()
 })
@@ -828,10 +686,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (key === 'enter' && e.target === canvas) {
     if (s.aim) commit()
-    else if (w.factions.p.state === 'Alive' && (v.hover || !v.panel)) choose(v.hover || v.selected)
+    else if (v.hover || !v.panel) choose(v.hover || v.selected)
     return
   }
-  if (key === 'tab' && !e.shiftKey && e.target === canvas && !v.panel && !s.aim && w.factions.p.state === 'Alive') {
+  if (key === 'tab' && !e.shiftKey && e.target === canvas && !v.panel && !s.aim) {
     const nearby = live(w).filter(
       (b) => viewed(w, b) && dist(v.camera, b) * v.camera.z < Math.min(W, H) * 0.48,
     )
@@ -858,12 +716,11 @@ window.addEventListener('keydown', (e) => {
   const f = w.factions.p
   if (code === 'pause') run('pause')
   if (code === 'home' || code === 'god') run('focus', { id: code === 'home' ? f.temple : f.god })
-  if (code === 'build' && f.state === 'Alive') panel('build')
+  if (code === 'build') panel('build')
   if (code === 'in' || code === 'out') {
     clearPreview()
     zoom(code === 'in' ? 1.25 : 0.8)
   }
-  if (code === 'first' || code === 'second') run('power', { name: f.equipped?.[code === 'first' ? 0 : 1] })
 })
 function viewportChanged() {
   if (touches.size) cancelTap = true
@@ -886,7 +743,6 @@ function resetClock() {
   acc = lastFrame = 0
   down.clear()
   touches.clear()
-  heldOffer = ''
   pinch = true
 }
 document.addEventListener('visibilitychange', () => {
@@ -898,48 +754,18 @@ window.addEventListener('pagehide', () => {
   resetClock()
   void save()
 })
+
 function advance(w: World) {
-  const f = w.factions.p,
-    old = f.state,
-    age = f.age,
-    born = f.firstDot
-  for (const e of live(w))
-    if (e.kind === 'dot' || e.kind === 'god') {
-      e.px = e.x
-      e.py = e.y
-      e.prevTick = w.tick + 1
-    }
   step(w)
-  if (old !== f.state) {
-    down.clear()
-    pinch = true
-    acc = 0
-    w.plans = []
-    s.speed = 1
-    s.aim = undefined
-    s.v.stack = []
-    focusAt(w.entities[f.temple], f.state === 'Alive' ? f.god : f.temple)
-    panel('ritual')
-  }
-  if (old !== f.state || age !== f.age || born !== f.firstDot || w.tick >= autoAt) {
+  if (w.tick >= autoAt) {
     autoAt = w.tick + 600
     void save()
   }
-  if (f.state === 'Alive' && w.entities[s.v.selected]?.dead && !s.v.panel)
-    s.v.selected = actor().id
   const event = w.events[0]
   if (event && event.id !== latest) {
     latest = event.id
-    cue(event.kind, event.text)
-    if (event.kind === 'age') {
-      s.v.ageAt = w.tick
-      delete s.v.ageView
-      s.v.showNext = false
-    }
-    if (['fall', 'age', 'birth', 'return', 'discover', 'route', 'build'].includes(event.kind))
-      notify(event.text)
-    if (event.kind === 'alert' && event.target && viewed(w, w.entities[event.target] ?? w.entities[f.temple]))
-      s.v.alarm = event
+    cue(event.kind)
+    notify(event.text)
   }
 }
 let frameTime = 0,
@@ -951,7 +777,7 @@ function loop(ms: number) {
   const dt = lastFrame ? ms - lastFrame : 0
   lastFrame = ms
   const w = s.w
-  if (w && s.speed && !s.readOnly && w.factions.p.state !== 'Extinct') {
+  if (w && s.speed && !s.readOnly) {
     acc += Math.min(dt, 250) * s.speed
     let n = 0
     const before = performance.now()
@@ -989,9 +815,7 @@ function loop(ms: number) {
         Math.floor(acc / 50) +
         ' · ' +
         live(w).length +
-        ' objects · ' +
-        Object.keys(w.chunks).length +
-        ' chunks',
+        ' objects',
       12,
       H * 0.33,
     )

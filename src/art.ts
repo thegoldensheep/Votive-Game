@@ -111,6 +111,7 @@ export function star(x: number, y: number, r: number, col: string) {
   c.restore()
 }
 const dust = document.createElement('canvas')
+dust.width = 0
 function cloud() {
   const n = 768
   dust.width = dust.height = n
@@ -142,10 +143,7 @@ function cloud() {
         warp = noise(u, v, 4) * 0.15
       let gas = 0
       for (let j = 0; j < 8; j++) gas += (noise(u + warp, v + warp * 0.5, 4 << j) - 0.5) * Math.pow(0.7, j)
-      const band = Math.pow(
-        Math.max(0, 1 - Math.abs(Math.sin((u + v * 0.68 + warp + 0.22) * Math.PI)) * 0.95),
-        3,
-      )
+      const band = Math.pow(Math.max(0, 1 - Math.abs(Math.sin((u + v + warp + 0.06) * Math.PI)) * 0.95), 3)
       const a = Math.pow(Math.max(0.01, 0.61 + gas), 2.6) * band + rand() * 0.052
       d[i] = 7 + a * 18
       d[i + 1] = 9 + a * 46
@@ -161,14 +159,14 @@ export function sky(p: Point, t: number, menu = false) {
   const s = Math.max(W, H, 980),
     offX = -(p.x * 0.14) % s,
     offY = -(p.y * 0.14) % s
-  c.globalAlpha = menu ? 1 : 0.74
+  c.globalAlpha = menu ? 0.58 : 0.45
   for (let i = -1; i < 2; i++)
     for (let j = -1; j < 2; j++) c.drawImage(dust, Math.floor(offX) + s * i, Math.floor(offY) + s * j, s, s)
   c.globalAlpha = 1
   for (let layer = 1; layer <= 2; layer++) {
     const size = 600,
-      x0 = -p.x * layer * 0.38,
-      y0 = -p.y * layer * 0.38
+      x0 = -Math.max(-1e14, Math.min(1e14, p.x)) * layer * 0.38,
+      y0 = -Math.max(-1e14, Math.min(1e14, p.y)) * layer * 0.38
     for (let i = Math.floor(-x0 / size); i < (W - x0) / size; i++)
       for (let j = Math.floor(-y0 / size); j < (H - y0) / size; j++) {
         const rand = random(i * 2346723 + j * 564338 + layer * 13248)
@@ -218,24 +216,14 @@ export function ship(
   poly([15, 0, -10, -11, -8, -7, -13, -8, -7, 0, -13, 8, -8, 7, -10, 11], col, outline ? ivory : '', 0.9)
   c.restore()
 }
-// Engraved circular temple. Outer arcs also double as altar progress.
-export function temple(
-  x: number,
-  y: number,
-  r: number,
-  col: string,
-  t: number,
-  age = 1,
-  fallen = false,
-  progress = 0,
-) {
-  const ink = fallen ? '#ff7968' : gold
+// Engraved temple. The dark outer ring frames its four compass points.
+export function temple(x: number, y: number, r: number, col: string, t: number, ink = gold) {
   c.save()
   c.translate(x, y)
   fill(0, 0, r * 0.92, '#0c131d')
   glow(0, 0, r * 1.62, ink, 0.13)
   const fine = Math.max(0.68, r / 135)
-  for (let j = 0; j < age; j++) arc(0, 0, r * (0.99 + j * 0.057), ink + '90', fine)
+  arc(0, 0, r * 0.99, ink + '90', fine)
   for (let i = 0; i < 64; i++) {
     const a = (i * ta) / 64,
       z = i % 4 === 0 ? 0.84 : 0.88
@@ -252,7 +240,6 @@ export function temple(
     const a = (i * ta) / 8
     c.save()
     c.rotate(a)
-    if (fallen) c.translate(r * 0.05 * (i % 3), 0)
     arc(0, 0, r * 0.94, ink, r * 0.033, -0.33, 0.33)
     arc(0, 0, r * 0.765, ink + '78', fine, -0.29, 0.29)
     arc(0, 0, r * 0.68, i % 2 ? ink : col, r * 0.045, -0.26, 0.26)
@@ -270,7 +257,6 @@ export function temple(
     }
     c.restore()
   }
-  if (progress) arc(0, 0, r * 1.066, ivory, r * 0.06, -ta / 4, ta * progress - ta / 4)
   c.rotate(0.03 * t)
   for (const a of [0, Math.PI / 4]) {
     c.rotate(a)
@@ -285,15 +271,15 @@ export function temple(
   fill(0, 0, r * 0.047, '#fffde3')
   c.restore()
 }
-export function rock(x: number, y: number, r: number, seed: number, ice = false) {
+export function rock(x: number, y: number, r: number, seed: number, copper = false) {
   const rand = random(seed * 914374),
     n = 8 + Math.floor(rand() * 5),
     shape: number[] = []
   c.save()
   c.translate(x, y)
   c.rotate(rand() * ta)
-  const light = ice ? '#b7edff' : '#ced7e2',
-    dark = ice ? '#315577' : '#252e3c'
+  const light = copper ? '#ffbc83' : '#ced7e2',
+    dark = copper ? '#8c4022' : '#303947'
   for (let i = 0; i < n; i++) {
     const a = (i * ta) / n,
       l = (rand() * 0.41 + 0.69) * r
@@ -306,12 +292,12 @@ export function rock(x: number, y: number, r: number, seed: number, ice = false)
       v = rand()
     poly(
       [shape[j], shape[j + 1], shape[h], shape[h + 1], -r * 0.27, -r * 0.25],
-      i < 4 ? '#0c132384' : v < 0.6 ? light + '38' : light + '66',
+      i < 4 ? (copper ? '#46190e98' : '#0c132384') : v < 0.6 ? light + '38' : light + '66',
     )
     if (v > 0.45)
       poly(
         [shape[j], shape[j + 1], shape[h], shape[h + 1], shape[j] * 0.67, shape[j + 1] * 0.68],
-        i < 5 ? '#131823' : light + '98',
+        i < 5 ? (copper ? '#522515' : '#131823') : light + '98',
       )
   }
   if (r > 9)
@@ -389,5 +375,61 @@ export function opening(t: number, p: Point, col = mint, outline = false, setup 
   }
   temple(0, 0, 98, col, t)
   ship(244 * cos(a), 244 * sin(a), a + ta / 4, 1.86, col, 50, outline)
+  c.restore()
+}
+
+// A recognizable temple silhouette with a dark, empty center and detached masonry.
+export function ruin(x: number, y: number, r: number, angle: number) {
+  const rand = random(Math.floor(angle * 1000))
+  c.save()
+  c.translate(x, y)
+  c.rotate(angle)
+  for (let i = 0; i < 8; i++) {
+    c.rotate(ta / 8)
+    if (i === 3 || i === 4 || i === 6) continue
+    c.save()
+    c.translate(rand() * r * 0.16, (rand() - 0.5) * r * 0.15)
+    arc(0, 0, r * 0.9, '#a49b85', r * 0.055, -0.32, 0.32)
+    arc(0, 0, r * 0.76, '#685f50', 1, -0.29, 0.29)
+    arc(0, 0, r * 0.67, '#867963', r * 0.053, -0.23, 0.23)
+    line(0.42 * r, 0, 0.87 * r, 0, '#a89b84')
+    arc(0, 0, r * 0.42, '#685f50', 1.5, -0.29, 0.29)
+    c.restore()
+  }
+  for (let i = 0; i < 38; i++) {
+    const a = rand() * ta
+    const d = r * (0.2 + rand() * 1.15)
+    rock(cos(a) * d, sin(a) * d, r * (0.02 + 0.1 * rand() ** 3), i + 14)
+  }
+  c.restore()
+}
+
+export function iceCube(x: number, y: number, r: number) {
+  c.save()
+  c.translate(x, y)
+  c.scale(r, r)
+  const edge = '#a7e9ff'
+  const w = Math.min(0.08, 1 / r)
+  poly([0, -1, 0.866, -0.5, 0, 0, -0.866, -0.5], '#c6f6ffe6', '#e5fbff', w)
+  poly([-0.866, -0.5, 0, 0, 0, 1, -0.866, 0.5], '#67c3e4ca', edge, w)
+  poly([0, 0, 0.866, -0.5, 0.866, 0.5, 0, 1], '#286f9cce', edge, w)
+  poly([-0.78, -0.34, -0.37, -0.11, -0.78, 0.27], '#e0faff88')
+  poly([0.08, 0.7, 0.44, 0.03, 0.77, -0.16, 0.55, 0.43], '#9ce0ff66')
+  c.restore()
+}
+
+export function blackDiamond(x: number, y: number, r: number, t: number) {
+  glow(x, y, 2.35 * r, '#a8adff', 0.5)
+  c.save()
+  c.translate(x, y)
+  c.scale(r, r)
+  poly([-1, -0.32, -0.56, -0.86, 0.56, -0.86, 1, -0.32, 0, 1], '#010206', '#e1e3ff', 1.1 / r)
+  poly([-1, -0.32, -0.56, -0.86, -0.39, -0.32], '#727892')
+  poly([-0.39, -0.32, 0, -0.86, 0.39, -0.32], '#41485f')
+  poly([0.39, -0.32, 0.56, -0.86, 1, -0.32], '#23263d')
+  poly([-1, -0.32, -0.39, -0.32, 0, 1], '#343848')
+  poly([1, -0.32, 0.39, -0.32, 0, 1], '#161729')
+  line(-1, -0.32, 1, -0.32, '#bbbbde', 0.85 / r)
+  star(-0.56, -0.86, 0.19 + 0.08 * sin(t * 2), ivory)
   c.restore()
 }

@@ -1,0 +1,221 @@
+import { expect, it } from 'vitest'
+import { canMine, capacity, placement } from '../src/economy'
+import { dist, live, spawn, type Entity } from '../src/model'
+import { command, createWorld, population, step } from '../src/sim'
+
+function setup() {
+  const w = createWorld({ seed: 'candle' })
+  const f = w.factions.p,
+    home = w.entities[f.temple],
+    god = w.entities[f.god]
+  const resources = live(w).filter((e) => e.kind === 'resource')
+  const ore = resources.find((e) => e.type === 'O')!
+  const worker = () => spawn(w, { x: 35, y: 0, kind: 'dot', owner: f.id, home: f.temple })
+  const order = (action: string, e: Entity, actor = god) =>
+    command(w, action, { actor: actor.id, target: e.id })
+  return { w, f, home, god, ore, worker, resources, order }
+}
+
+it('requires an explicit god survey per deposit and the material unlock, including automatic workers', () => {
+  const { w, f, home, god, resources, worker, order } = setup()
+  const dot = worker()
+  step(w, 200)
+  expect(home.inv).toEqual({})
+  expect(dot.task).toBeUndefined()
+  expect(resources.every((e) => !e.surveyed)).toBe(true)
+  for (const e of resources) {
+    expect(order('mine', e)).toBeTruthy()
+    expect(order('mine', e, dot)).toBeTruthy()
+    expect(order('survey', e, dot)).toBeTruthy()
+  }
+  const copper = resources.find((e) => e.type === 'C')!
+  god.x = copper.x
+  god.y = copper.y
+  expect(order('survey', copper)).toBe('')
+  step(w, 39)
+  expect(copper.surveyed).toBe(false)
+  step(w)
+  expect(copper.surveyed).toBe(true)
+  expect(f.charge).toBe(97)
+  expect(order('survey', copper)).toBeTruthy()
+  expect(order('mine', copper)).toMatch(/Copper/)
+  step(w, 20)
+  expect(dot.task).toBeUndefined()
+  f.levels.copper = 1
+  expect(order('mine', copper)).toBe('')
+  step(w, 20)
+  expect(god.inv.C).toBe(2)
+  expect(f.charge).toBe(95)
+  expect(dot.task?.target).toBe(copper.id)
+  for (const e of resources) {
+    if (e !== copper) expect(canMine(w, e)).toBeTruthy()
+    e.surveyed = true
+    expect(!canMine(w, e)).toBe(['C', 'O'].includes(e.type))
+  }
+  f.levels.ice = f.levels.shards = 1
+  for (const e of resources) expect(!canMine(w, e)).toBe(e.type !== 'N')
+  const nanite = resources.find((e) => e.type === 'N')!
+  expect(order('mine', nanite)).toMatch(/cannot/)
+  expect(order('mine', nanite, dot)).toMatch(/cannot/)
+})
+
+it('recovers an exhausted god without allowing general travel, transfers or construction from the reserve', () => {
+  const { w, f, home, god, ore, order } = setup()
+  f.charge = 0
+  god.x = 500
+  expect(command(w, 'rekindle')).toBe('')
+  expect(command(w, 'move', { x: 40, y: 0 })).toBeTruthy()
+  step(w, 150)
+  expect(dist(god, home)).toBeLessThan(45)
+  const x = god.x
+  expect(command(w, 'move', { x: 80, y: 0 })).toBe('')
+  step(w, 20)
+  expect(god.x).toBe(x)
+  expect(order('survey', ore)).toBe('')
+  step(w, 100)
+  expect(order('mine', ore)).toBe('')
+  step(w, 100)
+  expect(god.inv.O).toBe(8)
+  expect(order('unload', home)).toBe('')
+  step(w, 100)
+  expect(home.inv).toEqual({})
+  expect(order('mine', ore)).toBe('')
+  step(w, 20)
+  expect(god.inv.O).toBe(8)
+  expect(command(w, 'birth')).toBe('')
+  expect(f.kindling).toBe(0)
+  expect(f.charge).toBe(0)
+  expect(command(w, 'rekindle')).toBeTruthy()
+})
+
+it('charges only actual flight and cargo transfer and supports redirecting a worker with cargo', () => {
+  const { w, f, god, home, worker, ore, order } = setup()
+  expect(command(w, 'move', { x: 300, y: -10 })).toBe('')
+  step(w, 20)
+  expect(god.x).toBe(175)
+  expect(f.charge).toBe(99.5)
+  god.inv.O = 4
+  expect(order('unload', home)).toBe('')
+  step(w, 5)
+  expect(home.inv).toEqual({})
+  expect(god.inv.O).toBe(4)
+  step(w, 30)
+  expect(god.inv).toEqual({})
+  expect(home.inv.O).toBe(4)
+  expect(f.charge).toBeCloseTo(98.5 - 22 * 0.025)
+  const dot = worker()
+  ore.surveyed = true
+  expect(order('mine', ore, dot)).toBe('')
+  step(w, 50)
+  expect(dot.inv.O).toBe(1)
+  expect(command(w, 'move', { actor: dot.id, x: 180, y: 12 })).toBe('')
+  step(w, 100)
+  expect(dot).toMatchObject({ x: 180, y: 12, task: { kind: 'hold' }, inv: { O: 1 } })
+  expect(order('unload', home, dot)).toBe('')
+  step(w, 55)
+  expect(home.inv.O).toBe(5)
+  expect(order('auto', home, dot)).toBe('')
+  step(w, 200)
+  expect(home.inv.O).toBeGreaterThan(5)
+})
+
+it('applies efficiency, logistics and movement tiers to existing workers', () => {
+  const { w, f, ore, worker, order } = setup()
+  const dot = worker()
+  expect(capacity(w, dot)).toBe(4)
+  f.levels.logistics = f.levels.efficiency = f.levels.movement = 3
+  expect(capacity(w, dot)).toBe(12)
+  expect(command(w, 'move', { actor: dot.id, x: 150, y: 0 })).toBe('')
+  step(w, 20)
+  expect(dot.x).toBeCloseTo(35 + 55 * 1.6)
+  ore.surveyed = true
+  dot.x = ore.x
+  dot.y = ore.y
+  expect(order('mine', ore, dot)).toBe('')
+  step(w, 120)
+  expect(dot.inv.O).toBe(12)
+  expect(dot.task?.kind).toBe('mine')
+})
+
+it('supports a god-only supply run and 2× building, without double-charging the materials', () => {
+  const { w, f, god, home, order } = setup()
+  expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
+  const site = live(w).find((e) => e.type === 'house')!
+  home.inv.O = 16
+  god.x = 0
+  god.y = 0
+  expect(order('assist', site)).toBe('')
+  step(w)
+  expect(god.inv.O).toBe(16)
+  expect(f.charge).toBe(99)
+  expect(home.inv.O).toBe(0)
+  expect(site.inv.O).toBeUndefined()
+  god.x = site.x
+  god.y = site.y
+  step(w)
+  expect(f.charge).toBe(98)
+  expect(site.inv.O).toBe(16)
+  step(w, 79)
+  expect(site.built).toBe(false)
+  step(w)
+  expect(site.built).toBe(true)
+  expect(f.charge).toBe(94)
+  expect(site.inv).toEqual({})
+  expect(population(w).beds).toBe(12)
+  expect(order('upgrade', site)).toMatch(/Larger houses/)
+  f.levels.houses = 1
+  expect(order('upgrade', site)).toBe('')
+  expect(order('upgrade', site)).toBeTruthy()
+  expect(population(w).beds).toBe(12)
+  god.inv = { O: 12, C: 6 }
+  expect(order('assist', site)).toBe('')
+  step(w, 100)
+  expect(population(w).beds).toBe(18)
+  expect(site.upgraded).toBe(true)
+  expect(order('upgrade', site)).toBeTruthy()
+})
+
+it('automatic workers cooperate to mine, deliver and build without producing resources from nothing', () => {
+  const { w, home, worker, ore, f } = setup()
+  const location = { x: -80, y: 0 }
+  expect(placement(w, 'station', location)).toMatch(/Research/)
+  expect(placement(w, 'house', home)).toMatch(/clearance/)
+  expect(placement(w, 'hall', { x: 340, y: 0 })).toMatch(/service/)
+  expect(placement(w, 'temple', location)).toBeTruthy()
+  f.levels.military = 1
+  expect(placement(w, 'station', location)).toBe('')
+  expect(command(w, 'build', { type: 'hall', ...location })).toBe('')
+  const site = live(w).find((e) => e.type === 'hall')!
+  const dots = [worker(), worker(), worker()]
+  step(w, 100)
+  expect(site.work).toBe(0)
+  ore.surveyed = true
+  // Use a non-renewing fixture to make all extracted stock measurable.
+  ore.cap = 0
+  const start = ore.stock
+  step(w, 2000)
+  expect(site.built).toBe(true)
+  expect(start - ore.stock).toBe(48 + (home.inv.O ?? 0) + dots.reduce((n, d) => n + (d.inv.O ?? 0), 0))
+})
+
+it('counts divine help as exactly two base workers alongside several builders and pauses it without mana', () => {
+  const { w, f, god, worker, order } = setup()
+  const crew = [god, worker(), worker()]
+  expect(command(w, 'build', { type: 'house', x: -80, y: 0 })).toBe('')
+  const house = live(w).find((e) => e.type === 'house')!
+  house.inv.O = 16
+  for (const u of crew) {
+    u.x = house.x
+    u.y = house.y
+    expect(order('assist', house, u)).toBe('')
+  }
+  f.charge = 1
+  step(w, 20)
+  expect(house.work).toBeCloseTo(4)
+  expect(f.charge).toBe(0)
+  step(w, 20)
+  expect(house.work).toBeCloseTo(6)
+  expect(house.built).toBe(false)
+  step(w, 20)
+  expect(house.built).toBe(true)
+})

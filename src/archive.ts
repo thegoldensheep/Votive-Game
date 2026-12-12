@@ -1,6 +1,6 @@
 import type { World } from './model'
 import { esc } from './ui'
-import { bytes, decodeSnapshot, encodeSnapshot, maxBytes } from './snapshot'
+import { bytes, decodeSnapshot, encodeSnapshot, inspectSnapshot, maxBytes, playable } from './snapshot'
 
 export interface Summary {
   id: string
@@ -10,7 +10,7 @@ export interface Summary {
   time: number
   bytes: number
   rev: number
-  age: number
+  version: number
   manual: boolean
 }
 export interface Loaded {
@@ -29,7 +29,9 @@ type Session = {
 }
 const storeName = 'snapshots'
 const lockedMessage = 'Another tab owns this world. Close it and reopen Saved Worlds to resume.'
+// Only playable worlds are eligible for Continue. Older saves stay in place and can be exported.
 export const worlds: Summary[] = []
+const legacy: Summary[] = []
 let versions: Summary[] = []
 let db: IDBDatabase | undefined
 let active: Session | undefined
@@ -57,10 +59,10 @@ function verify(entry: Entry) {
     !Number.isSafeInteger(entry.time)
   )
     throw new Error('Unreadable snapshot. Choose an earlier copy.')
-  return decodeSnapshot(entry.text)
+  return inspectSnapshot(entry.text)
 }
-function summary(entry: Entry, w: World): Summary {
-  const p = w.factions.p
+function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): Summary {
+  const p = w.version === 3 ? w.factions.p : w
   return {
     id: entry.id,
     rev: entry.rev,
@@ -69,7 +71,7 @@ function summary(entry: Entry, w: World): Summary {
     bytes: bytes(entry.text),
     name: p.name || w.seed,
     color: p.color,
-    age: p.age,
+    version: w.version,
     tick: w.tick,
   }
 }
@@ -77,7 +79,8 @@ function rebuild() {
   versions.sort((a, b) => b.time - a.time || b.rev - a.rev)
   const newest = new Map<string, Summary>()
   for (const v of versions) if (!newest.has(v.id) || newest.get(v.id)!.rev < v.rev) newest.set(v.id, v)
-  worlds.splice(0, worlds.length, ...newest.values())
+  worlds.length = legacy.length = 0
+  for (const save of newest.values()) (save.version === 3 ? worlds : legacy).push(save)
 }
 
 function openDatabase() {
@@ -211,7 +214,7 @@ function commit(state: Session, row: Entry) {
           return
         }
         const previous = versions
-          .filter((v) => v.id === row.id && v.manual === row.manual)
+          .filter((v) => v.id === row.id && v.version === 3 && v.manual === row.manual)
           .sort((a, b) => b.rev - a.rev)
         for (const old of previous.slice(row.manual ? 1 : 2)) {
           remove.push(old.rev)
@@ -272,7 +275,7 @@ async function fork(world: World, view: any): Promise<Loaded> {
 }
 async function getEntry(id: string, rev?: number) {
   if (!db) await openDatabase()
-  const index = rev ?? worlds.find((m) => m.id === id)?.rev
+  const index = rev ?? worlds.find((m) => m.id === id)?.rev ?? legacy.find((m) => m.id === id)?.rev
   if (!index) throw new Error('Choose a valid save.')
   const entry: Entry = await read((s) => s.get([id, index]))
   return { entry, data: verify(entry) }
@@ -283,10 +286,8 @@ export async function loadWorld(id: string, rev?: number): Promise<Loaded> {
     // Continue and Open follow the latest verified revision, even when the
     // title screen was already open as the previous writer saved and left.
     if (rev === undefined) await initArchive()
-    const {
-      data: { world, view },
-      entry,
-    } = await getEntry(id, rev)
+    const { entry, data } = await getEntry(id, rev)
+    const { world, view } = playable(data)
     const keys = await read((s) => s.getAllKeys(IDBKeyRange.bound([id, 0], [id, Number.MAX_SAFE_INTEGER])))
     // Restore older copies into separate worlds. Preserve all later progress.
     if ((keys.at(-1) as [string, number])[1] !== entry.rev) return await fork(world, view)
@@ -336,7 +337,7 @@ export async function archiveAction(
     if (op === 'load') {
       // Capture the selected revision first. Saving the active session can
       // otherwise rotate the selected backup out of its three-copy window.
-      const copy = rev ? (await getEntry(id, Number(rev))).data : undefined
+      const copy = rev ? playable((await getEntry(id, Number(rev))).data) : undefined
       if (beforeSwitch && !(await beforeSwitch())) return
       if (copy) return await fork(copy.world, copy.view)
       return await loadWorld(id)
@@ -374,14 +375,14 @@ function revision(s: Summary, older = false) {
   const elapsed = Math.floor(s.tick / 1200) + 'm ' + Math.floor((s.tick % 1200) / 20) + 's'
   return `<div style="color:var(--muted,#a9b5c7);font-size:.89em;margin:6px 0;line-height:1.6">
     ${s.manual ? 'Manual' : 'Auto'} · ${esc(stamp)} · ${formatSize(s.bytes)}<br>
-    Age ${s.age} · ${elapsed} played · Tick ${s.tick}</div>
+    ${elapsed} played · Tick ${s.tick}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      <button data-archive="load:${older ? dest : s.id}">${older ? 'Restore copy' : 'Open'}</button>
+      ${s.version === 3 ? `<button data-archive="load:${older ? dest : s.id}">${older ? 'Restore copy' : 'Open'}</button>` : `<small>Version ${s.version}</small>`}
       <button data-archive="export:${dest}">Export</button>
     </div>`
 }
-export function archivePanel(activeSlot?: string) {
-  const list = worlds
+function listWorlds(items: Summary[], activeSlot?: string) {
+  return items
     .map((s) => {
       const older = versions.filter((v) => v.id === s.id && v.rev !== s.rev)
       return `<section style="padding:16px 0;border-top:1px solid #344050;overflow-wrap:anywhere">
@@ -390,7 +391,7 @@ export function archivePanel(activeSlot?: string) {
       ${
         older.length
           ? `<details><summary style="cursor:pointer;line-height:44px">Earlier saves (${older.length})</summary>
-        <small>Restoring creates a separate world.</small>
+        ${s.version === 3 ? '<small>Restoring creates a separate world.</small>' : ''}
         ${older.map((v) => revision(v, true)).join('')}
       </details>`
           : ''
@@ -398,11 +399,19 @@ export function archivePanel(activeSlot?: string) {
     </section>`
     })
     .join('')
+}
+export function archivePanel(activeSlot?: string) {
+  const list = listWorlds(worlds, activeSlot)
+  const older = legacy.length
+    ? `<h3>Earlier versions</h3>
+       <p>These worlds use the previous progression system. Export a copy to play in the original version.</p>
+       ${listWorlds(legacy)}`
+    : ''
   return `${failure ? `<p role="alert">${esc(failure)}</p>` : ''}
     ${skipped ? `<p role="alert">${skipped} unreadable ${skipped === 1 ? 'copy' : 'copies'} kept in storage. Opening a surviving earlier save creates a new world.</p>` : ''}
     <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0">
       <button data-archive="import">Import world</button><small>Creates a new slot</small>
     </div>
     <p><small>Saved in this browser. Export a copy to move devices.${quota ? '<br>' + quota : ''}</small></p>
-    ${list || '<p>No verified saves yet.</p>'}`
+    ${list + older || '<p>No verified saves yet.</p>'}`
 }
