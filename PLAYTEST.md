@@ -1,6 +1,13 @@
 # Votive progression and save checks
 
-All 20 paired runs reached Constellation. The industrial opening was fastest. A working trade route supplied a distinct way through the final civic choice. The scholarship opening took more time to reach Coordination, but it entered the next age with four discoveries already in use.
+All 20 paired runs reached Constellation. Temple worship reached Coordination first. Cooled industry reached Constellation first. A working trade route supplied a second way through the final civic choice.
+
+## Design references
+
+- The [steel](https://wiki.factorio.com/Steel_plate) and [advanced circuit](https://wiki.factorio.com/Advanced_circuit) chains in Factorio informed the choice of where to process materials. In Votive, smelting four iron ore into two alloy halves the load on a long return trip. A circuit line benefits from a short route to three suppliers.
+- [Factorio modules](https://wiki.factorio.com/Module) informed the refit choice. A Rapid line spends two extra power for speed. A Buffer bay makes room for two extra batches when carriers are busy.
+- [Stellaris strategic resources](https://stellaris.paradoxwikis.com/Resources#Strategic_resources) informed the competing uses for scarce crystals. An early Ember delivery could go to a faster production line or a stronger close spell.
+- The [English](https://www.ageofempires.com/games/age-of-empires-iv/civilizations/english/) and [French](https://www.ageofempires.com/games/age-of-empires-iv/civilizations/french/) in Age of Empires IV informed the later uses of early infrastructure. First-age iron and ice still feed the star forge, and a powered Conduit improves prayer at the original temple.
 
 ## Reproduce the runs
 
@@ -26,17 +33,19 @@ All age and colony columns are **median simulated minutes**. Each opening create
 
 | Opening and final proof | II | III | IV | Hub | V | V range | Commands | Median wall seconds |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Cooled industry, local watch post | 1.62 | 4.07 | 6.61 | 8.09 | 17.24 | 16.91–17.30 | 51–52 | 9.15 |
-| Temple worship, local watch post | 1.62 | 4.47 | 7.91 | 9.40 | 18.58 | 18.37–18.75 | 53–54 | 11.00 |
-| Research halls, local watch post | 1.62 | 12.33 | 15.25 | 16.72 | 25.23 | 24.74–25.33 | 60–61 | 10.18 |
-| Cooled industry, useful exchange | 1.62 | 4.07 | 5.98 | 9.49 | 18.22 | 18.02–18.51 | 54–55 | 12.97 |
+| Cooled industry, local watch post | 1.70 | 5.07 | 7.08 | 8.59 | 17.31 | 17.20–17.70 | 54–55 | 3.90 |
+| Temple worship, local watch post | 1.70 | 4.86 | 7.88 | 9.38 | 18.08 | 17.80–18.43 | 55–56 | 3.41 |
+| Research halls, local watch post | 1.70 | 13.21 | 16.13 | 17.82 | 25.87 | 25.62–26.08 | 63–64 | 5.75 |
+| Cooled industry, useful exchange | 1.70 | 5.07 | 6.87 | 9.58 | 18.25 | 18.07–18.47 | 57–58 | 5.28 |
 
-- **Industry** uses coolant and raises the alloy stock target to create enough demand for three cooled batches. No warfare, worship, sacrifices or research were required.
-- **Worship** commits four people to prayer and learns Hasten. **Study** staffs a temple and three halls to learn two discoveries at the second tier. Neither relies on cooled batches.
-- **Independent industry** stages a full manifest for Expansion. A six-person founding expedition carries the goods and leaves a pioneer. The colony fabricates workers, smelts its own alloy and builds a local-supply watch post.
+The opening preserves the original first-worker and first-delivery times. After the third birth the script sends a civilian to pray for mana. It builds a wire mill in each settlement to supply the circuit fabricators. With these changes the median cooled industry route reached V in 17.31 minutes, up from 17.24. The worship route improved from 18.58 to 18.08 minutes.
+
+- **Industry** raises the alloy stock target and supplies coolant for three cooled batches. No blessing, warfare, sacrifice or research was required.
+- **Worship** assigns three additional people to temple prayer and learns Hasten. **Study** staffs the temple and three halls to learn two discoveries at the second tier.
+- **Independent industry** stages a full manifest for Expansion. A six-person founding expedition carries the goods and leaves a pioneer. The colony fabricates workers, smelts its own alloy and builds a watch post with local materials.
 - **Exchange** qualifies for Expansion with a signal tower before staging. The capital supplies ice that the colony consumes in two separate coolant batches. The local watch post is omitted. Both routes make their own cells and complete an accumulator.
 
-These results expose a pacing gap. Even the slowest scripted opening reached Age V well before the design target of 120–210 minutes. The player mined continuously while fabricating six workers, scheduled several blueprints at once, chose compact supply legs and flew directly to the northern rift region. Study took roughly three times as long as cooling to unlock Age III, and 46% longer to reach V. Its longest command gap was 7.81 simulated minutes, compared with a median 5.44 for industry. Those gaps measure when the script chose to wait. They do not establish that a human player had nothing useful to do. Human discovery time, involuntary waiting, and preferences among these strategies remain unmeasured.
+The scripted runs remain faster than the original 120–210 minute design target for a human player. The pilot mines continuously while fabricating six workers, schedules several blueprints at once and flies directly to the northern rift. Study took 49% longer than cooled industry to reach V. The median longest gap between orders was 7.81 simulated minutes for study and 4.69 for industry. Those gaps measure when the script chose to wait. Human discovery time, involuntary waiting and strategy preferences remain unmeasured.
 
 ## Isolating the other alternatives
 
@@ -44,46 +53,55 @@ Three additional single-faction checks on seed `candle` used only one of the thr
 
 | Command following `node scripts/playthrough.ts` | II tick | IV tick | V tick | Wall seconds |
 | --- | ---: | ---: | ---: | ---: |
-| `candle industry --solo --depot` | 1,729 | 7,660 | 20,415 | 2.69 |
-| `candle industry --solo --habitat` | 1,859 | 7,390 | 20,159 | 3.41 |
-| `candle study --solo --relay --scholar` | 1,719 | 42,714 | 55,786 | 2.65 |
+| `candle industry --solo --depot` | 1,819 | 8,630 | 20,977 | 25.81 |
+| `candle industry --solo --habitat` | 1,889 | 7,540 | 19,578 | 65.89 |
+| `candle study --solo --relay --scholar` | 1,817 | 43,657 | 56,501 | 51.16 |
 
-The relay and scholarship route took 46.49 simulated minutes. This branch deliberately held off staging until the second discovery was learned, so it shows the time cost of relying on research alone. A player who also stages goods can qualify much earlier.
+The relay and scholarship route took 47.08 simulated minutes. This branch deliberately held off staging until the second discovery was learned, so it shows the time cost of relying on research alone. A player who also stages goods can qualify much earlier.
 
 ## Continued play
 
-The full `candle` industry run reached V at tick 20,296. It copied a district by tick 22,534, then built all three landmarks in succession with the same civilization.
+The full `candle` industry run reached V at tick 20,848. The colony copied a foundry, powered a Star Forge and delivered Starsteel and Ember crystals to the Assembly Hall before building three landmarks.
 
 | Milestone | Tick | Simulated minutes | Wall seconds |
 | --- | ---: | ---: | ---: |
-| Copied district complete | 22,534 | 18.78 | 58.26 |
-| Meridian Array dedicated | 47,063 | 39.22 | 95.89 |
-| Pilgrim Way dedicated | 62,181 | 51.82 | 125.06 |
-| Archive of Colors dedicated | 81,052 | 67.54 | 203.78 |
+| Copied district complete | 23,184 | 19.32 | 42.39 |
+| Assembly Hall powered | 28,223 | 23.52 | 66.82 |
+| Meridian Array dedicated | 48,427 | 40.36 | 160.04 |
+| Pilgrim Way dedicated | 64,764 | 53.97 | 229.31 |
+| Archive of Colors dedicated | 84,787 | 70.66 | 265.70 |
 
-The simulation continued and released the project staff. A separate full `candle` run took the signal tower and trade route to V at tick 21,628. The eight physical goods reconciled at the tested checkpoints, including a convoy in transit. Snapshot continuations were compared with an in-memory copy after 40 further ticks. The `prospect` scholarship run completed all 20 discoveries and 12 blessings at tick 291,326, or 242.77 simulated minutes, in 274.92 wall seconds. It used 128 orders.
+The simulation released the staff after each project. A second full `candle` run advanced with the tower and trade route, reaching V at tick 21,759. All 13 physical goods reconciled at the tested checkpoints, including a convoy in transit. Each checkpoint compared a restored save to an in-memory copy after another 40 ticks.
+
+The `prospect` study run completed 20 civic discoveries, 12 blessings and all eight spell upgrades, including payments in Ember and Tide crystals. It finished at tick 306,898, or 255.75 simulated minutes, in 193.05 wall seconds using 140 orders.
 
 ## Browser and storage checks
 
 ```sh
-npx vitest run tests/archive.test.ts
+npx vitest run tests/archive.test.ts tests/materials.test.ts
 node tests/archive-browser.mjs
 node tests/archive-ui.mjs
 node tests/civic-browser.mjs
+node tests/viewport-browser.mjs
+node tests/direct-browser.mjs
+WEBKIT=1 node tests/direct-browser.mjs
+node tests/steward-browser.mjs
+node tests/buildings-browser.mjs
+node tests/war-browser.mjs
 ```
 
-Use an installed Chromium, set `CHROMIUM_PATH`, or install the Playwright browser with `npx playwright install chromium`.
+Install the Playwright browsers with `npx playwright install --with-deps chromium webkit`. See the [setup guide](README.md#run-from-source) for server commands.
 
-Five automated storage tests passed. They cover malformed saves, incompatible versions, partial altar service, cargo and view restoration, manual and automatic rotation, stale or corrupt revisions, and restoration of the oldest backup while saving the current session. The current save format and world generator are both version 1. Unsupported snapshots remain untouched. There is no older released format to migrate.
+Five automated storage tests passed. They cover malformed saves, incompatible versions, partial altar service, cargo and view restoration, manual and automatic rotation, stale or corrupt revisions, and restoration of the oldest backup while saving the current session. The save format and world generator are now version 2. A migration test loads a version 1 world and checks that existing deposits, paid production cycles and accepted construction prices survive the addition of new deposits. Unsupported snapshots remain untouched.
 
 A Chromium run exercised an actual first delivery, two-tab writer handoff, audio initialization and file transfer through IndexedDB. A separate 390 × 844 emulated touch run used the live game controls to pause, save manually, restore an earlier copy, exit, reload, continue, export and import. Physical phone behavior, forced power loss and real quota exhaustion remain unverified.
 
 The civic browser check passed with an Age II staffing fixture. It exercised posting and releasing civilians, queuing research, choosing a focus, praying, buying a blessing and checking the Ages and Works panels. The tested panels fit at 320 × 568, 390 × 844, 844 × 390 and 768 × 1024 under touch emulation, and 1366 × 768 and 1920 × 1080 using mouse input.
 
+The WebKit and Chromium viewport checks covered the same six sizes at 100% and 150% text. They checked the visibility and hit areas of the HUD controls and horizontal fit of the prayer, Labor and Build panels. Chromium also exercised multi-touch across the overlay and map, map pinch, rotation and a subsequent mining tap. Both engines exercised direct dot commands. These checks use emulation. Physical iPhone and iPad Safari testing is still needed.
+
 ## Release checks
 
-The final headless suite passed 72 tests across eight files, including a manual ship pickup, individual ritual choices, a high-aggression recovery fixture and a concentrated battle. See [companies and recovery](docs/companies.md) for the exact fixture and [rival behavior](docs/rivals.md) for two economic simulations.
-
-After adding age-based priority to long-waiting jobs, the two-rival `candle industry --works` check again reached Constellation at tick 20,296. The third landmark finished at tick 80,601 (67.17 simulated minutes, 69.61 wall seconds). The earlier multi-seed table records the development runs before that adjustment.
+The final headless suite passed 108 tests across 14 files, including a manual ship pickup, individual ritual choices, a high-aggression recovery fixture and a concentrated battle. See [companies and recovery](docs/companies.md) for the exact fixture and [rival behavior](docs/rivals.md) for two economic simulations.
 
 `node tests/browser.mjs` starts fresh browser contexts. It uses the public controls to mine, create Dot 01, see the first receipt, place a depot, inspect labor, save, export, reload, continue and follow the same worker. The script compares the worker ID and first delivery site in the two exports. Set `URL` to the server under test and optionally set `WIDTH` to a comma-separated subset of 320, 390, 768, 844, 1366 and 1920. Screenshots are written to the system temporary directory on Linux.

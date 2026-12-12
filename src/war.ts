@@ -2,6 +2,7 @@ import { Entity, World, Faction, ID, Point, dist, live, player, log, move } from
 import { bonus, field } from './civic'
 import { drop, release, jobs } from './economy'
 import { record, spend } from './stock'
+import { autoPilot, spellStats, payMana } from './mana'
 import { military as M } from './military'
 import { altar, fall, inherit, offer, recovery, survivors } from './ritual'
 import { changeService, command, companies, credit, militaryAI, order, recruit, train } from './companies'
@@ -251,10 +252,19 @@ function strike(w: World, all: Entity[], near: Near) {
             : null
     if (!stats) continue
     const f = w.factions[e.owner]
+    const god = e.kind === 'god', guarding = god && autoPilot(f)
+    if (god && (f.recalling || e.retreat || (e.immune > w.tick && !e.focus))) continue
+    if (god && e.focus) {
+      const target = w.entities[e.focus]
+      if (!target || !targetable(w, target) || !visible(w, f, target)) delete e.focus
+    }
     let best: Entity | undefined,
       score = Infinity
     for (const v of near(e, stats.range, e.owner)) {
       if (!targetable(w, v)) continue
+      if (guarding && v.id !== e.focus &&
+          (!(v.kind === 'god' || v.role === 'soldier' || v.type === 'defense') ||
+            (dist(v, w.entities[f.temple]) > 180 && !(v.inCombat > w.tick - 60)))) continue
       if (e.owner !== player && w.aggression === 0) {
         if (v.kind !== 'god' && v.role !== 'soldier' && v.type !== 'defense') continue
         const shelter = w.entities[e.home]
@@ -275,12 +285,26 @@ function strike(w: World, all: Entity[], near: Near) {
       }
     }
     if (!best || !visible(w, f, best)) continue
+    const spell = god ? spellStats(f, dist(e, best)) : undefined
+    if (spell && ((guarding && f.charge < 20 + spell.price) || !payMana(f, spell.price))) continue
     assigned.set(best, (assigned.get(best) || 0) + 1)
     delete e.immune
     e.nextShot = w.tick + stats.cooldown
     e.shot = { x: best.x, y: best.y, until: w.tick + 4 }
     e.inCombat = w.tick
-    damage(best, stats.damage)
+    if (spell) {
+      e.shot.spell = spell.spell
+      const amount = best.kind === 'building' ? Math.min(12, spell.damage) : spell.damage
+      damage(best, amount)
+      if (spell.chains && best.kind !== 'building') {
+        const extra = near(best, spell.spell === 'ember' ? 18 : 30, e.owner)
+          .filter(v => v !== best && (v.role === 'soldier' || v.kind === 'god') &&
+            targetable(w, v) && visible(w, f, v))
+          .sort((a, b) => dist(best!, a) - dist(best!, b)).slice(0, spell.chains)
+        e.shot.chains = extra.map(({ x, y }) => ({ x, y }))
+        for (const target of extra) damage(target, amount / 4)
+      }
+    } else damage(best, stats.damage)
     if (e.role === 'soldier') {
       if (best.kind === 'god' || best.role === 'soldier' || best.type === 'defense') creditFor(e)
       else {
@@ -320,6 +344,13 @@ function strike(w: World, all: Entity[], near: Near) {
     if (e.installed?.length) record(w, e.installed.splice(0), 'loss', 'Destroyed ' + e.name)
     e.role = role
     e.dead = true
+    if (f.controlled === e.id) {
+      f.controlled = f.god
+      const g = w.entities[f.god]
+      if (g.automatic) release(g)
+      delete g.automatic
+      delete g.retreat
+    }
     e.died = w.tick
     e.status = 'Lost in combat'
     e.history.push('Lost in combat · tick ' + w.tick)

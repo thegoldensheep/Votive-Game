@@ -1,5 +1,5 @@
 export type ID = string
-export type Good = 'O' | 'I' | 'X' | 'F' | 'A' | 'K' | 'B' | 'E'
+export type Good = 'O' | 'I' | 'X' | 'F' | 'A' | 'K' | 'B' | 'E' | 'C' | 'W' | 'R' | 'Z' | 'T'
 export type Cost = Partial<Record<Good, number>>
 export type Lot = {
   g: Good

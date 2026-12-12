@@ -8,6 +8,9 @@ import { buildings } from './data'
 import { available, beds, birth, cmdEconomy, local, place, release } from './economy'
 import { site, survey, known } from './vision'
 import { count } from './stock'
+import { canRekindle, spellRank } from './mana'
+import { rekindle } from './pilot'
+import { changeService } from './companies'
 import { canPost, cmdCivic } from './civic'
 import { found, stage, candidates, cmdFrontier, routes } from './frontier'
 
@@ -30,6 +33,7 @@ function decide(w: World, f: Faction) {
   const guard = f.personality === 'Guardian',
     builder = f.personality === 'Builder',
     expander = f.personality === 'Expansionist'
+  const school = guard || f.personality === 'Opportunist' ? 'ember' : 'tide'
   const all = live(w),
     our = all.filter((e) => e.owner === f.id)
   const fields = all.filter((e) => e.kind === 'resource' && e.seen?.[f.id] !== undefined).sort(by(t))
@@ -47,7 +51,34 @@ function decide(w: World, f: Faction) {
   const staging = our.find((b) => b.built && b.type === 'dock')
   const seen = fields.filter((e) => e.type === 'O' && dist(t, e) > 760 && dist(t, e) < 1500)
   const rift = fields.find((e) => e.type === 'F' && dist(t, e) < 1500)
-  const target = seen.sort(rift ? by(rift) : by(t)).find((e) => site(w, f, e))
+  const catalyst = fields.find((e) => e.type === (school === 'ember' ? 'R' : 'Z') && dist(e, t) < 410)
+  // Choose a colony site with a surveyed ore seam and space for a
+  // collector inside the service area of the future hub.
+  const target = !colony && rift
+    ? seen.sort(by(rift)).find((e) => {
+        const p = site(w, f, e)
+        return p && dist(p, rift) < 400
+      })
+    : undefined
+  if (canRekindle(w, f)) rekindle(w, f)
+  if (f.recalling) return
+  const order = (a: string, target: string) => cmdCivic(w, f, a, { target })
+  const worshipping = our.some((d) => d.role === 'pray' && d.civicHost === t.id)
+  if (!worshipping && (workers.length >= 3 || f.charge < 20)) {
+    const unladen = workers.find((d) => !d.firstTrip && canPost(d))
+    if (unladen) order('pray', unladen.id)
+    else if (f.charge < 20 && !workers.length) {
+      // A remote civilian or a demobilized veteran can walk back to the
+      // altar. Their presence rules out an emergency mana allowance.
+      const remote = our.find((d) => !d.firstTrip && canPost(d))
+      const scholar = our.find((d) => d.role === 'study')
+      const veteran = our.find((d) => d.role === 'soldier' && !d.service)
+      if (remote) order('pray', remote.id)
+      else if (scholar && !order('unpost', scholar.id)) order('pray', scholar.id)
+      else if (veteran && !our.some((d) => d.service?.action === 'release'))
+        changeService(w, f, veteran.id, 'release')
+    }
+  }
   // The pilot supplies the first workers and can rebuild after a loss.
   if (workers.length < 4) {
     if (!atHome && !g.dest) travel(t)
@@ -55,6 +86,10 @@ function decide(w: World, f: Faction) {
     if (atHome && g.task?.phase !== 'mine') issue('mine', { target: ore.id })
   } else if (g.role !== 'survey' && !g.dest) {
     const crystal = fields.find((e) => e.type === 'X' && !e.scanned[f.id] && dist(e, t) < 410)
+    const localCrystal = colony && fields.find(
+      (e) => e.type === 'X' && dist(e, colony) < 510 && !e.scanned[f.id],
+    )
+    const ember = fields.find((e) => e.type === 'R' && dist(e, t) < 410)
     if (count(g.inv) && atHome) {
       if (!g.task || g.task.phase !== 'deliver') issue('unload', { target: t.id })
     } else if (crystal) survey(w, f, crystal.id)
@@ -65,6 +100,9 @@ function decide(w: World, f: Faction) {
       const i = (f.scoutIndex = (f.scoutIndex ?? 0) + 1)
       travel(around(t, i * 0.64, 1024))
     } else if (rift && !rift.scanned[f.id] && f.age >= 3) survey(w, f, rift.id)
+    else if (localCrystal) survey(w, f, localCrystal.id)
+    else if (f.age >= 3 && catalyst && !catalyst.scanned[f.id]) survey(w, f, catalyst.id)
+    else if (f.age >= 4 && ember && !ember.scanned[f.id]) survey(w, f, ember.id)
     else if (!atHome || dist(g, t) > 120) travel(around(t, -1.8, 80))
   }
 
@@ -87,7 +125,9 @@ function decide(w: World, f: Faction) {
           : f.age === 3
             ? 26
             : 34
-      : 12
+      : f.age >= 5
+        ? 18
+        : 12
     const anySite = buildingsHere.some((b) => !b.built)
     if (f.age >= 2 && !city.target?.O) issue('band', { target: city.id, g: 'O', low: 9, high: 16 })
     if (
@@ -113,6 +153,7 @@ function decide(w: World, f: Faction) {
         if (!has('depot')) priority.push('depot')
         if (guard && !has('training')) priority.push('training')
         if (!has('condenser')) priority.push('condenser')
+        if (!has('mill')) priority.push('mill')
         if (!builder && !expander && !has('training')) priority.push('training')
         if (!has('hall')) priority.push('hall')
         if (!has('training')) priority.push('training')
@@ -126,16 +167,17 @@ function decide(w: World, f: Faction) {
         if (!has('defense')) priority.push('defense')
         if ((!expander || f.age >= 4) && !has('garden')) priority.push('garden')
       }
-      if (f.age >= 5 && !has('assembly')) priority.push('assembly')
     } else {
       // Expansionists spend their early surplus on supply lines. An
       // independent watch post is the fallback if no imports arrive.
       const exchange =
         expander && f.age === 4 && (!has('accumulator') || (f.proof?.['route' + city.id]?.length ?? 0) >= 2)
-      for (const type of [...(exchange ? [] : ['watch']), 'depot', 'condenser', 'fabricator'])
+      for (const type of [...(exchange ? [] : ['watch']), 'depot', 'condenser', 'mill', 'fabricator'])
         if (!has(type)) priority.push(type)
       if (rift?.scanned[f.id] && dist(city, rift) < 400) {
         for (const type of ['collector', 'plant', 'accumulator']) if (!has(type)) priority.push(type)
+        if (f.age >= 5)
+          for (const type of ['forge', 'assembly']) if (!has(type)) priority.push(type)
       }
     }
     if (open === 0 && population.length < targetPop) priority.unshift('habitat')
@@ -155,7 +197,6 @@ function decide(w: World, f: Faction) {
     }
   }
 
-  const order = (a: string, target: string) => cmdCivic(w, f, a, { target })
   if (workers.length >= 6) {
     const candidate = workers.filter(canPost).sort((a, b) => Number(!!a.task) - Number(!!b.task))[0]
     const assigned = our.filter((d) => d.role === 'pray').length
@@ -166,6 +207,9 @@ function decide(w: World, f: Faction) {
       } else order('study', candidate.id)
     }
   }
+  const nextSpell = spellRank(f, school) + 1
+  if (f.age >= nextSpell && (nextSpell === 2 || catalyst?.scanned[f.id]) && (f.learnQueue?.length ?? 0) < 3)
+    order('learn', school + nextSpell)
   for (const n of [1, 2, 3, 4, 5]) {
     if (f.age < n) break
     for (const path of guard ? 'gisl' : expander ? 'slig' : 'ilsg') {
@@ -180,7 +224,8 @@ function decide(w: World, f: Faction) {
   if (f.devotion >= 20)
     for (const id of guard ? ['Shelter', 'Pulse', 'Hasten'] : ['Hasten', 'Shelter', 'Pulse'])
       order('bless', id)
-  if (f.equipped?.includes('Hasten') && atHome) cmdCivic(w, f, 'cast', { target: 'Hasten', x: t.x, y: t.y })
+  if (f.equipped?.includes('Hasten') && atHome && f.charge >= 55)
+    cmdCivic(w, f, 'cast', { target: 'Hasten', x: t.x, y: t.y })
   if (f.equipped?.includes('Shelter') && g.hp < g.maxHp)
     cmdCivic(w, f, 'cast', { target: 'Shelter', x: g.x, y: g.y })
   // An expansionist's first shipment of refined alloy can supply
@@ -196,7 +241,7 @@ function decide(w: World, f: Faction) {
     }
   }
   // Watch actual colony output before assigning an export crew.
-  if (f.age >= 5 && colony?.built && staging?.powered) {
+  if (f.age >= 5 && colony?.built && staging?.powered && our.some((b) => b.type === 'assembly' && b.built)) {
     const link = routes(w).find((r) => r.f === f.id && r.g === 'E' && !r.closed && !r.retire)
     if (!link) {
       const supplier = our.find(

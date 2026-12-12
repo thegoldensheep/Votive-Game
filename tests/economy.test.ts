@@ -17,7 +17,7 @@ function base() {
     tech: [],
   }
   const w: World = {
-    version: 1,
+    version: 2,
     seed: 'loop',
     tick: 0,
     serial: 0,
@@ -210,7 +210,9 @@ it('returns site cargo to a cache on cancellation and releases claims on death',
 it('supports exact processor ceilings at sustained feed and pauses without charging twice', () => {
   for (const [type, input, time] of [
     ['foundry', { O: 4 }, 8],
-    ['fabricator', { A: 2, X: 1 }, 12],
+    ['mill', { C: 4 }, 8],
+    ['fabricator', { A: 1, W: 1, X: 1 }, 12],
+    ['forge', { A: 2, F: 1, K: 1 }, 12],
     ['plant', { F: 2, B: 1, K: 1 }, 16],
   ] as const) {
     const { w, run } = base()
@@ -221,7 +223,7 @@ it('supports exact processor ceilings at sustained feed and pauses without charg
       kind: 'building',
       type,
       want: true,
-      target: { A: [100, 200], B: [100, 200], E: [100, 200] },
+      target: { A: [100, 200], B: [100, 200], E: [100, 200], W: [100, 200], T: [100, 200] },
     })
     const op = spawn(w, {
       ...at,
@@ -244,7 +246,7 @@ it('supports exact processor ceilings at sustained feed and pauses without charg
     expect(b.cycle.progress).toBe(2)
     run(2 * time * 20 - 2)
     expect(b.batches).toBe(2)
-    expect(120 / time).toBe(type === 'foundry' ? 15 : type === 'fabricator' ? 10 : 7.5)
+    expect(120 / time).toBe({ foundry: 15, mill: 15, fabricator: 10, forge: 10, plant: 7.5 }[type])
   }
 })
 it('salvages a completed structure exactly once and charges the balance to loss', () => {

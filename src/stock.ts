@@ -1,6 +1,7 @@
 import { Good, Cost, Lot, Inventory, World, uid } from './model'
 
-export const codes: Good[] = ['O', 'I', 'X', 'F', 'A', 'K', 'B', 'E']
+// Ingredients precede their outputs so planning can traverse from finished goods back to raw inputs.
+export const codes: Good[] = ['O', 'I', 'X', 'C', 'R', 'Z', 'F', 'A', 'K', 'W', 'B', 'E', 'T']
 export function count(inv: Inventory, g?: Good, allowed?: (l: Lot) => boolean) {
   let total = 0
   for (const lot of inv) if ((!g || lot.g === g) && (!allowed || allowed(lot))) total += lot.n

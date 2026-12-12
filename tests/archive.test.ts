@@ -15,7 +15,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 
 function sample(): World {
   const w: World = {
-    version: 1,
+    version: 2,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,
@@ -65,7 +65,7 @@ afterEach(releaseWorld)
 it('checks save versions, references, identity, bounded cargo and untrusted fields', () => {
   const text = encodeSnapshot(sample())
   for (const mutate of [
-    (s: any) => (s.version = 2),
+    (s: any) => (s.version = 3),
     (s: any) => (s.world.version = 42),
     (s: any) => (s.world.factions.p.temple = 'missing'),
     (s: any) => (s.world.entities.d.home = 'missing'),
@@ -73,6 +73,12 @@ it('checks save versions, references, identity, bounded cargo and untrusted fiel
     (s: any) => (s.world.entities.d.inv[0].n = -1),
     (s: any) => (s.world.entities.d.inv[0].n = 1.5),
     (s: any) => (s.world.entities.d.inv[0].g = 'wood'),
+    (s: any) => (s.world.entities.d.manual = { kind: 'move', x: 12 }),
+    (s: any) => (s.world.entities.d.nextPost = { job: 'Build', site: 't' }),
+    (s: any) => (s.world.entities.t.autoBirth = true),
+    (s: any) => (s.world.factions.p.charge = 125),
+    (s: any) => (s.world.factions.p.controlled = 't'),
+    (s: any) => (s.world.factions.p.manaWork = { site: 't', id: 'wrong' }),
     (s: any) => (s.world.productivity = 4),
     (s: any) => (s.world.entities.g.dead = 'false'),
   ]) {

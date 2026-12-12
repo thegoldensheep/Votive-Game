@@ -19,13 +19,16 @@ import {
 import { audioAction, startAudio, cue } from './audio'
 import { powerInfo } from './civic'
 import { count } from './stock'
+import { buildings, canMine } from './data'
+import { canDirect, recipes } from './economy'
+import { spellStats } from './mana'
 resize()
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x))
 const newView = (): View => ({
   panel: '',
   selected: '',
   follow: '',
-  camera: { x: 38, y: -12, z: clamp(Math.min(W / 455, H / 328), 1.3, 3.3) },
+  camera: { x: 38, y: -12, z: clamp(Math.min(W / 455, H / 328), 0.94, 3.3) },
   pin: '',
   hints: true,
   q: '',
@@ -81,8 +84,13 @@ function panel(name = '', id?: string, replace = false) {
     v.stack.push([v.panel, v.selected])
     if (v.stack.length > 10) v.stack.shift()
   }
-  if (!name) v.stack = []
+  if (!name) {
+    v.stack = []
+    if (s.w?.factions.p.state === 'Alive') v.selected = actor().id
+  }
   if (name !== 'routes') delete v.routeFocus
+  delete v.draftWorker
+  if (name === 'build' && name !== v.panel) v.showNext = false
   v.panel = name
   v.q = ''
   v.pg = 0
@@ -106,8 +114,6 @@ function close() {
     s.aim = undefined
     return
   }
-  const v = s.v
-  if (s.w && ['inspect', 'resource', 'pick'].includes(v.panel) && !v.follow) v.selected = s.w.factions.p.god
   panel()
 }
 function focusAt(p: Point, id = '', follow = false) {
@@ -116,7 +122,10 @@ function focusAt(p: Point, id = '', follow = false) {
   v.previousCamera = { ...v.camera }
   v.camera.x = p.x
   v.camera.y = p.y
-  if (id) v.selected = id
+  if (id && s.w?.factions.p.state === 'Alive') {
+    const e = s.w.entities[id]
+    if (e && !e.dead && e.owner === 'p' && ['god', 'dot'].includes(e.kind)) selectActor(id)
+  }
   v.follow = follow ? id : ''
   panel()
 }
@@ -134,7 +143,7 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
     cam = view?.camera
   if (cam && Number.isFinite(cam.x) && Number.isFinite(cam.y) && cam.z >= 0.045 && cam.z <= 7)
     v.camera = { x: cam.x, y: cam.y, z: Number(cam.z) }
-  v.selected = w.entities[view?.selected]?.id || f.god
+  v.selected = w.entities[f.controlled]?.id || f.god
   v.follow = w.entities[view?.follow]?.id || ''
   v.pin = w.entities[view?.pin]?.id || ''
   v.hints = view?.hints !== false
@@ -180,13 +189,31 @@ async function save(manual = false) {
     return false
   }
 }
+function actor() {
+  const w = s.w!, f = w.factions.p, unit = w.entities[f.controlled]
+  return unit && !unit.dead ? unit : w.entities[f.god]
+}
+function selectActor(id: string) {
+  const w = s.w!
+  if (s.readOnly || w.factions.p.state !== 'Alive') return
+  // Selection is immediate while paused. Each queued order retains its original actor.
+  if (actor().id !== id) {
+    const error = command(w, 'control', { target: id })
+    if (error) return notify(error)
+  }
+  s.v.selected = id
+  if (s.v.follow !== id) s.v.follow = ''
+}
 function action(type: string, p: any = {}) {
   const w = s.w!,
     f = w.factions.p
   if (s.readOnly) return false
+  const pilot = ['loadShip', 'mine', 'survey', 'unload', 'assist', 'rekindle'].includes(type)
+  if (pilot && f.state === 'Alive' && actor().id !== f.god) selectActor(f.god)
   if (!s.speed && f.state === 'Alive') {
     w.plans.push({ type, p })
-    notify('Planned · ' + type + ' on resume')
+    if (pilot || (type === 'dotOrder' && s.v.panel === 'resource')) panel()
+    notify('Planned · ' + (type === 'dotOrder' ? p.kind : type) + ' on resume')
     return true
   }
   const error = command(w, type, p)
@@ -195,8 +222,9 @@ function action(type: string, p: any = {}) {
     return false
   }
   if (p._panel) panel(p._panel)
+  if (type === 'dotOrder' && s.v.panel === 'resource') panel()
   if (type === 'place' && !s.aim) notify('Blueprint placed')
-  if (type === 'loadShip' || type === 'mine' || type === 'survey' || type === 'unload' || type === 'assist') {
+  if (pilot) {
     s.v.selected = f.god
     panel()
   }
@@ -246,30 +274,41 @@ function choose(id: string, right = false) {
     action('offer', { target: id, death: f.ritual.tick })
     return
   }
-  if (f.state === 'Alive' && (v.selected === f.god || right)) {
-    if (
-      e.kind === 'resource' &&
-      ((e.type === 'O' && (right || f.age < 3 || e.scanned?.p || dist(e, w.entities[f.temple]) < 630)) ||
-        e.type === 'I' ||
-        (e.type === 'X' && e.surveyed?.p && f.age >= 2))
-    ) {
-      if (action('mine', { target: id })) return
-    }
-    if (right && e.owner && e.owner !== 'p') {
-      action('attack', { target: id })
+  if (f.state === 'Alive') {
+    const unit = actor()
+    if (e.owner === 'p' && !e.dead && (e.kind === 'dot' || e.kind === 'god')) {
+      selectActor(id)
+      panel()
       return
     }
-    if (right && e.kind === 'building' && e.owner === 'p') {
-      action(e.built ? 'unload' : 'assist', { target: id })
-      return
+    const mineable = e.kind === 'resource' && e.surveyed?.p && canMine(e.type, f.age)
+    if (unit.kind === 'dot' && canDirect(unit)) {
+      const structure = e.kind === 'building' && e.owner === 'p'
+      const kind = mineable ? 'mine' : !structure ? '' : !e.built ? 'build'
+        : buildings[e.type].storage && count(unit.inv) ? 'deliver'
+        : recipes[e.type] ? 'operate' : ''
+      if (kind) {
+        if (action('dotOrder', { actor: unit.id, kind, target: id })) panel()
+        return
+      }
+    }
+    if (unit.kind === 'god') {
+      const distantSite = e.type === 'O' && f.age >= 3 && !e.scanned?.p && dist(e, w.entities[f.temple]) >= 630
+      if (mineable && (right || !distantSite) && action('mine', { target: id })) return
+      if (e.owner && e.owner !== 'p' && action('attack', { target: id })) {
+        const d = dist(e, unit), stats = spellStats(f, d)
+        notify(d > 95 ? 'Target locked · move within 95 to attack' :
+          (stats.spell === 'ember' ? 'Ember' : 'Tide') + ' · ' + Math.round(e.kind === 'building' ? Math.min(12, stats.damage) : stats.damage) + ' damage · ' + stats.price + ' mana')
+        panel()
+        return
+      }
+      if (right && e.kind === 'building' && e.owner === 'p') {
+        action(e.built ? 'unload' : 'assist', { target: id })
+        return
+      }
     }
   }
   v.follow = ''
-  if (e.kind === 'god' && id === f.god) {
-    v.selected = id
-    panel('inspect', id)
-    return
-  }
   const p = screen(s, e)
   if (p.x > W * 0.55 || W <= 700 || p.y > H * 0.7) {
     v.previousCamera = { ...v.camera }
@@ -283,6 +322,10 @@ async function handle(a: string, p: any = {}) {
     f = w?.factions.p
   switch (a) {
     case 'panel':
+      if (p.panel === 'ages') v.ageView = p.age
+      if (p.panel === 'materials')
+        v.material = p.g || (w?.entities[v.selected]?.kind === 'resource' ? w.entities[v.selected].type : 'O')
+      if (p.panel === 'army' && w?.entities[p.id]?.company) v.company = w.entities[p.id].company
       panel(p.panel, p.id)
       break
     case 'close':
@@ -422,6 +465,9 @@ async function handle(a: string, p: any = {}) {
     case 'zoom':
       zoom(p.by)
       break
+    case 'workforce':
+      if (w && action(a, p)) delete v.draftWorker
+      break
     case 'dismiss':
       if (f?.mark) action('pinSurvey', { target: f.mark })
       else if (v.distinction) v.distinction = ''
@@ -439,7 +485,7 @@ async function handle(a: string, p: any = {}) {
           await handle('aim', {
             action: 'cast',
             params: { target: p.name },
-            label: p.name + ' · ' + d.price + ' charge · ' + d.radius + ' radius',
+            label: p.name + ' · ' + d.price + ' mana · ' + d.radius + ' radius',
           })
       }
       break
@@ -464,12 +510,30 @@ function run(a: string, p: any = {}) {
 }
 document.addEventListener('pointerdown', startAudio, { once: true })
 const touches = new Set<number>()
+let cancelTap = false
+// Safari can start page gestures over HTML while a map finger is captured.
+// Scope prevention to the live game, preserving single-finger sheet scrolling.
+const guardPinch = (e: Event) => {
+  if (s.w && e.cancelable && (!('touches' in e) || (e as TouchEvent).touches.length > 1))
+    e.preventDefault()
+}
+for (const type of ['gesturestart', 'gesturechange', 'touchstart', 'touchmove'])
+  document.addEventListener(type, guardPinch, { passive: false, capture: true })
+document.addEventListener('wheel', (e) => {
+  if (s.w && e.ctrlKey && e.target !== canvas) e.preventDefault()
+}, { passive: false })
 let heldOffer = '',
   offerStart: Point | undefined
 document.addEventListener(
   'pointerdown',
   (e) => {
+    if (!touches.size) cancelTap = false
     touches.add(e.pointerId)
+    if (touches.size > 1) {
+      cancelTap = pinch = true
+      dragAim = false
+      if (s.aim) delete s.aim.finger
+    }
     const b = (e.target as Element).closest<HTMLButtonElement>('button')
     heldOffer =
       touches.size === 1 && ['offer', 'choose'].includes(b?.dataset.a || '') ? b?.dataset.p || '' : ''
@@ -480,7 +544,10 @@ document.addEventListener(
 document.addEventListener(
   'pointermove',
   (e) => {
-    if (offerStart && dist(offerStart, point(e)) > 8) heldOffer = ''
+    if (touches.has(e.pointerId) && offerStart && dist(offerStart, point(e)) > 8) {
+      heldOffer = ''
+      cancelTap = true
+    }
   },
   true,
 )
@@ -489,13 +556,14 @@ document.addEventListener(
   'pointercancel',
   (e) => {
     touches.delete(e.pointerId)
+    cancelTap = true
     heldOffer = ''
   },
   true,
 )
 app.addEventListener('click', async (e) => {
   const b = (e.target as Element).closest('button')
-  if (!b || b.disabled || document.hidden) return
+  if (!b || b.disabled || document.hidden || (e.detail > 0 && cancelTap)) return
   const d = b.dataset
   if (d.archive)
     try {
@@ -542,13 +610,16 @@ let start: Point = { x: 0, y: 0 },
   pinch = false,
   dragAim = false,
   mouse = { x: 0, y: 0 }
-const point = (e: MouseEvent) => ({ x: e.clientX, y: e.clientY })
+const point = (e: MouseEvent) => {
+  const rect = canvas.getBoundingClientRect()
+  return { x: (e.clientX - rect.left) * W / rect.width, y: (e.clientY - rect.top) * H / rect.height }
+}
 canvas.addEventListener('pointerdown', (e) => {
   if (!s.w) return
   canvas.focus({ preventScroll: true })
   canvas.setPointerCapture(e.pointerId)
   down.set(e.pointerId, point(e))
-  if (down.size > 1) {
+  if (touches.size > 1) {
     pinch = true
     dragAim = false
     return
@@ -604,7 +675,7 @@ canvas.addEventListener('pointercancel', (e) => {
 canvas.addEventListener('pointerup', (e) => {
   if (!down.delete(e.pointerId) || !s.w) return
   if (s.aim) delete s.aim.finger
-  if (pinch || pan || document.elementFromPoint(e.clientX, e.clientY) !== canvas) return
+  if (pinch || pan || cancelTap || dist(start, point(e)) > 8 || document.elementFromPoint(e.clientX, e.clientY) !== canvas) return
   const pos = worldPos(s, point(e)),
     w = s.w,
     f = w.factions.p,
@@ -626,8 +697,10 @@ canvas.addEventListener('pointerup', (e) => {
       document.querySelector('#route-' + CSS.escape(v.routeFocus))?.scrollIntoView({ block: 'start' })
     } else if (v.panel) close()
     else if (f.state === 'Alive') {
-      if (v.selected === f.god || e.button === 2) action('move', pos)
-      v.selected = f.god
+      const unit = actor()
+      if (unit.kind === 'god') action('move', pos)
+      else if (canDirect(unit)) action('dotOrder', { actor: unit.id, kind: 'move', ...pos })
+      else notify(unit.role === 'soldier' ? 'Use Company to issue orders' : 'Release this dot from its assignment first')
     }
   }
   update()
@@ -687,7 +760,8 @@ window.addEventListener('keydown', (e) => {
     const next = nearby[nearby.findIndex((b) => b.id === v.selected) + 1]
     if (next) {
       e.preventDefault()
-      v.selected = next.id
+      if (next.owner === 'p' && ['god', 'dot'].includes(next.kind)) selectActor(next.id)
+      else v.selected = next.id
       notify(next.name + ' · Enter to inspect')
       update()
     }
@@ -712,9 +786,21 @@ window.addEventListener('keydown', (e) => {
   if (code === 'in' || code === 'out') zoom(code === 'in' ? 1.25 : 0.8)
   if (code === 'first' || code === 'second') run('power', { name: f.equipped?.[code === 'first' ? 0 : 1] })
 })
-window.addEventListener('resize', () => {
+function viewportChanged() {
+  if (touches.size) cancelTap = true
+  down.clear()
+  pinch = true
+  if (s.aim) delete s.aim.finger
   resize()
   update()
+}
+new ResizeObserver(viewportChanged).observe(canvas)
+window.addEventListener('resize', viewportChanged)
+window.addEventListener('focusout', () => requestAnimationFrame(resize))
+window.visualViewport?.addEventListener('resize', viewportChanged)
+window.visualViewport?.addEventListener('scroll', viewportChanged)
+canvas.addEventListener('lostpointercapture', (e) => {
+  if (down.delete(e.pointerId)) cancelTap = pinch = true
 })
 function resetClock() {
   acc = lastFrame = 0
@@ -759,10 +845,17 @@ function advance(w: World) {
     autoAt = w.tick + 600
     void save()
   }
+  if (f.state === 'Alive' && w.entities[s.v.selected]?.dead && !s.v.panel)
+    s.v.selected = actor().id
   const event = w.events[0]
   if (event && event.id !== latest) {
     latest = event.id
     cue(event.kind, event.text)
+    if (event.kind === 'age') {
+      s.v.ageAt = w.tick
+      delete s.v.ageView
+      s.v.showNext = false
+    }
     if (['fall', 'age', 'birth', 'return', 'discover', 'route', 'build'].includes(event.kind))
       notify(event.text)
     if (event.kind === 'alert' && event.target && viewed(w, w.entities[event.target] ?? w.entities[f.temple]))

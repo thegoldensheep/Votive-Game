@@ -64,7 +64,7 @@ import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, rivalColors } from './sim'
 import { World, Good, Entity, dist, live } from './model'
-import { capacity, housing, beds, placement } from './economy'
+import { capacity, housing, beds, placement, canDirect } from './economy'
 import { count, codes, audit } from './stock'
 import { goods, ages, buildings } from './data'
 import { panelCivic, powerInfo } from './civic'
@@ -73,6 +73,7 @@ import { panelWar, ritualStrip } from './war'
 import { panelFrontier } from './frontier'
 import { orderPreview } from './war'
 import { panelSteward, planDetail, placementDetail } from './steward'
+import { manaCap, manaRate, canRekindle, shipBirthCost } from './mana'
 import { biome } from './regions'
 const icons = {
   Archive,
@@ -155,7 +156,7 @@ export function icon(i: Icon, size = 18) {
 export const ib = (i: Icon, label: string, a: string, p: any = {}, cls = '') =>
   `<button ${attr(a, p)} class="ib ${cls}" title="${esc(label)}" aria-label="${esc(label)}">${icon(i, 20)}</button>`
 function action(i: Icon, label: string, a: string, p: any = {}, cls = '') {
-  return `<button ${attr(a, p)} class="act ${cls}">${icon(i, 19)}<span>${esc(label)}</span></button>`
+  return `<button ${attr(a, p)} class="act ${cls}" aria-label="${esc(label)}">${icon(i, 19)}<span>${esc(label)}</span></button>`
 }
 const go = (i: Icon, label: string, panel: string, cls = '') => action(i, label, 'panel', { panel }, cls)
 const medallion = `<svg width="104" height="70" viewBox="-52 -35 104 70" fill="none" stroke="currentColor"><circle r="22"/><circle r="28" stroke-dasharray="1 5.28"/><path d="M-52 0H-32M32 0H52M0 -35V-24M0 35V24"/><path fill="currentColor" d="M0 -20L3 -4 14 -0 3 4 0 20 -3 4 -14 0 -3 -4Z"/></svg>`
@@ -249,13 +250,15 @@ function settings(p: Pref, inGame: boolean) {
  ${btn('Reset keys', 'resetKeys')}`
 }
 const guide = `<h3>From one to many</h3>
-<p>Select an ore seam while the god is selected. At 8 ore, choose <strong>Create dot</strong>. Your first worker mines and returns 4 ore to the temple. Follow it or leave it to work. A full ship can return its cargo or create more workers.</p>
+<p>Select an ore seam while the god is selected. At 8 iron ore and 8 mana, choose <strong>Create dot</strong>. Your first worker mines and returns 4 ore to the temple. Follow it or leave it to work. A full ship can return its cargo or create more workers.</p>
+<h3>Take command</h3><p>Tap a dot, then tap clear space to move and hold, a seam to mine repeatedly, or a workshop site to help build. Auto returns a dot to work. Use Assign for a post and Company for soldiers. The god finishes its order, helps and guards home while you direct someone else.</p>
+<h3>Divine power</h3><p>Tap the blue mana meter to staff temple prayer. Flight, cargo, work and spells draw from the same pool. A selected god hits hardest within 30 units. Tap an enemy to focus fire, then move closer for Ember Strike. Tide Bolt fades to a quarter of its starting damage by 95 units. Research both at Industry.</p>
 <h3>Build a chain</h3><p>Open Build. Place a habitat or depot, then a solar collector and a foundry close together. You need miners, a builder, an operator and a hauler. Inspect a building to see what it needs. Adjust Labor if a job waits.</p>
 <h3>Choose a path</h3><p>Open Ages for the required receipts and your choice of alternatives. Two batches of alloy must reach their destinations. Research at home or fly to a crystal cluster to survey it. Workers can harvest it in Industry.</p>
 <h3>Settle beyond home</h3><p>Survey distant renewable ore. Make coolant and circuits, build a trade dock and stage a manifest. In Expansion, dispatch a pioneer with carriers. Bring local industry online or demonstrate a useful exchange.</p>
 <h3>People in uniform</h3><p>Build a powered training ground, then open Companies. Enlist a worker, choose an objective and stance, and target the map. Service removes a pair of hands from the settlement.</p>
 <h3>At the altar</h3><p>Living worship earns blessings. If the god falls, choose civilians one by one to pray. Each life is given only on arrival and completed service. The clock runs at 1×. Check the forecast before going to battle.</p>
-<h3>Navigate</h3><p>Tap clear space to fly, drag to pan, pinch or scroll to zoom. Tap a person to inspect. Use Focus to find home or the god. On desktop, G and H focus, B builds, Space pauses, Tab selects nearby objects on the map, and Escape cancels.</p>`
+<h3>Navigate</h3><p>Tap clear space to fly, drag to pan, pinch or scroll to zoom. Tap a person to select them. Tap their name for details. Use Focus to find home or the god. On desktop, G and H focus, B builds, Space pauses, Tab selects nearby objects on the map, and Escape cancels.</p>`
 export const titles: Record<string, string> = {
   diagnostics: 'Diagnostics',
   new: 'New Universe',
@@ -272,7 +275,8 @@ export const titles: Record<string, string> = {
   pick: 'Choose a target',
   inspect: 'Inspect',
   resource: 'Resource',
-  labor: 'Labor',
+  labor: 'Workforce',
+  materials: 'Materials',
   build: 'Build',
   plans: 'Districts',
   people: 'People',
@@ -303,6 +307,11 @@ const symbols: Record<Good, Icon> = {
   K: 'Droplet',
   B: 'Microchip',
   E: 'Zap',
+  C: 'Orbit',
+  W: 'Route',
+  T: 'Star',
+  R: 'Flame',
+  Z: 'Droplet',
 }
 const stock = (e: Entity, g: Good) =>
   `<span class="stat" title="${goods[g]}">${icon(symbols[g], 16)}${count(e.inv, g)}</span>`
@@ -414,11 +423,11 @@ export function content(s: Session): string {
     case 'time':
       return `<p>Elapsed · ${clock(w.tick)}</p><div class="row">${[0, 1, 2, 4].map((value) => btn(value ? value + '×' : 'Pause', 'speed', { value }, value === s.speed ? 'primary' : '')).join('')}</div><p>${w.plans.length} pending orders</p>${w.plans.map((x: any, i: number) => btn('Remove ' + x.type, 'remove', { i })).join('')}`
     case 'stock':
-      return `<h3>${esc(city.name)}</h3><p>${beds(w, city)} of ${housing(w, city)} beds open</p>${live(w, 'p')
+      return `<h3>${esc(city.name)}</h3>${nav('Materials', 'materials')}<p>${beds(w, city)} of ${housing(w, city)} beds open</p>${live(w, 'p')
         .filter((b) => b.home === city.id && b.built && buildings[b.type]?.storage)
         .map(
           (b) =>
-            `<div class="card">${nav(b.name, 'inspect', b.id)}<p>${count(b.inv)} / ${buildings[b.type].storage}</p>${codes.map((g) => `<div class="between">${goods[g]} ${stock(b, g)}</div>`).join('')}</div>`,
+            `<div class="card">${nav(b.name, 'inspect', b.id)}<p>${count(b.inv)} / ${buildings[b.type].storage}</p>${codes.map((g) => `<div class="between">${btn(goods[g], 'panel', { panel: 'materials', g })} ${stock(b, g)}</div>`).join('')}</div>`,
         )
         .join('')}`
     case 'focus':
@@ -462,6 +471,8 @@ export function intention(s: Session) {
     g = w.entities[f.god],
     first = w.entities[f.firstDot]
   const challenge = challengeIntention(f, v)
+  if (canRekindle(w, f) && count(g.inv) > Math.min(8, count(g.inv, 'O')))
+    return '<div class="hint glass"><small>Rekindle leaves extra cargo here for recovery.</small></div>'
   if (v.alarm && w.tick - v.alarm.tick < 240)
     return (
       '<div class="hint glass warn">' +
@@ -485,7 +496,7 @@ export function intention(s: Session) {
   } else if (!v.hints) return ''
   else if (!first && !g.fab) {
     if (count(g.inv, 'O') >= 8) {
-      label = 'Create a dot with 8 ore'
+      label = 'Create a dot · 8 ore + 8 mana'
       a = 'birth'
       p = { target: g.id }
     } else if (g.task?.phase === 'mine') {
@@ -505,6 +516,9 @@ export function intention(s: Session) {
     label = 'Follow ' + first.name + ' home'
     a = 'follow'
     p = { id: first.id }
+  } else if (f.charge < 40 && !manaRate(f) && all.some(e => e.kind === 'dot')) {
+    label = 'Assign temple prayer for mana'
+    p = { panel: 'labor', id: f.temple }
   } else if (f.age === 1) {
     if (!all.some((b) => ['depot', 'habitat', 'foundry'].includes(b.type))) {
       label = 'Compare a depot and a habitat'
@@ -522,18 +536,35 @@ export function intention(s: Session) {
   } else if (f.age === 2) {
     const hasIce = Object.values(w.entities).some((b) => b.type === 'I' && b.seen?.p !== undefined)
     if (!hasIce || !f.proof?.crystal) {
-      label = 'Explore for ice and crystal'
+      label = 'Survey clear crystal and find ice'
       p = { panel: 'frontier' }
     } else if (!f.proof?.coolant) {
       label = 'Produce and store coolant'
       p = { panel: 'build' }
+    } else if (!all.some((b) => b.type === 'mill')) {
+      label = 'Draw copper wire for the next age'
+      p = { panel: 'materials', g: 'W' }
     }
   } else if (f.age === 3 && !f.proof?.dock) {
-    label = 'Make circuits for a trade dock'
-    p = { panel: 'build' }
+    if (!all.some((b) => b.type === 'mill')) {
+      label = 'Build a wire mill for circuits'
+      p = { panel: 'materials', g: 'W' }
+    } else if (!all.some((b) => b.type === 'fabricator' && b.batches)) {
+      label = 'Make circuits with wire and crystal'
+      p = { panel: 'materials', g: 'B' }
+    } else {
+      label = 'Build a trade dock with 4 local circuits'
+      p = { panel: 'build' }
+    }
   } else if (f.age === 4 && !f.proof?.hub) {
     label = 'Start a founding expedition'
     p = { panel: 'frontier' }
+  } else if (f.age === 4 && !f.proof?.accumulator) {
+    label = 'Turn rift flux into energy cells'
+    p = { panel: 'materials', g: 'E' }
+  } else if (f.age === 5 && !all.some((b) => b.type === 'forge')) {
+    label = 'Forge Starsteel for enduring works'
+    p = { panel: 'materials', g: 'T' }
   } else if (f.age === 5) {
     label = 'Choose an enduring work'
     p = { panel: 'works' }
@@ -544,7 +575,7 @@ export function hud(s: Session) {
   const { w: w0, speed, v, aim } = s,
     w = w0!,
     u = context(s),
-    { f, e, city } = u,
+    { f, city } = u,
     g = w.entities[f.god],
     first = w.entities[f.firstDot]
   if (s.readOnly)
@@ -568,37 +599,67 @@ export function hud(s: Session) {
             : esc(aim.label)
     return `<div class="aim glass">${detail}<div class="row">${a === 'place' ? btn(v.brush ? 'Brush on' : 'Brush off', 'set', { key: 'brush', value: !v.brush }) : ''}${btn('Cancel', 'cancelAim') + btn('Confirm', 'commit', {}, 'primary')}</div></div>`
   }
-  const selected = e.id === g.id,
+  const controlled = w.entities[f.controlled]
+  const unit = controlled && !controlled.dead ? controlled : g
+  const selected = unit === g,
     ore = count(g.inv, 'O'),
-    work = live(w, 'p').filter((b) => b.kind === 'dot' && b.home === city.id && b.role === 'auto' && !b.task)
+    work = live(w, 'p').filter((b) => b.kind === 'dot' && b.home === city.id && b.role === 'auto' && !b.task && !b.manual && !b.pinJob && !b.draft && !b.service)
   const eta = g.fab ? Math.ceil((g.fab.duration - g.fab.progress) / 20) : 0
+  const mana = Math.floor(f.charge ?? 100), cap = manaCap(f), rate = manaRate(f)
+  const prayer = canRekindle(w, f) ? btn('Rekindle', 'rekindle', {}, 'primary') : ''
+  const manaText = f.kindling ? Math.ceil(f.kindling) + ' starter' : '+' + rate + '/s'
+  const health = Math.ceil(unit.hp) + '/' + unit.maxHp
+  const post = ['study', 'pray', 'project'].includes(unit.role)
+  const soldier = unit.role === 'soldier'
+  const roles: Record<string, string> = {
+    build: 'Builder', mine: 'Miner', operate: 'Operator', haul: 'Hauler', deliver: 'Hauler',
+    auto: 'Auto', move: 'Moving', hold: 'Holding', study: 'Researcher', pray: 'Prayer',
+  }
+  const roleKey = unit.manual?.kind ?? unit.pinJob ?? unit.role
+  const role = roles[roleKey.toLowerCase()] || roleKey
+  const info = selected ? health + ' HP' : role + ' · ' + health + ' HP'
+  const detail = (selected ? '' : count(unit.inv) + '/' + capacity(w, unit) + ' · ') + unit.status
+  const age = ['', 'I', 'II', 'III', 'IV', 'V'][f.age]
+  const powers: Record<string, Icon> = { Hasten: 'Clock', Shelter: 'Shield', Pulse: 'Radio', Renewal: 'RotateCcw', Sanctuary: 'Sun', Convergence: 'Crosshair' }
+  const duty = soldier ? nav('Company', 'army', unit.id)
+    : post ? btn('Release', 'unpost', { target: unit.id })
+    : canDirect(unit) && unit.manual ? btn('Auto', 'dotOrder', { actor: unit.id, kind: 'auto' }, 'primary')
+    : unit.pinJob ? btn('Auto', 'pinJob', { target: unit.id, value: '' }) : ''
   return `<header>
  <div class="glass strip">
- <button class="town" ${attr('panel', { panel: 'ages' })}>${icon('Landmark')}<span>${esc(city.name)}<small>${['', 'I', 'II', 'III', 'IV', 'V'][f.age]} · ${ages[f.age]}</small></span></button>
+ <button class="town" aria-label="${esc(city.name)} · Age ${age} · ${ages[f.age]}" ${attr('panel', { panel: 'ages' })}>${icon('Landmark')}<span>${esc(city.name)}<small>${age} · ${ages[f.age]}</small></span><b>${age}</b></button>
  <button aria-label="Local stores" ${attr('panel', { panel: 'stock' })}>${stock(city, 'O')}<span class="secondary">${stock(city, 'A')}</span></button>
- <button title="Free labor" aria-label="Free labor" ${attr('panel', { panel: 'labor' })}>${icon('Users', 16)}${work.length}</button></div>
+ <button title="Free labor" aria-label="Free labor" ${attr('panel', { panel: 'labor', id: city.id })}>${icon('Users', 16)}${work.length}</button></div>
  <div class="glass strip">
  ${ib(speed ? 'Pause' : 'Play', speed ? 'Pause' : 'Play', 'pause')}
  <button ${attr('panel', { panel: 'time' })}><span class="secondary">${clock(w.tick)}</span>${speed ? speed + '×' : 'Ⅱ'}${w.plans.length ? ' +' + w.plans.length : ''}</button>
  ${ib('Menu', 'Menu', 'panel', { panel: 'menu' })}</div></header>
- <div class="objective">${intention(s)}</div>
- <div class="zoom glass">${ib('Plus', 'Zoom in', 'zoom', { by: 1.3 })}${ib('Minus', 'Zoom out', 'zoom', { by: 1 / 1.3 })}${ib('Focus', 'Focus', 'panel', { panel: 'focus' })}</div>
+ <div class="objective">
+ <div class="mana glass ${mana < 20 ? 'low' : ''}">
+ <button ${attr('panel', { panel: 'worship', id: f.temple })} aria-label="Mana ${mana} of ${cap}, ${manaText}. Assign prayer" title="Temple prayer">
+ ${icon('Droplet', 17)}<span>${mana}/${cap}<small>${manaText}</small></span>
+ <i style="width:${100 * mana / cap}%"></i></button>${prayer}</div>
+ ${intention(s)}</div>
  <div class="orders">
- <div class="glass strip unit">
- <button class="subject" ${attr('panel', { panel: e.kind === 'resource' ? 'resource' : 'inspect', id: e.id })}>${icon(selected ? 'Navigation' : e.kind === 'dot' ? 'CircleDot' : 'Focus', 21)}<span>${esc(e.name)}<small>${esc(e.status)}</small></span></button>
- ${
-   selected
-     ? `<button class="hold" aria-label="Cargo" title="Cargo" ${attr('panel', { panel: 'inspect', id: g.id })}>${stock(g, g.inv.find((l) => l.g === 'O')?.g ?? g.inv[0]?.g ?? 'O')}<small>${count(g.inv)} / ${capacity(w, g)}</small></button>
- ${btn(g.fab ? 'Creating · ' + eta + 's' : 'Create dot', 'birth', { target: g.id }, 'primary', !!g.fab || ore < 8)}
- ${count(g.inv) > 0 ? ib('Home', 'Return and unload', 'unload') : ''}`
-     : ib('Navigation', 'Find god', 'focus', { id: g.id })
+ <div class="zoom glass">${ib('Plus', 'Zoom in', 'zoom', { by: 1.3 })}${ib('Minus', 'Zoom out', 'zoom', { by: 1 / 1.3 })}${ib('Focus', 'Focus', 'panel', { panel: 'focus' })}</div>
+ <div class="glass strip unit ${selected ? 'pilot' : 'worker'}">
+ <button class="subject" ${attr('panel', { panel: 'inspect', id: unit.id })} title="Details · ${esc(unit.name)} · ${esc(info)} · ${esc(detail)}">
+ ${icon(selected ? 'Navigation' : soldier ? 'Shield' : 'CircleDot', 21)}<span>
+ <strong>${esc(unit.name)}</strong><small class="vitals">${esc(info)}</small><small class="brief">${esc(selected ? Math.ceil(unit.hp) + ' HP' : role)}</small><small>${esc(detail)}</small></span></button>
+ ${selected
+    ? `<button class="hold" aria-label="Cargo" title="Cargo" ${attr('panel', { panel: 'inspect', id: g.id })}>${stock(g, g.inv.find((l) => l.g === 'O')?.g ?? g.inv[0]?.g ?? 'O')}<small>${count(g.inv)}/${capacity(w, g)}</small></button>
+    <button class="primary create" title="Create dot · 8 ore + 8 mana" ${attr('birth', { target: g.id })} ${g.fab || ore < 8 || f.charge + (f.kindling || 0) < shipBirthCost(f) ? 'disabled' : ''}>
+    ${g.fab ? 'Creating · ' + eta + 's' : 'Create dot<small>8 ore · 8 mana</small>'}</button>
+    ${count(g.inv) > 0 ? ib('Home', 'Return and unload', 'unload') : ''}`
+    : duty + (soldier ? '' : ib('Users', 'Assign', 'panel', { panel: 'labor', id: unit.id })) +
+      ib('Navigation', 'Find god', 'focus', { id: g.id })
  }
  </div>
- <div class="glass strip mainbar">
- ${first && !first.dead ? ib('Star', 'Follow ' + first.name, 'follow', { id: first.id }) : ''}
- ${(f.equipped ?? []).map((name: string) => action('Sparkles', name, 'power', { name })).join('')}
+ <div class="glass strip mainbar ${f.equipped?.length ? 'equipped' : ''}">
+ ${v.follow ? ib('X', 'Stop following ' + w.entities[v.follow]?.name, 'unfollow') : first && !first.dead ? ib('Star', 'Follow ' + first.name, 'follow', { id: first.id }) : ''}
+ ${(f.equipped ?? []).map((name: string) => ib(powers[name] ?? 'Sparkles', name, 'power', { name })).join('')}
  ${go('Hammer', 'Build', 'build') + go('Layers', 'Civilization', 'index')}</div></div>
- ${v.follow ? `<div class="following">${btn('Following ' + w.entities[v.follow]?.name + ' ×', 'unfollow')}</div>` : ''}`
+`
 }
 export function markup(s: Session) {
   const { v, w } = s,
@@ -615,7 +676,7 @@ export function markup(s: Session) {
       'alerts',
       'ritual',
     ].includes(v.panel)
-  return `<div id="app" class="${s.pref.left ? 'left ' : ''}${side ? 'open' : ''}">${w ? hud(s) : !v.panel ? titleScreen() : ''}
+  return `<div id="app" class="${s.pref.scale >= 130 ? 'large ' : ''}${s.pref.left ? 'left ' : ''}${side ? 'open' : ''}">${w ? hud(s) : !v.panel ? titleScreen() : ''}
  ${
    v.panel
      ? `<aside id="sheet" class="glass ${w ? '' : 'solo'}" aria-label="${esc(titles[v.panel])}">

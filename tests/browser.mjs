@@ -57,7 +57,7 @@ try {
     )
     console.log(width, 'out of viewport', overlap)
     if (!process.env.QUICK || width === 1366 || width === 390) {
-      const z = Math.max(1.3, Math.min(3.3, width / 455, height / 328))
+      const z = Math.max(0.94, Math.min(3.3, width / 455, height / 328))
       await at(width / 2 + 64 * z, height / 2 - 26 * z)
       await hit('button[data-p*="time"]')
       await btn('4×')

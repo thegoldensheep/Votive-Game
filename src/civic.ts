@@ -12,14 +12,15 @@ import {
   stageBill,
   Bill,
 } from './discoveries'
+import { divineDemand, isSpell, nextUpgrade, payMana, prayTick, spellLesson, upgrades } from './mana'
 import { ages } from './data'
-import { release, local, jobs, recipes } from './economy'
-import { count, spend, put, take } from './stock'
+import { release, local, jobs, recipes, productionOrder } from './economy'
+import { codes, count, spend, put, take } from './stock'
 import { pulse } from './war'
 export { panelCivic } from './civicPanel'
 
 export function bonus(f: Faction, id: string) {
-  if (!f?.tech?.includes(id)) return 0
+  if (!f?.tech?.includes(id) || !Object.hasOwn(tech, id)) return 0
   const [, , base, focused] = tech[id]
   return f.focus?.[id[1]] === id ? (focused ?? base * 1.25) : base
 }
@@ -52,7 +53,7 @@ export function powerInfo(w: World, f: Faction, name: string) {
       : cooldown
         ? 'Recharging · ' + cooldown + ' s'
         : (f.charge ?? 100) < price
-          ? 'Need ' + price + ' charge.'
+          ? 'Need ' + price + ' mana.'
           : ''
   return { radius, price, duration, cooldown, error }
 }
@@ -186,6 +187,13 @@ export function onBatch(w: World, b: Entity, inputs: Lot[], output: Lot[], coole
     f.pending[o.batch] ??= batch
   }
 }
+const firstUse: Partial<Record<Good, string>> = {
+  A: 'Alloy delivered · Build a workshop in Industry',
+  W: 'Wire delivered · Supply a circuit fabricator in Coordination',
+  B: 'Circuits delivered · Fit 4 in a trade dock',
+  E: 'Energy cells delivered · Install 2 in an accumulator',
+  T: 'Starsteel delivered · Each landmark stage takes 10',
+}
 export function onReceipt(w: World, u: Entity, d: Entity, lots: Lot[]) {
   const f = w.factions[d.owner]
   if (!f || u.owner !== f.id) return
@@ -210,6 +218,11 @@ export function onReceipt(w: World, u: Entity, d: Entity, lots: Lot[]) {
     }
     if (u.kind === 'dot' && lot.g === 'X') record(w, f, 'crystal', u, u.name + ' · crystal → ' + d.name)
     if (!lot.batch) continue
+    const hint = firstUse[lot.g]
+    if (f.id === 'p' && hint && !f.proof?.['use' + lot.g]) {
+      record(w, f, 'use' + lot.g, u, hint, 1, lot.batch)
+      log(w, hint, d.id, 'discover')
+    }
     const x: Batch | undefined = f.pending?.[lot.batch]
     if (!x) continue
     // Outputs contain two units. Preserve a one-bit receipt for each. Duplicate
@@ -300,6 +313,7 @@ export function evidence(w: World, f: Faction, n: number) {
 interface Landmark extends Point {
   i: number
   stage: number
+  legacyBill?: Bill
   host: ID
   owner: ID
   a: ID
@@ -329,21 +343,24 @@ export function rawBudget(goals: Bill, stock: Bill) {
   const remaining = { ...goals }
   const unmet = (g: Good) => Math.max(0, (remaining[g] ?? 0) - (stock[g] ?? 0))
   let smelts = 0
-  for (const type of ['plant', 'fabricator', 'condenser', 'foundry']) {
+  for (const type of productionOrder) {
     const { g, input } = recipes[type],
       batches = Math.ceil(unmet(g) / 2)
     if (g === 'A') smelts = batches
     for (const key of Object.keys(input) as Good[])
       remaining[key] = (remaining[key] ?? 0) + input[key]! * batches
   }
-  return { raw: { O: unmet('O'), I: unmet('I'), F: unmet('F'), X: unmet('X') }, smelts }
+  const raw: Bill = {}
+  for (const g of codes)
+    if (!productionOrder.some((type) => recipes[type].g === g)) raw[g] = unmet(g)
+  return { raw, smelts }
 }
 function advanceWork(w: World, f: Faction, m: Landmark, crew: Entity[]) {
   const host = w.entities[m.host]
   if (!host || host.dead || host.owner !== f.id || m.paused) return
   if (w.tick % 20 === 0) m.active = operating(w, f, w.entities[m.a])
   if (!m.active || !host.powered || host.paused) return
-  const bill = stageBill(m.i, m.stage)
+  const bill = stageBill(m.i, m.stage, m.legacyBill)
   if (!m.funded) {
     host.request = bill
     if (!spend(w, host.inv, bill, works[m.i] + ' · stage ' + (m.stage + 1))) return
@@ -364,7 +381,7 @@ function advanceWork(w: World, f: Faction, m: Landmark, crew: Entity[]) {
     if (f.id === 'p') log(w, works[m.i] + ' dedicated', host.id, 'build')
     for (const id of m.crew) w.entities[id]?.history.push('Built ' + works[m.i] + ' · tick ' + w.tick)
     host.local = false
-  } else host.request = stageBill(m.i, m.stage)
+  } else host.request = stageBill(m.i, m.stage, m.legacyBill)
 }
 function cast(w: World, f: Faction, name: string, p: Point) {
   const { error, price, radius, duration } = powerInfo(w, f, name)
@@ -402,7 +419,7 @@ function cast(w: World, f: Faction, name: string, p: Point) {
       until: w.tick + duration * 20,
       r: radius,
     })
-  f.charge = (f.charge ?? 100) - price
+  payMana(f, price)
   ;(f.cooldowns ??= {})[name] = w.tick + (price === 35 ? 500 : 1800)
   return ''
 }
@@ -412,8 +429,12 @@ export function staff(w: World, f: Faction): Entity[] {
     .map((id: ID) => w.entities[id])
     .filter((u: Entity) => u && !u.dead && u.owner === f.id && ['study', 'pray', 'project'].includes(u.role))
 }
+export function pendingPosts(w: World, f: Faction, role: string) {
+  const job = role === 'study' ? 'Research' : role === 'pray' ? 'Pray' : ''
+  return job ? live(w, f.id).filter((u) => u.nextPost?.job === job && u.pinJob === job) : []
+}
 export function canPost(u: Entity) {
-  return local(u) && !u.pinJob && !u.draft && !count(u.inv) && !['study', 'pray', 'project'].includes(u.role)
+  return local(u) && !u.manual && !u.pinJob && !u.draft && !count(u.inv) && !['study', 'pray', 'project'].includes(u.role)
 }
 export function halls(w: World, f: Faction, role: string) {
   const all = live(w, f.id).filter((b) => b.kind === 'building' && b.built)
@@ -424,14 +445,16 @@ export function halls(w: World, f: Faction, role: string) {
 function assign(w: World, f: Faction, u: Entity, a: string, id?: ID) {
   if (!u || u.owner !== f.id || u.dead || u.kind !== 'dot' || !canPost(u))
     return 'Choose a local civilian without cargo or a locked post.'
-  if (f.age < (a === 'pray' ? 2 : a === 'project' ? 5 : 1)) return 'This calling opens in a later age.'
+  if (f.age < (a === 'project' ? 5 : 1)) return 'This calling opens in a later age.'
   const current = staff(w, f),
+    pending = pendingPosts(w, f, a),
     capacity = a === 'study' ? 1 : a === 'pray' ? 4 : 3
   const b = halls(w, f, a).find(
     (b) =>
       (!id || b.id === id) &&
-      b.home === u.home &&
-      current.filter((v) => v.role === a && v.civicHost === b.id).length < capacity,
+      (b.home === u.home || (a === 'pray' && b.id === f.temple)) &&
+      current.filter((v) => v.role === a && v.civicHost === b.id).length +
+        pending.filter((v) => v.nextPost.site === b.id).length < capacity,
   )
   if (!b) return 'No free local places.'
   const j = jobs(w.entities[u.home])
@@ -497,7 +520,25 @@ function start(w: World, f: Faction, p: any) {
   b.request = stageBill(m.i, 0)
   return ''
 }
+function upgradeMana(w: World, f: Faction) {
+  const work = f.manaWork
+  if (!work) return
+  const b = w.entities[work.site], upgrade = upgrades[work.id]
+  if (b && nextUpgrade(f, b) === work.id) {
+    if (b.paused || !b.powered || !spend(w, b.inv, upgrade.cost, upgrade.name)) return
+    if (work.id === 'conduit') {
+      b.conduit = true
+      f.conduitSite = b.id
+      for (const key of Object.keys(upgrade.cost)) delete b.request[key]
+    } else f.reservoir = (f.reservoir || 0) + 1
+    if (f.id === 'p') log(w, upgrade.name + ' installed', b.id, 'build')
+  }
+  delete f.manaWork
+  divineDemand(w, f)
+}
+
 const actions = [
+  'manaUpgrade',
   'retrofit',
   'study',
   'pray',
@@ -521,6 +562,15 @@ export function cmdCivic(w: World, f: Faction, a: string, p: any): string | unde
   const id: string = p.target
   if (typeof id !== 'string') return 'Select a target.'
   const u = w.entities[id]
+  if (a === 'manaUpgrade') {
+    const choice = u && nextUpgrade(f, u)
+    if (!choice || choice !== p.upgrade || f.age < upgrades[choice].age || f.manaWork ||
+        (choice === 'conduit' && w.entities[f.conduitSite]?.conduit && !w.entities[f.conduitSite].dead))
+      return 'Check the site, age and pending upgrades.'
+    f.manaWork = { site: id, id: choice }
+    divineDemand(w, f)
+    return ''
+  }
   if (a === 'retrofit') {
     if (
       !u ||
@@ -593,13 +643,30 @@ export function cmdCivic(w: World, f: Faction, a: string, p: any): string | unde
     }
     return ''
   }
-  if (!Object.hasOwn(tech, id)) return 'Unknown discovery.'
+  if (!Object.hasOwn(tech, id) && !isSpell(id)) return 'Unknown discovery.'
   const q: string[] = (f.learnQueue ??= []),
     idx = q.indexOf(id)
   if (a === 'unlearnQueue' || a === 'earlier') {
     if (idx < 0) return 'No longer queued.'
-    q.splice(idx, 1)
-    if (a === 'earlier') q.splice(Math.max(0, idx - 1), 0, id)
+    const next = q.slice()
+    next.splice(idx, 1)
+    if (a === 'earlier') next.splice(Math.max(0, idx - 1), 0, id)
+    if (next.some((node, i) => {
+      if (!isSpell(node)) return false
+      const { requires } = spellLesson(node)
+      return requires && !f.tech.includes(requires) && !next.slice(0, i).includes(requires)
+    })) return 'Keep prerequisite spells before their upgrades.'
+    f.learnQueue = next
+    divineDemand(w, f)
+    return ''
+  }
+  if (isSpell(id)) {
+    const lesson = spellLesson(id)
+    if (a !== 'learn' || f.age < lesson.rank || q.length >= 3 || idx >= 0 ||
+      f.tech.includes(id) || (lesson.requires && ![...f.tech, ...q].includes(lesson.requires)))
+      return 'Check spell, age and earlier lessons.'
+    q.push(id)
+    divineDemand(w, f)
     return ''
   }
   if (a === 'refocus') {
@@ -624,6 +691,19 @@ export function cmdCivic(w: World, f: Faction, a: string, p: any): string | unde
 
 function teach(w: World, f: Faction) {
   const id = f.learnQueue?.[0]
+  if (isSpell(id)) {
+    const lesson = spellLesson(id)
+    const temple = w.entities[f.temple]
+    if (f.age < lesson.rank || f.tech.includes(id) ||
+      (lesson.requires && !f.tech.includes(lesson.requires)) ||
+      f.knowledge < lesson.knowledge || !spend(w, temple.inv, lesson.cost, lesson.name)) return
+    f.knowledge -= lesson.knowledge
+    f.tech.push(id)
+    f.learnQueue.shift()
+    divineDemand(w, f)
+    if (f.id === 'p') log(w, lesson.name + ' learned', f.god, 'discover')
+    return
+  }
   if (
     !id ||
     !prerequisite(id, f.tech) ||
@@ -635,6 +715,7 @@ function teach(w: World, f: Faction) {
   f.knowledge -= prices[+id[1]]
   f.tech.push(id)
   f.learnQueue.shift()
+  divineDemand(w, f)
   const name = tech[id][0]
   record(w, f, 'learn' + id[1], w.entities[f.temple], name, 4, id)
   if (f.id === 'p') log(w, 'Learned ' + name, f.temple, 'discover')
@@ -645,6 +726,7 @@ function workPosts(w: World, f: Faction) {
     prayers = 0
   const progress = f.id === 'p' ? 1 : w.productivity
   const present: Entity[] = []
+  f.templePrayers = 0
   const roster = staff(w, f)
   if (roster.length !== f.civicStaff?.length) f.civicStaff = roster.map((u) => u.id)
   for (const u of roster) {
@@ -677,6 +759,11 @@ function workPosts(w: World, f: Faction) {
       u.status = 'Studying · ' + b.name
     }
     if (u.role === 'pray') {
+      if (b.id === f.temple) f.templePrayers++
+      if (f.age < 2) {
+        u.status = 'Living worship · restoring mana'
+        continue
+      }
       prayers++
       if (u.prayerTick === undefined) {
         u.prayerTick = w.tick
@@ -750,14 +837,19 @@ export function tickCivic(w: World) {
     if (f.state !== 'Alive') {
       if (f.fields?.length) f.fields = []
       f.worshippers = 0
+      f.templePrayers = 0
       f.studyRate = 0
       f.check = true
       continue
     }
-    if ((f.charge ?? 0) < 100) f.charge = Math.min(100, (Math.round((f.charge ?? 100) * 5) + 1) / 5)
+    upgradeMana(w, f)
+    const conduit = w.entities[f.conduitSite]
+    f.conducting = !!(conduit?.conduit && !conduit.dead && conduit.owner === f.id && conduit.powered && !conduit.paused)
     if (f.fields?.length) f.fields = f.fields.filter((x: Field) => x.until > w.tick)
     if (f.civicStaff?.length || f.studyRate || f.worshippers || f.learnQueue?.length || w.landmarks?.length)
       workPosts(w, f)
+    else f.templePrayers = 0
+    if (f.templePrayers) prayTick(f)
     if (f.retrofits?.length)
       f.retrofits = f.retrofits.filter((id: ID) => {
         const b = w.entities[id]
@@ -777,7 +869,10 @@ export function tickCivic(w: World) {
           .map((c) => c.key)
         const text = numerals[f.age] + ' · ' + ages[f.age]
         record(w, f, 'age' + f.age, w.entities[f.temple], text)
-        if (f.id === 'p') log(w, text, f.temple, 'age')
+        if (f.id === 'p') {
+          const unlock = ['', '', 'Wire mills and workshops', 'Circuits and refits', 'Colonies and Starsteel', 'Enduring works']
+          log(w, text + ' · ' + unlock[f.age], f.temple, 'age')
+        }
       }
     }
   }

@@ -270,8 +270,14 @@ describe('civic life', () => {
 })
 describe('dedication', () => {
   it('expands net stock once before rounding', () => {
-    expect(rawBudget(bills[0], {})).toEqual({ raw: { O: 920, I: 60, X: 80, F: 80 }, smelts: 230 })
-    expect(rawBudget(bills[0], { E: 80, B: 120, A: 299 }).raw).toEqual({ O: 4, I: 0, X: 0, F: 0 })
+    expect(rawBudget(bills[0], {})).toEqual({
+      raw: { O: 760, I: 84, X: 80, F: 95, C: 160, R: 0, Z: 0 }, smelts: 190,
+    })
+    expect(rawBudget(bills[1], {})).toEqual({
+      raw: { O: 612, I: 219, X: 65, F: 75, C: 132, R: 0, Z: 0 }, smelts: 153,
+    })
+    expect(rawBudget(bills[0], { E: 80, B: 120, A: 269, T: 30 }).raw)
+      .toEqual({ O: 4, I: 0, X: 0, F: 0, C: 0, R: 0, Z: 0 })
   })
   it.each([0, 1, 2])('advances work %i in three separately funded stages', (i) => {
     const { w, f, t, make, lot, issue, dot, tick, hub } = society()

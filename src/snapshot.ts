@@ -1,7 +1,8 @@
-import type { World } from './model'
-import { buildings, goods } from './data'
+import type { Cost, Entity, World } from './model'
+import { buildings, goods, mineAge } from './data'
+import { key, populate, tile } from './regions'
 
-export type Snapshot = { format: 'votive'; version: 1; world: World; view: any }
+export type Snapshot = { format: 'votive'; version: 2; world: World; view: any }
 export const maxBytes = 32 * 1024 * 1024
 export const bytes = (s: string) => new TextEncoder().encode(s).byteLength
 
@@ -33,7 +34,7 @@ function walk(node: any, depth = 0) {
     // Includes staged lots and buffers, not just visible inventories.
     if ('g' in node && 'n' in node && ('origin' in node || 'owner' in node)) {
       requireValid(
-        ['O', 'I', 'X', 'F', 'A', 'K', 'B', 'E'].includes(node.g) &&
+        string(node.g) && Object.hasOwn(goods, node.g) &&
           natural(node.n) &&
           string(node.origin) &&
           string(node.owner),
@@ -43,8 +44,8 @@ function walk(node: any, depth = 0) {
   }
 }
 
-function checkWorld(w: World) {
-  requireValid(w?.version === 1, 'unrecognized world version')
+function checkWorld(w: World, version: number) {
+  requireValid(w?.version === version, 'unrecognized world version')
   requireValid(
     string(w.seed) && w.seed.length <= 512 && natural(w.tick) && natural(w.serial),
     'seed or clock',
@@ -94,7 +95,7 @@ function checkWorld(w: World) {
       requireValid(Object.hasOwn(buildings, e.type) && id(e.owner) && has(e.home), 'building')
     if (e.kind === 'resource')
       requireValid(
-        ['O', 'I', 'X', 'F'].includes(e.type) &&
+        (e.type === 'F' || Object.hasOwn(mineAge, e.type)) &&
           natural(e.stock) &&
           natural(e.cap) &&
           record(e.seen) &&
@@ -104,6 +105,25 @@ function checkWorld(w: World) {
       )
     if (e.kind === 'dot' || e.kind === 'god') requireValid(id(e.owner) && has(e.home), 'home reference')
     if (e.kind === 'dot' && e.rank !== undefined) requireValid(natural(e.rank) && e.rank <= 3, 'rank')
+    if (e.autoBirth !== undefined)
+      requireValid(e.kind === 'building' && e.type === 'workshop' && typeof e.autoBirth === 'boolean', 'workshop automation')
+    if (e.nextPost !== undefined) requireValid(
+      e.kind === 'dot' && record(e.nextPost) && ['Research', 'Pray'].includes(e.nextPost.job) &&
+      id(e.nextPost.site), 'pending assignment')
+    if (e.kind === 'dot' && e.manual !== undefined) {
+      const order = e.manual
+      requireValid(record(order) && (
+        order.kind === 'hold' ||
+        (order.kind === 'move' && bounded(order.x, -1e12, 1e12) && bounded(order.y, -1e12, 1e12)) ||
+        (['mine', 'deliver', 'build', 'operate'].includes(order.kind) && id(order.target))
+      ), 'dot order')
+    }
+    if (e.kind === 'building') {
+      for (const cost of [e.constructionCost, e.refitCost])
+        if (cost !== undefined) requireValid(record(cost) && Object.entries(cost).every(
+          ([g, n]) => Object.hasOwn(goods, g) && natural(n)), 'construction bill')
+      if (e.upgrading) requireValid(['buffer', 'rapid'].includes(e.upgrading), 'refit')
+    }
     if (e.service)
       requireValid(
         has(e.service.ground) && ['enlist', 'release', 'refit'].includes(e.service.action),
@@ -129,6 +149,15 @@ function checkWorld(w: World) {
         Number.isFinite(f.knowledge),
       'progress',
     )
+    if (f.controlled !== undefined) requireValid(
+      has(f.controlled) && w.entities[f.controlled].owner === key &&
+      (f.controlled === f.god || w.entities[f.controlled].kind === 'dot'), 'selected character')
+    if (f.reservoir !== undefined) requireValid(natural(f.reservoir) && f.reservoir <= 2, 'reservoir')
+    if (f.charge !== undefined) requireValid(bounded(f.charge, 0, 100 + (f.reservoir ?? 0) * 25), 'mana')
+    if (f.kindling !== undefined) requireValid(bounded(f.kindling, 0, 20), 'rekindling')
+    if (f.recalling !== undefined) requireValid(typeof f.recalling === 'boolean', 'temple recall')
+    if (f.manaWork !== undefined) requireValid(record(f.manaWork) &&
+      ['reservoir', 'celestial', 'conduit'].includes(f.manaWork.id) && id(f.manaWork.site), 'mana upgrade')
     requireValid(
       gods.has(key) &&
         has(f.temple) &&
@@ -192,23 +221,69 @@ function checkWorld(w: World) {
     if (/^e\d+$/.test(key)) requireValid(Number(key.slice(1)) <= w.serial, 'identifier sequence')
 }
 
+// Freeze old prices on accepted orders only. Existing cycles have already paid
+// their inputs and retain their original progress, duration and output count.
+const oldSites: Record<string, Cost> = {
+  fabricator: { O: 20, A: 12, K: 2 },
+  dock: { O: 18, A: 8, B: 4 },
+  collector: { A: 18, B: 6, K: 4 },
+  plant: { A: 18, B: 8, K: 6 },
+  observatory: { A: 60, B: 24, E: 12 },
+  assembly: { A: 48, B: 20, E: 8 },
+}
+const oldWorks: Cost[] = [
+  { A: 300, B: 120, E: 80 }, { A: 240, K: 100, B: 100, E: 60 }, { A: 200, B: 150, E: 90 },
+]
+function migrate(w: World) {
+  const occupied = new Map<string, Entity[]>()
+  for (const e of Object.values(w.entities)) {
+    if (e.kind !== 'resource' && e.kind !== 'building') continue
+    const k = key(e)
+    if (!occupied.has(k)) occupied.set(k, [])
+    occupied.get(k)!.push(e)
+    if (e.kind === 'building') {
+      if (!e.built && oldSites[e.type]) e.constructionCost = { ...oldSites[e.type] }
+      if (e.upgrading || (e.desired && e.desired !== e.upgrade)) e.refitCost = { A: 4, B: 2 }
+    }
+  }
+  for (const f of Object.values(w.factions)) {
+    f.controlled = f.god
+    f.charge ??= 100
+  }
+  for (const m of w.landmarks ?? []) {
+    requireValid(record(m) && natural(m.i) && m.i < oldWorks.length, 'enduring work')
+    if (m.stage < 3) m.legacyBill = { ...oldWorks[m.i] }
+  }
+  for (const [k, bodies] of occupied) {
+    if (!w.chunks[k]) continue
+    const temple = bodies.find(e => e.kind === 'building' && e.type === 'temple')
+    const center = temple ?? bodies[0]
+    populate(w, tile(center.x), tile(center.y), temple ? w.factions[temple.owner] : undefined, bodies)
+  }
+  w.version = 2
+}
+
 // Forward-incompatible formats fail without opening a write transaction.
 export function decodeSnapshot(text: string): Snapshot {
   requireValid(string(text) && text.length <= maxBytes && bytes(text) <= maxBytes, 'maximum size is 32 MiB')
-  let data: Snapshot
+  let data: Omit<Snapshot, 'version'> & { version: number }
   try {
     data = JSON.parse(text)
   } catch {
     throw new Error('Unreadable JSON. Choose a Votive save file.')
   }
-  requireValid(data?.format === 'votive' && data.version === 1, 'unsupported save version')
+  requireValid(data?.format === 'votive' && (data.version === 1 || data.version === 2), 'unsupported save version')
   walk(data)
-  checkWorld(data.world)
+  checkWorld(data.world, data.version)
   requireValid(record(data.view), 'view settings')
-  return data
+  if (data.version === 1) {
+    migrate(data.world)
+    checkWorld(data.world, 2)
+  }
+  return { ...data, version: 2 }
 }
 export function encodeSnapshot(world: World, view: any = {}) {
-  const text = JSON.stringify({ format: 'votive', version: 1, world, view }, (_, v) => {
+  const text = JSON.stringify({ format: 'votive', version: 2, world, view }, (_, v) => {
     if (typeof v === 'number') requireValid(Number.isFinite(v), 'non-finite value')
     return v
   })

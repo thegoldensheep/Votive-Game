@@ -1,5 +1,5 @@
 import { Entity, ID, dist, live } from './model'
-import { goods, buildings } from './data'
+import { ages, goods, buildings, uses, canMine, mineAge } from './data'
 import { codes, count } from './stock'
 import { bonus, way, rawBudget } from './civic'
 import { bills } from './discoveries'
@@ -7,6 +7,8 @@ import { routes, store, candidates } from './frontier'
 import { known, site, visible } from './vision'
 import { biome, eclipse, regionGuide, rift, solar, transit } from './regions'
 import { labor } from './labor'
+import { materialLink, supply } from './materialUI'
+import { canDirect } from './economy'
 import { UI, attr, btn, esc, focus, nav } from './ui'
 
 const row = (s: string) => '<div class="row">' + s + '</div>'
@@ -70,6 +72,7 @@ function resource(u: UI) {
   const { f, w, e } = u
   if (e.kind !== 'resource' || e.seen?.[f.id] === undefined) return para('No recorded reading.')
   const god = w.entities[f.god],
+    actor = w.entities[f.controlled] ?? god,
     target = e.id,
     scanned = e.scanned[f.id],
     seen = visible(w, f, e)
@@ -78,6 +81,8 @@ function resource(u: UI) {
   out.push(region(u, e))
   const amount = seen ? e.stock : e.lastStock?.[f.id]
   out.push('<h4>' + esc(e.name) + '</h4>')
+  out.push(para(uses[e.type as keyof typeof uses]))
+  if (mineAge[e.type] > f.age) out.push(para('Extraction unlocks in ' + ages[mineAge[e.type]] + '.'))
   if (e.type === 'F') {
     const active = rift(w, e)
     out.push(
@@ -96,13 +101,13 @@ function resource(u: UI) {
           ' / ' +
           e.cap +
           '<br>Renewal ' +
-          int(e.regen * 60) +
+          Math.round(e.regen * 600) / 10 +
           ' / min · ' +
           Math.ceil((e.cap - amount) / e.regen) +
           ' s to recover',
       ),
     )
-  } else out.push(para('Survey with the god. Workers can extract crystal from Industry.'))
+  } else out.push(para('Survey this deposit with the god or a scout before mining.'))
   if (scanned) {
     out.push(para('Survey complete · ' + int(dist(e, w.entities[f.temple])) + ' from capital'))
     if (site(w, f, e)) out.push(para('Viable settlement site') + row(nav('Compare sites', 'frontier')))
@@ -120,14 +125,17 @@ function resource(u: UI) {
   else out.push(btn('Send god to survey', 'survey', { target }, 'primary'))
   out.push(
     row(
-      (eligible && e.type !== 'F' && (e.type !== 'X' || f.age >= 2)
-        ? btn('Mine ' + goods[e.type as keyof typeof goods].toLowerCase(), 'mine', { target }, 'primary')
+      (eligible && canMine(e.type, f.age)
+        ? canDirect(actor)
+          ? btn('Mine with ' + actor.name, 'dotOrder', { actor: actor.id, kind: 'mine', target }, 'primary')
+          : btn(actor === god ? 'Mine ' + goods[e.type as keyof typeof goods].toLowerCase() : 'Send god to mine',
+            'mine', { target }, 'primary')
         : '') +
         focus('Focus', target) +
         btn(f.mark === target ? 'Unpin' : 'Pin', 'pinSurvey', { target }),
     ),
   )
-  out.push(row(nav('All surveys', 'frontier') + nav('Transport', 'routes')))
+  out.push(row(materialLink(e.type as keyof typeof goods, 'Materials') + nav('All surveys', 'frontier') + nav('Transport', 'routes')))
   return out.join('')
 }
 function expedition(u: UI, docks: Entity[], deposits: Entity[]) {
@@ -182,7 +190,8 @@ function expedition(u: UI, docks: Entity[], deposits: Entity[]) {
     out.push(
       card(
         region(u, e) +
-          para('Suggested use · ' + specialty) +
+          para('Suggested use · ' + specialty + (deposits.some(d => d.type === 'C' && dist(d, p) <= 360)
+            ? ' · Local copper available' : ' · No nearby copper recorded')) +
           para(
             'Round trip ' +
               int(leg) +
@@ -255,14 +264,14 @@ function frontier(u: UI) {
           '',
           'Cooled district · 3 ice per 2 coolant',
           'Eclipse reserve · 10 A + 3 B + 2 cells',
-          'Pilgrim Way · 240 A + 100 K + 100 B + 60 cells',
+          'Pilgrim Way · ' + Object.entries(bills[1]).map(([g, n]) => n + ' ' + g).join(' + '),
         ]
           .map(
             (t) =>
               '<option value="' +
               esc(t) +
               '"' +
-              (f.purpose === t ? ' selected' : '') +
+              (f.purpose === t || (t.startsWith('Pilgrim') && f.purpose?.startsWith('Pilgrim')) ? ' selected' : '') +
               '>' +
               esc(t || 'No plan') +
               '</option>',
@@ -278,9 +287,7 @@ function frontier(u: UI) {
       : f.purpose.startsWith('Eclipse')
         ? buildings.accumulator.cost
         : { K: 2 }
-    const stock = Object.fromEntries(
-      codes.map((g) => [g, Math.max(0, count(dock.inv, g) - (dock.request?.[g] ?? 0))]),
-    )
+    const stock = Object.fromEntries(codes.map((g) => [g, supply(w, dock, g)]))
     const { raw } = rawBudget(goal, stock)
     out.push(
       para(
@@ -395,7 +402,7 @@ function service(u: UI) {
                 ? row(btn('Follow ' + first.name, 'follow', { id: first.id }) + focus('Parent', e.parent))
                 : '')
             : '') +
-          (e.type === 'hub'
+          (e.type === 'hub' && !e.census
             ? btn(e.autoStart ? 'Cancel first birth target' : 'Fabricate at 8 ore', 'hubBirth', {
                 target: e.id,
               })

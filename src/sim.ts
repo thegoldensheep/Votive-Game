@@ -1,7 +1,10 @@
 import { World, Faction, Entity, Point, dist, log, live, move } from './model'
 import { tickEconomy, cmdEconomy, release } from './economy'
+import { cmdDirect } from './direct'
 import { tickCivic, cmdCivic } from './civic'
 import { tickSteward, cmdSteward } from './steward'
+import { control, rekindle, pilot } from './pilot'
+import { workMana } from './mana'
 import { tickRivals } from './rivals'
 import { tickFrontier, cmdFrontier } from './frontier'
 import { visible } from './vision'
@@ -18,7 +21,7 @@ import { foundFaction, palette, rivalColors } from './factions'
 export { palette, hex, rivalColors } from './factions'
 export function createWorld(o: Options = {}): World {
   const w: World = {
-    version: 1,
+    version: 2,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -39,6 +42,10 @@ export function createWorld(o: Options = {}): World {
   return w
 }
 export function cmdCore(w: World, f: Faction, a: string, p: any): string | undefined {
+  if (a === 'control') return control(w, f, p.target)
+  if (a === 'rekindle') return rekindle(w, f)
+  if (f.recalling && (['move','mine','loadShip','unload','assist','attack','survey','cast'].includes(a) ||
+    (a === 'birth' && p.target === f.god))) return 'Returning to temple.'
   if (a === 'move') {
     const g = w.entities[f.god]
     if (g.dead || f.state !== 'Alive' || !validPoint(p)) return 'Cannot travel there'
@@ -82,9 +89,16 @@ export function execute(w: World, o: Order) {
   if (('x' in p || 'y' in p) && !validPoint(p)) return 'Invalid location'
   const t = w.entities[p.target]
   if (t && t.owner && t.owner !== f.id && !visible(w, f, t)) return 'Target outside sight'
-  for (const fn of [cmdCore, cmdEconomy, cmdSteward, cmdFrontier, cmdCivic, cmdWar]) {
+  for (const fn of [cmdCore, cmdDirect, cmdEconomy, cmdSteward, cmdFrontier, cmdCivic, cmdWar]) {
     const result = fn(w, f, a, p)
-    if (result !== undefined) return result
+    if (result !== undefined) {
+      if (!result && ['move','mine','loadShip','unload','assist','survey'].includes(a) && (!p.actor || p.actor === f.god)) {
+        const g = w.entities[f.god]
+        delete g.automatic
+        if (a !== 'move') delete g.focus
+      }
+      return result
+    }
   }
   return 'Unknown action · ' + a
 }
@@ -102,6 +116,7 @@ function fly(w: World, g: Entity) {
     g.speed = 0
     return
   }
+  if (!workMana(w.factions[g.owner], g, .5 / 20)) return
   let target = p,
     nearest = Infinity
   for (const b of Object.values(w.entities)) {
@@ -130,7 +145,10 @@ export function step(w: World) {
   }
   w.tick++
   tickRivals(w)
-  for (const f of Object.values(w.factions)) if (f.state === 'Alive') fly(w, w.entities[f.god])
+  for (const f of Object.values(w.factions)) if (f.state === 'Alive') {
+    pilot(w, f)
+    if (!f.recalling) fly(w, w.entities[f.god])
+  }
   tickSteward(w)
   tickEconomy(w)
   tickFrontier(w)

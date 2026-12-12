@@ -51,6 +51,8 @@ function eraseOrders(e: Entity) {
   delete e.route
   delete e.flee
   delete e.pinJob
+  delete e.nextPost
+  delete e.manual
   delete e.focus
   delete e.order
   delete e.scan
@@ -63,6 +65,12 @@ export function fall(w: World, f: Faction) {
     t = w.entities[f.temple]
   drop(w, g)
   eraseOrders(g)
+  f.controlled = f.god
+  delete f.recalling
+  delete f.kindling
+  delete g.automatic
+  delete g.retreat
+  if (g.nextShot > w.tick) g.shotWait = g.nextShot - w.tick
   g.role = 'god'
   g.dead = true
   g.hp = 0
@@ -156,6 +164,8 @@ function returnGod(w: World, f: Faction, r: Ritual, t: Entity) {
   g.y = t.y
   g.hp = g.maxHp * 0.4
   g.immune = w.tick + rule.immune
+  g.nextShot = w.tick + (g.shotWait || 0)
+  delete g.shotWait
   g.status = 'Returned'
   r.returned = w.tick
   for (const key in f.cooldowns) f.cooldowns[key] += w.tick
@@ -298,7 +308,7 @@ export function inherit(w: World, f: Faction, e: Entity, salvage = false) {
     const worker =
       home &&
       people(w, f).find(
-        (u) => u.home === home.id && u.role === 'auto' && !u.pinJob && !u.draft && !u.task && !u.inv.length,
+        (u) => u.home === home.id && u.role === 'auto' && !u.manual && !u.pinJob && !u.draft && !u.task && !u.inv.length,
       )
     if (!worker) return 'Needs an idle local civilian and a city within 360.'
     e.claimant = worker.id

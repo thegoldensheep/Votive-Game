@@ -1,8 +1,10 @@
 import { UI, esc, attr, focus, nav, btn } from './ui'
 import { live, Entity, Point, Good, Faction } from './model'
+import { canRekindle, isSpell, manaCap, manaRate, nextUpgrade, spellLesson, spellPaths, upgrades } from './mana'
 import { goods, ages } from './data'
 import { recipes } from './economy'
-import { evidence, retrofitNeed, rawBudget, staff, canPost, halls, powerInfo, landmarks } from './civic'
+import { supply } from './materialUI'
+import { evidence, retrofitNeed, rawBudget, staff, pendingPosts, canPost, halls, powerInfo, landmarks } from './civic'
 import {
   prayers,
   devotionCosts,
@@ -23,7 +25,7 @@ import {
 } from './discoveries'
 import { labor } from './labor'
 import { key, signatures } from './regions'
-import { count } from './stock'
+import { codes, count } from './stock'
 const pick = (text: string, key: string, value: string | number, on = false) =>
   btn(text, 'set', { key, value }, on ? 'primary' : '')
 function time(s: number) {
@@ -38,10 +40,10 @@ const receipt = (r: { tick: number; label: string; target: string }) =>
   focus(time(Math.floor(r.tick / 20)) + ' · ' + r.label, r.target)
 const tips = [
   'Pilot your ship, start a mine and put a civilian to work.',
-  'Set inventory targets, cool your foundry or train a company.',
-  'Produce circuits, specialize a line or copy an entire district.',
-  'Lead an expedition, tap a rift or store excess power.',
-  'Coordinate cities, send relief and build a lasting work.',
+  'Draw copper wire, cool your foundry or train a company.',
+  'Put wire to work in a circuit line. Fit an Ember or Tide upgrade, or copy an entire district.',
+  'Lead an expedition and tap a rift for energy cells and Starsteel.',
+  'Spend Starsteel on an observatory, an assembly hall and a lasting work.',
 ]
 const nums = [1, 2, 3, 4, 5]
 const row = (body: string) => '<div class="row">' + body + '</div>'
@@ -133,13 +135,17 @@ function roster(u: UI, role: 'study' | 'pray' | 'project') {
   const posts = staff(w, f).filter((e) => e.role === role)
   const key = 'for' + role
   const selected = w.entities[view[key] ?? u.selected]
-  const opening = sites.filter((b) => posts.filter((e) => e.civicHost === b.id).length < total)
+  const pending = pendingPosts(w, f, role)
+  const opening = sites.filter((b) =>
+    posts.filter((e) => e.civicHost === b.id).length + pending.filter((e) => e.nextPost.site === b.id).length < total)
   const match = (e: Entity) => !u.q || e.name.toLowerCase().includes(u.q.toLowerCase())
   const options = live(w, f.id)
-    .filter((e) => canPost(e) && opening.some((b) => b.home === e.home) && match(e))
+    .filter((e) => canPost(e) && opening.some((b) => b.home === e.home || (role === 'pray' && b.id === f.temple)) && match(e))
     .sort((x, y) => Number(!!x.task) - Number(!!y.task))
   const title = role === 'study' ? 'Study' : role === 'pray' ? 'Living worship' : 'Builders'
-  const body = posts
+  const body = pending.filter(match).map((e) =>
+    row(focus(e.name, e.id) + btn('Release', 'pinJob', { target: e.id, value: '' })) +
+      small('Finishing delivery')).join('') + posts
     .filter(match)
     .map((e) => row(focus(e.name, e.id) + btn('Release', 'unpost', { target: e.id })) + small(esc(e.status)))
     .join('')
@@ -154,7 +160,7 @@ function roster(u: UI, role: 'study' | 'pray' | 'project') {
   const commit = who
     ? row(
         opening
-          .filter((b) => who.home === b.home)
+          .filter((b) => who.home === b.home || (role === 'pray' && b.id === f.temple))
           .map((b) => btn('Assign at ' + b.name, role, { target: who.id, site: b.id }, 'primary'))
           .join(''),
       )
@@ -168,9 +174,36 @@ function roster(u: UI, role: 'study' | 'pray' | 'project') {
       : pick('Assign a civilian', key + 'Open', 1)
     : p('Choose a local civilian between loads with no job lock.')
   return card(
-    h4(title + ' · ' + posts.length + ' / ' + sites.length * total) + body + (opening.length ? open : ''),
+    h4(title + ' · ' + (posts.length + pending.length) + ' / ' + sites.length * total) + body + (opening.length ? open : ''),
   )
 }
+function spellResearch(u: UI, queue: string[]) {
+  const { w, f } = u
+  const school = spellPaths[u.view.school === 'tide' ? 1 : 0]
+  const ember = school === 'ember'
+  return row(pick('Ember Strike', 'school', 'ember', ember) + pick('Tide Bolt', 'school', 'tide', !ember)) +
+    p(ember ? 'Within 30 units · 8 mana. Select your god to use this strike.'
+      : 'From 30 to 95 units · 5 mana. Damage falls with distance. Your god also uses Tide while guarding.') +
+    small('Both spells share a 0.8 s cooldown. Structures take at most 12. Deliver crystals once to the temple.') +
+    nums.map(rank => {
+      const id = school + rank
+      const lesson = spellLesson(id)
+      const known = rank === 1 || f.tech.includes(id)
+      const ready = !lesson.requires || [...f.tech, ...queue].includes(lesson.requires)
+      const locked = rank > f.age || !ready
+      const damage = ember ? String(30 + 6 * rank) : (10 + 2 * rank) + ' → ' + (2 + rank)
+      const extra = Math.floor((rank - 1) / 2)
+      const material = Object.entries(lesson.cost).map(([g, n]) =>
+        ' · ' + count(w.entities[f.temple].inv, g as Good) + '/' + n + ' ' + goods[g as Good]).join('')
+      return card(h4(lesson.name + (known ? ' ✓' : '')) +
+        p(damage + ' damage' + (extra ? ' · ' + (ember ? 'Splash' : 'Chain') + ' 25% to ' + extra + ' more' : '')) +
+        (known ? '' : small(lesson.knowledge + ' knowledge' + material) +
+          row(btn(queue.includes(id) ? 'Queued' : rank > f.age ? 'Age ' + numerals[rank] :
+            !ready ? 'Needs ' + spellLesson(lesson.requires).name : 'Queue ' + lesson.name,
+            'learn', { target: id }, 'primary', locked || queue.includes(id) || queue.length >= 3))))
+    }).join('') + row(nav('Materials', 'materials') + nav('Mana', 'worship'))
+}
+
 function research(u: UI) {
   const { w, f, view } = u,
     queue: string[] = f.learnQueue ?? [],
@@ -179,7 +212,7 @@ function research(u: UI) {
     .map((id, i) =>
       row(
         (i ? btn('↑', 'earlier', { target: id }) : '') +
-          btn(tech[id][0] + ' ×', 'unlearnQueue', { target: id }),
+          btn((isSpell(id) ? spellLesson(id).name : tech[id][0]) + ' ×', 'unlearnQueue', { target: id }),
       ),
     )
     .join('')
@@ -262,7 +295,8 @@ function research(u: UI) {
     queued +
     (f.switching ? p('Focusing ' + tech[f.switching.id][0] + ' · ' + time(f.switching.left / 20)) : '') +
     roster(u, 'study') +
-    p(
+    row(pick('Discoveries', 'spellBook', 0, !view.spellBook) + pick('Spells', 'spellBook', 1, !!view.spellBook)) +
+    (view.spellBook ? spellResearch(u, queue) : p(
       'Each age opens a column. Learn the previous discovery in its row, or any two in the previous column. Pay on completion.',
     ) +
     row(
@@ -277,8 +311,29 @@ function research(u: UI) {
           )
           .map(program)
           .join('')
-      : graph + program(selected))
+      : graph + program(selected)))
   )
+}
+function manaWork(u: UI) {
+  const {w, f} = u
+  const sites = halls(w, f, 'pray')
+  const conduit = w.entities[f.conduitSite]
+  const court = sites.find(b => b.type === 'court' && (!f.manaWork || b.id === f.manaWork.site))
+  const site = (b: Entity) => {
+    const id = nextUpgrade(f, b)
+    if (!id) return ''
+    const upgrade = upgrades[id]
+    const pending = f.manaWork?.site === b.id
+    const cost = Object.entries(upgrade.cost).map(([g, n]) =>
+      count(b.inv, g as Good) + '/' + n + ' ' + goods[g as Good]).join(' · ')
+    return card(h4(upgrade.name + ' · ' + numerals[upgrade.age]) + p(upgrade.benefit) +
+      small(cost) + row(focus(b.name, b.id) + btn(pending ? b.paused || !b.powered ? 'Waiting for power' :
+        'Awaiting delivery' : 'Order upgrade', 'manaUpgrade', {target:b.id, upgrade:id}, '',
+        !!f.manaWork || f.age < upgrade.age)))
+  }
+  return site(w.entities[f.temple]) +
+    (conduit?.conduit && !conduit.dead ? p(f.conducting ? 'Conduit active · +25% mana' : 'Power your Conduit to restore the bonus.') :
+      court ? site(court) : small('A court can host a Conduit in Coordination for 25% faster temple prayer.'))
 }
 function worship(u: UI) {
   const { w, f, view } = u
@@ -294,7 +349,7 @@ function worship(u: UI) {
     const unlocked = Object.hasOwn(active, id)
     const use = eq.includes(id)
     const effect = unlocked
-      ? small(price.price + ' charge · ' + price.radius + ' radius · ' + (rank ? 90 : 25) + ' s cooldown')
+      ? small(price.price + ' mana · ' + price.radius + ' radius · ' + (rank ? 90 : 25) + ' s cooldown')
       : ''
     const buttons = known
       ? unlocked
@@ -307,7 +362,7 @@ function worship(u: UI) {
                     {
                       action: 'cast',
                       params: { target: id },
-                      label: id + ' · ' + price.price + ' charge · ' + price.radius + ' radius',
+                      label: id + ' · ' + price.price + ' mana · ' + price.radius + ' radius',
                     },
                     'primary',
                     !!price.error,
@@ -326,11 +381,18 @@ function worship(u: UI) {
     return card(h4(id + (known ? ' ✓' : '')) + p(blessings[id]) + effect + buttons)
   }
   return (
+    h(Math.floor(f.charge) + ' / ' + manaCap(f) + ' mana · +' + manaRate(f) + '/s') +
+    meter(f.charge / manaCap(f)) +
+    small((f.templePrayers || 0) + '/4 praying at the temple · 2, 3, 3.5 or 4 mana/s total') +
+    roster(u, 'pray') +
+    (canRekindle(w, f) ? row(btn('Rekindle', 'rekindle', {}, 'primary')) : '') +
+    p('With no dots and under 20 mana, Rekindle brings you home with up to 8 ore. Extra cargo stays behind as salvage. Starter mana covers nearby iron mining and your first worker.') +
+    card(h4('Mana costs') + small('Flight 0.5/s · Mine 1/unit · Load or deliver 1 · Build 1/s · Survey 3 · Create dot 8 plus ore') +
+      p('Ember Strike 8 · Tide Bolt 5 · Blessings 35 or 80') + nav('Research', 'research')) +
+    manaWork(u) +
     h(f.devotion + ' Devotion') +
-    small('+' + occupied + ' every 10 s · ' + Math.floor(f.charge ?? 100) + '/100 charge') +
-    meter((f.charge ?? 100) / 100) +
-    (f.age >= 2 ? roster(u, 'pray') : p('Worship opens in Industry.')) +
-    p('Worshippers stay alive. Their prayers grant powers to your god and never count as offerings.') +
+    small(f.age >= 2 ? '+' + occupied + ' every 10 s at temple and courts' : 'Blessings open in Industry.') +
+    p('Worshippers stay alive. Their prayers never count as offerings.') +
     row(['Creation', 'Protection', 'Command'].map((s, j) => pick(s, 'branch', j, i === j)).join('')) +
     (u.q
       ? prayers
@@ -410,7 +472,7 @@ function projects(u: UI) {
             payoff,
         )
       }
-      const need = stageBill(m.i, m.stage)
+      const need = stageBill(m.i, m.stage, m.legacyBill)
       const supply = m.funded
         ? 'Installed'
         : Object.entries(need)
@@ -446,10 +508,10 @@ function projects(u: UI) {
   const i = works[+view.futureWork] ? +view.futureWork : 0
   const stock: Bill = {}
   for (const e of inventory.filter(
-    (e) => e.home === city.id && ['temple', 'depot', 'dock', 'hub'].includes(e.type),
+    (e) => e.built && e.home === city.id && ['temple', 'depot', 'dock', 'hub'].includes(e.type),
   )) {
-    for (const g of ['O', 'I', 'X', 'F', 'A', 'K', 'B', 'E'] as Good[])
-      stock[g] = (stock[g] ?? 0) + Math.max(0, count(e.inv, g) - (e.request?.[g] ?? 0))
+    for (const g of codes)
+      stock[g] = (stock[g] ?? 0) + supply(w, e, g)
   }
   const { raw, smelts } = rawBudget(bills[i], stock)
   const furnaces = inventory.filter((e) => e.built && e.type === 'foundry' && e.home === city.id).length
@@ -482,7 +544,7 @@ function projects(u: UI) {
     card(
       h4('Total bill') +
         p(describe(bills[i])) +
-        h4(esc(city.name) + ' · stores') +
+        h4(esc(city.name) + ' · available in stores') +
         p(describe(stock)) +
         h4('Remaining raw goods') +
         p(describe(raw)) +
@@ -496,7 +558,7 @@ function projects(u: UI) {
             ' with one more. Assumes full supply and available stores.',
         ),
     ) +
-    row(setup)
+    row(setup + nav('How to supply', 'materials') + nav('Build', 'build'))
   )
 }
 const stars = [

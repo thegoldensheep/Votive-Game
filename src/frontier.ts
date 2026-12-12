@@ -51,7 +51,7 @@ const notice = (w: World, f: Faction, text: string, id: ID) => {
 }
 export function candidates(w: World, d: Entity) {
   return live(w, d.owner)
-    .filter((e) => e.home === d.home && local(e) && !e.pinJob && !e.draft && count(e.inv) === 0)
+    .filter((e) => e.home === d.home && local(e) && !e.manual && !e.pinJob && !e.draft && count(e.inv) === 0)
     .sort((a, b) => Number(!!a.task) - Number(!!b.task) || dist(a, d) - dist(b, d))
 }
 function enroll(r: Route, e: Entity) {
@@ -283,6 +283,7 @@ export function cmdFrontier(w: World, f: Faction, a: string, p: any): string | u
     return ''
   }
   if (a === 'hubBirth' && store(f, d) && d.type === 'hub') {
+    if (d.census) return 'The settlement is already using a population target.'
     d.autoStart = !d.autoStart
     return ''
   }
@@ -612,7 +613,7 @@ export function tickFrontier(w: World) {
         }
       }
       if (e.staging && staged(w, e)) onManifest(w, e)
-      if (e.type === 'hub' && e.autoStart && e.built && count(e.inv, 'O') >= 8 && birth(w, e) === '')
+      if (e.type === 'hub' && e.autoStart && !e.census && e.built && available(w, e, 'O') >= 8 + (e.keepOre || 0) && birth(w, e) === '')
         e.autoStart = false
     }
   if (!w.routes?.length) return

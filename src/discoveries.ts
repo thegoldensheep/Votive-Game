@@ -1,3 +1,4 @@
+import type { Cost } from './model'
 // Improvements apply to the bonus only. Percentages are in points, time in s.
 export const rows = ['i', 'l', 's', 'g'] as const
 export const schools = ['Industry', 'Logistics', 'Stewardship', 'Guardians']
@@ -81,15 +82,15 @@ export const active: Record<string, number> = {
   Convergence: 12,
 }
 export const works = ['Meridian Array', 'Pilgrim Way', 'Archive of Colors']
-export type Bill = Partial<Record<'A' | 'B' | 'K' | 'E' | 'O' | 'X' | 'F' | 'I', number>>
+export type Bill = Cost
 export const bills: Bill[] = [
-  { A: 300, B: 120, E: 80 },
-  { A: 240, K: 100, B: 100, E: 60 },
-  { A: 200, B: 150, E: 90 },
+  { A: 270, B: 120, E: 80, T: 30 },
+  { A: 210, K: 100, B: 100, E: 60, T: 30 },
+  { A: 170, B: 150, E: 90, T: 30 },
 ]
-export function stageBill(i: number, stage: number) {
+export function stageBill(i: number, stage: number, total: Bill = bills[i]) {
   const result: Bill = {}
-  for (const [g, n] of Object.entries(bills[i])) {
+  for (const [g, n] of Object.entries(total)) {
     const third = Math.floor(n / 3)
     result[g as keyof Bill] = stage === 2 ? n - 2 * third : third
   }

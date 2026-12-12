@@ -1,3 +1,4 @@
+import { workMana } from './mana'
 import { military } from './military'
 import { Entity, Faction, ID, Point, World, dist, live, log, move, invalidate } from './model'
 import { key, biome, homeland, populate, regionGuide, sight, tile } from './regions'
@@ -144,7 +145,7 @@ function discover(w: World, f: Faction) {
       e.surveyed ??= {}
       e.scanned ??= {}
       e.seen[f.id] = w.tick
-      if (e.type === 'I' || e.type === 'O') e.surveyed[f.id] = true
+      if (e.type === 'I' || e.type === 'O' || e.type === 'C') e.surveyed[f.id] = true
       if (e.surveyed[f.id]) {
         e.lastStock ??= {}
         e.lastStock[f.id] = e.stock
@@ -191,16 +192,20 @@ export function tickVision(w: World) {
     if (u && !u.dead && u.role === 'survey' && f.state === 'Alive') {
       const target = w.entities[u.scan]
       if (!target || target.scanned[f.id]) release(u)
-      else if (move(u, target, 95, target.r + 30)) {
+      else if ((dist(u, target) <= target.r + 30.0001 || workMana(f, u, .5 / 20)) &&
+               move(u, target, 95, target.r + 30)) {
         const scanTicks = f.relics?.some((r: { name: string }) => r.name === military.relics[0].name)
           ? military.relics[0].duration
           : 40
         u.progressScan++
         u.status = 'Survey ' + Math.ceil((u.progressScan / scanTicks) * 100) + '%'
         if (u.progressScan >= scanTicks) {
-          finish(w, f, target)
-          release(u)
-          u.status = 'Survey complete'
+          if (!workMana(f, u, 3)) u.progressScan = scanTicks - 1
+          else {
+            finish(w, f, target)
+            release(u)
+            u.status = 'Survey complete'
+          }
         }
       }
     }
@@ -215,6 +220,7 @@ export function tickVision(w: World) {
       if (
         e.kind !== 'resource' ||
         e.home ||
+        e.migrated ||
         e.stock !== e.cap ||
         Object.keys(e.seen).length ||
         e.extracted ||

@@ -445,8 +445,10 @@ describe('Fall and recovery invariants', () => {
     enemy.focus = e.id
     w.tick++
     tickWar(w)
-    expect(e.hp).toBeCloseTo(12 - 12 * 0.9 * 0.6 * 0.8)
-    expect(wall.hp).toBeCloseTo(24 - 12 * 0.9 * 0.6 * 0.2)
+    // Tide Bolt at sqrt(50² + 20²) lands for 9 before protection.
+    expect(enemy.shot.spell).toBe('tide')
+    expect(e.hp).toBeCloseTo(12 - 9 * 0.9 * 0.6 * 0.8)
+    expect(wall.hp).toBeCloseTo(24 - 9 * 0.9 * 0.6 * 0.2)
     expect(anchor.hp).toBe(24)
   })
   it('allows a single physical salvage project and never credits installed goods twice', () => {

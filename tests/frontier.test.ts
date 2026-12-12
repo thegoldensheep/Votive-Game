@@ -107,7 +107,7 @@ it.each([
     run(w, 200)
     expect(count(u.inv)).toBe(improved ? 10 : 8)
     expect(count(hub.inv)).toBe(0)
-    const clone = decodeSnapshot(JSON.stringify({ format: 'votive', version: 1, world: w, view: {} })).world
+    const clone = decodeSnapshot(JSON.stringify({ format: 'votive', version: 2, world: w, view: {} })).world
     run(w, 11000)
     run(clone, 11000)
     expect(hub.built).toBe(true)

@@ -27,6 +27,7 @@ import { biome, flare, eclipse } from './regions'
 import { buildings, goods } from './data'
 import { placement } from './economy'
 import { previewPlan } from './steward'
+import { closeRange, farRange, spellStats } from './mana'
 import { powerInfo } from './civic'
 const danger = '#ff806b'
 export function center(s: Session) {
@@ -69,14 +70,28 @@ function outline(x: number, y: number, r: number, col: string) {
     arc(x, y, r, col, 1.4, a - 0.32, a + 0.32)
   }
 }
+const mineralColor: Record<string, string> = {
+  O: '#929bac', C: '#ff9e59', I: '#9fd9fb', F: '#efb477', X: '#cdb5fa', R: '#ff6465', Z: '#5de4f5',
+}
 function deposit(e: Entity, x: number, y: number, r: number, t: number, w: World) {
   if (r < 5) {
-    fill(x, y, 3, ({ O: '#929bac', I: '#9fd9fb', F: '#efb477', X: '#cdb5fa' } as any)[e.type])
+    fill(x, y, 3, mineralColor[e.type])
     return
   }
   const seed = Math.floor(e.angle * 3143),
     rand = random(seed)
-  if (e.type === 'O' || e.type === 'I') {
+  if (e.type === 'C') {
+    glow(x, y, r * 1.8, '#ff9046', 0.26)
+    rock(x, y, r, seed)
+    c.save()
+    c.translate(x, y)
+    c.rotate(e.angle)
+    for (let i = -1; i <= 1; i++) {
+      const d = i * r * 0.34, l = r * (0.76 - Math.abs(i) * 0.2)
+      poly([-l, d, -0.15*r, d-0.15*r, l, d-0.2*r, 0.2*r, d, -l, d+0.11*r], '#c86732', '#ffb06b')
+    }
+    c.restore()
+  } else if (e.type === 'O' || e.type === 'I') {
     const ice = e.type === 'I'
     glow(x, y, r * 1.62, ice ? '#a2ddff' : '#b3c3da', 0.13)
     for (let i = 0; i < 20; i++) {
@@ -86,6 +101,20 @@ function deposit(e: Entity, x: number, y: number, r: number, t: number, w: World
     }
     rock(x, y, r, seed, ice)
     if (ice) star(x + r * 0.45, y - r * 0.55, (0.2 + 0.12 * sin(t * 2)) * r, '#f2fdff')
+  } else if (e.type === 'R' || e.type === 'Z') {
+    // A six-pointed bloom and a fan are distinguishable even without hue.
+    const ember = e.type === 'R', light = ember ? '#ffb285' : '#b5faff'
+    glow(x, y, r * 1.8, mineralColor[e.type], 0.42)
+    for (let i = 0; i < (ember ? 6 : 5); i++) {
+      c.save()
+      c.translate(x, y + (ember ? 0 : 0.54 * r))
+      c.rotate(ember ? i * ta / 6 : (i - 2) * 0.47)
+      const h = r * (ember ? 1.1 : 1.64 - 0.2 * Math.abs(i - 2))
+      poly([0, 0, -0.24*r, -h*0.55, 0, -h, 0.24*r, -h*0.55], ember ? '#ae2b44' : '#155a94', light)
+      poly([0, 0, 0, -h, 0.24*r, -h*0.55], mineralColor[e.type])
+      c.restore()
+    }
+    star(x, y + (ember ? 0 : 0.48 * r), r * (0.28 + 0.05 * sin(t * 2)), light)
   } else if (e.type === 'X') {
     glow(x, y, r * 1.6, '#9477ff', 0.42)
     for (let i = 0; i < 8; i++) {
@@ -108,6 +137,8 @@ const glyphs: Record<string, string> = {
   habitat: '⌂',
   solar: '☼',
   foundry: '♨',
+  mill: '∿',
+  forge: '✦',
   relay: '⌁',
   hall: '∴',
   condenser: '❄',
@@ -262,6 +293,15 @@ function renderMap(s: Session, t: number, alpha: number) {
       }
   }
   const home = at(w.entities[f.temple])
+  const ageProgress = (w.tick - v.ageAt) / 42
+  if (ageProgress >= 0 && ageProgress < 1 && !s.pref.motion) {
+    c.save()
+    c.globalAlpha = 1 - ageProgress
+    for (const offset of [0, 10])
+      arc(home.x, home.y, (36 + offset + 96 * ageProgress) * z, gold, 2)
+    glow(home.x, home.y, 94 * z, gold, .33)
+    c.restore()
+  }
   if (!regional && v.hints && !f.firstDot) {
     for (const r of [82, 206]) {
       c.setLineDash([2, 8])
@@ -293,11 +333,12 @@ function renderMap(s: Session, t: number, alpha: number) {
     const from = at(e),
       task = e.task,
       id = task?.phase === 'pick' || task?.phase === 'mine' ? task.src : task?.dest
-    const end = e.dest ?? w.entities[id]
+    const waypoint = e.dest ?? (e.manual?.kind === 'move' ? e.manual : undefined)
+    const end = waypoint ?? w.entities[id]
     if (end && (e === sel || end === sel || (task?.src === sel?.id && sel)))
       dashed(from, at(end), f.color + '79')
-    if (e.dest) {
-      const p = at(e.dest)
+    if (waypoint && (!e.manual || sel === e)) {
+      const p = at(waypoint)
       outline(p.x, p.y, 7, f.color)
     }
     if (e.kind === 'building' && e.built) {
@@ -316,6 +357,24 @@ function renderMap(s: Session, t: number, alpha: number) {
         arc(from.x, from.y, r * z, e.type === 'solar' ? gold + '99' : f.color + '64')
         c.setLineDash([])
       }
+    }
+  }
+  // Leave the opening clean until a hostile comes into view.
+  if (sel?.id === f.god && !regional && !aim && !v.panel && f.state === 'Alive' &&
+    seen.some(e => e.owner && e.owner !== f.id && dist(e, sel) <= farRange * 2)) {
+    const p = at(sel)
+    c.setLineDash([3, 5])
+    arc(p.x, p.y, closeRange * z, '#ff996891', 1.5)
+    arc(p.x, p.y, farRange * z, '#8adeff96')
+    c.setLineDash([])
+    const target = w.entities[sel.focus]
+    if (target && !target.dead && seen.includes(target)) {
+      const b = at(target), info = spellStats(f, dist(target, sel))
+      const amount = target.kind === 'building' ? Math.min(12, info.damage) : info.damage
+      const tint = info.spell === 'ember' ? '#ffae75' : '#9ae7ff'
+      outline(b.x, b.y, target.r * z + 9, tint)
+      label(b.x, b.y - target.r * z - 16,
+        amount ? info.spell.toUpperCase() + ' · ' + amount + ' DMG' : 'OUT OF RANGE', tint)
     }
   }
   const layers: Record<string, number> = { resource: 0, building: 1, dot: 3, god: 4 }
@@ -424,7 +483,27 @@ function renderMap(s: Session, t: number, alpha: number) {
     }
     if (e.shot?.until > w.tick) {
       const b = at(e.shot)
-      line(x, y, b.x, b.y, col, 1.5)
+      if (!e.shot.spell) line(x, y, b.x, b.y, col, 1.5)
+      else {
+        const ember = e.shot.spell === 'ember'
+        const tint = ember ? '#ff9859' : '#89dfff'
+        const phase = s.pref.motion ? 1 : Math.min(1, (5 - e.shot.until + w.tick + alpha) / 4)
+        const dx = b.x - x, dy = b.y - y
+        const tip = ember ? b : { x: x + dx * phase, y: y + dy * phase }
+        c.save()
+        c.globalAlpha = ember ? 1 : Math.max(.4, 1 - Math.hypot(dx,dy) / (z * farRange) * .6)
+        line(x, y, tip.x, tip.y, tint + '55', ember ? 8 : 5)
+        line(x, y, tip.x, tip.y, tint, ember ? 3 : 1.5)
+        glow(tip.x, tip.y, (ember ? 29 : 14) * z, tint, .65)
+        fill(tip.x, tip.y, 3, ivory)
+        if (ember) arc(b.x, b.y, (3 + phase * 15) * z, tint, 2)
+        for (const point of e.shot.chains ?? []) {
+          const chain = at(point)
+          line(b.x, b.y, chain.x, chain.y, tint, 1.5)
+          arc(chain.x, chain.y, 7 * z, tint)
+        }
+        c.restore()
+      }
     }
   }
   if (aim) {

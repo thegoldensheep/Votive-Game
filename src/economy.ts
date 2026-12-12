@@ -15,20 +15,36 @@ import {
   spawn,
   uid,
 } from './model'
-import { buildings as defs, goods } from './data'
+import { buildings as defs, canMine, goods } from './data'
 import { codes, consume, count, covers, put, record, spend, take } from './stock'
 import { bonus, blessed, haste, onBuild, onBirth, onReceipt, onBatch } from './civic'
+import { payMana, shipBirthCost, starterMine, workMana } from './mana'
 import { solar, rift, transit } from './regions'
+import { direct } from './direct'
 
 export const recipes: Record<string, { g: Good; input: Cost; time: number }> = {
   foundry: { g: 'A', input: { O: 4 }, time: 8 },
   condenser: { g: 'K', input: { I: 3 }, time: 8 },
-  fabricator: { g: 'B', input: { A: 2, X: 1 }, time: 12 },
+  mill: { g: 'W', input: { C: 4 }, time: 8 },
+  fabricator: { g: 'B', input: { A: 1, W: 1, X: 1 }, time: 12 },
   plant: { g: 'E', input: { F: 2, K: 1, B: 1 }, time: 16 },
+  forge: { g: 'T', input: { A: 2, F: 1, K: 1 }, time: 12 },
   collector: { g: 'F', input: {}, time: 10 },
 }
-const limits: Record<Good, number> = { O: 32, A: 14, K: 12, B: 10, I: 9, X: 6, F: 8, E: 6 }
-const improve = { A: 4, B: 2 }
+// Expand demand for downstream goods before rounding any shared intermediate.
+export const productionOrder = Object.keys(recipes)
+  .filter((type) => Object.keys(recipes[type].input).length)
+  .sort((a, b) => codes.indexOf(recipes[b].g) - codes.indexOf(recipes[a].g))
+const limits: Record<Good, number> = {
+  O: 32, A: 14, K: 12, B: 10, I: 9, X: 6, F: 8, E: 6, C: 0, W: 4, R: 0, Z: 0, T: 0,
+}
+export const refits: Record<'rapid' | 'buffer', Cost> = {
+  rapid: { A: 2, B: 2, R: 2 },
+  buffer: { A: 2, B: 2, Z: 2 },
+}
+// Imported sites and pending refits keep the price accepted in their original world.
+export const constructionCost = (b: E): Cost => b.constructionCost ?? defs[b.type].cost
+export const refitCost = (b: E): Cost => b.refitCost ?? refits[b.upgrading as keyof typeof refits]
 const defaults = { Mine: 2, Haul: 2, Build: 2, Operate: 2, Repair: 2, Research: 2, Pray: 0, Recover: 2 }
 export const jobs = (city: E): Record<string, number> => (city.jobs ??= { ...defaults })
 export const local = (u: E) =>
@@ -36,13 +52,14 @@ export const local = (u: E) =>
   ['auto', 'mine', 'haul', 'build', 'operate', 'recover'].includes(u.role) &&
   !u.service &&
   !u.dead
-const store = (b: E) => b.kind === 'building' && b.built && !b.dead && defs[b.type]?.storage > 0
+export const canDirect = (u: E) => local(u) && !u.draft && !u.nextPost
+export const store = (b: E) => b.kind === 'building' && b.built && !b.dead && defs[b.type]?.storage > 0
 const rate = (w: World, e: E) => (e.owner === 'p' ? 1 : w.productivity)
 const alive = (w: World, e: E) => w.factions[e.owner]?.state === 'Alive'
 const unit = (w: World, id?: ID) => (id ? w.entities[id] : undefined)
 const here = (e: E, city: E) => e.home === city.id && e.owner === city.owner
-const locked = (b: E, g: Good) =>
-  (b.request?.[g] || 0) + (b.routeHold?.[g] || 0) + (b.upgrading ? (improve as Cost)[g] || 0 : 0)
+export const locked = (b: E, g: Good) =>
+  (b.request?.[g] || 0) + (b.routeHold?.[g] || 0) + (b.upgrading ? refitCost(b)[g] || 0 : 0)
 const entries = (c: Cost) => Object.entries(c) as [Good, number][]
 function resident(w: World, city: E) {
   return live(w, city.owner).filter((e) => here(e, city))
@@ -92,6 +109,7 @@ function cache(w: World, u: E, lots: Inventory) {
     })
 }
 export function drop(w: World, u: E) {
+  delete u.manual
   release(u)
   cache(w, u, u.inv.splice(0))
 }
@@ -212,8 +230,9 @@ function report(w: World, b: E, kind: string, inv: Inventory = []) {
   while (rates.length && rates[0].tick < w.tick - 2400) rates.shift()
 }
 export function complete(w: World, b: E, builder: E) {
-  const lots = consume(b.inv, defs[b.type].cost)
+  const lots = consume(b.inv, constructionCost(b))
   if (!lots) return
+  delete b.constructionCost
   b.installed = lots
   b.built = true
   b.completed = w.tick
@@ -243,6 +262,9 @@ export function birth(w: World, u: E) {
   if (!home) return 'Return to a service area'
   if (beds(w, home) < 1) return 'No open bed · add a habitat'
   if (available(w, u, 'O') < 8) return 'Need 8 unreserved ore here'
+  if (ship && !payMana(f, shipBirthCost(f), home.id === f.temple))
+    return 'Need 8 mana · assign temple prayer or rekindle'
+  if (ship) delete f.kindling
   // Spend own mining first to preserve the colony's independent start.
   u.inv.sort((a, b) => Number(b.origin === home.id && b.local) - Number(a.origin === home.id && a.local))
   const inputs = spend(w, u.inv, { O: 8 }, 'Birth · ' + u.id)!
@@ -260,6 +282,8 @@ function fabricate(w: World, u: E) {
   fab.progress += rate(w, u)
   if (fab.progress < fab.duration) return
   const f = w.factions[u.owner]
+  delete f.kindling
+  delete f.recalling
   const index = (f.populationBirths = (f.populationBirths ?? 0) + 1)
   const dot = spawn(w, {
     kind: 'dot',
@@ -340,7 +364,12 @@ function power(w: World, buildings: E[]) {
   }
   for (const e of pending) e.generation = 0
 }
-const space = (b: E, f: Faction) => 2 * (2 * (b.upgrade === 'buffer' ? 2 : 1) + bonus(f, 'i3'))
+export const outputSpace = (f: Faction, buffer: boolean) => 2 * ((buffer ? 4 : 2) + bonus(f, 'i3'))
+export function cycleTicks(f: Faction, type: string, accelerated: boolean) {
+  const { g, time } = recipes[type]
+  const reduction = g === 'A' ? bonus(f, 'i2') : g === 'E' ? bonus(f, 'i4') : 0
+  return Math.ceil(time * 20 * (accelerated ? 0.75 : 1) * (1 - reduction / 100))
+}
 function blocked(w: World, b: E, f: Faction) {
   const r = recipes[b.type]
   if (b.paused) return 'Paused'
@@ -348,9 +377,9 @@ function blocked(w: World, b: E, f: Faction) {
   if (b.type === 'collector' && !rift(w, b)) return 'Waiting for flux bloom'
   if (b.cycle) return ''
   if (!b.want) return 'Target met'
-  if (count(b.inv, r.g) + 2 > space(b, f)) return 'Output full · assign Haul or add a depot'
+  if (count(b.inv, r.g) + 2 > outputSpace(f, b.upgrade === 'buffer')) return 'Output full · assign Haul or add a depot'
   for (const [g, n] of entries(r.input)) {
-    const need = n - count(b.inv, g) + (b.upgrading ? (improve as Cost)[g] || 0 : 0)
+    const need = n - count(b.inv, g) + (b.upgrading ? refitCost(b)[g] || 0 : 0)
     if (need > 0) return 'Waiting for ' + need + ' ' + goods[g]
   }
   return ''
@@ -368,7 +397,10 @@ function process(w: World, b: E) {
   if (why || !op) {
     b.status = why
     if (why !== 'Target met') report(w, b, 'blocked')
-    if (op?.task?.dest === b.id && op.role === 'operate') release(op)
+    if (op?.task?.dest === b.id && op.role === 'operate') {
+      if (op.manual) op.status = why
+      else release(op)
+    }
     return
   }
   if (!b.cycle) {
@@ -388,10 +420,9 @@ function process(w: World, b: E) {
         cooled = true
       }
     }
-    const reduction = g === 'A' ? bonus(f, 'i2') : g === 'E' ? bonus(f, 'i4') : 0
     b.cycle = {
       progress: 0,
-      duration: Math.ceil(recipe.time * 20 * (rapid || cooled ? 0.75 : 1) * (1 - reduction / 100)),
+      duration: cycleTicks(f, b.type, rapid || cooled),
       inputs,
       rapid,
       cooled,
@@ -419,7 +450,7 @@ function process(w: World, b: E) {
   delete b.cycle
   // Keep an uninterrupted operator at the line until the line actually
   // blocks or the labor policy changes.
-  if (blocked(w, b, f) || !jobs(w.entities[b.home]).Operate || op.draft) {
+  if (!op.manual && (blocked(w, b, f) || !jobs(w.entities[b.home]).Operate || op.draft)) {
     delete b.operator
     release(op)
   }
@@ -452,6 +483,9 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
     stock: Cost = {},
     goals: Cost = { ...limits }
   for (const b of stores) remaining[b.id] = free(b)
+  // Leave room for requested crystal deliveries in a single 80-unit temple.
+  if (f.age >= 2 && stores.length === 1 && stores[0].type === 'temple')
+    Object.assign(goals, { O: 16, K: 6, I: 6, X: 4, B: 6, F: 4, E: 4 })
   const add = (c: Cost, g: Good, n: number) => (c[g] = (c[g] || 0) + n)
   function book(u: E, t: Task) {
     const { dest, phase, g, n, src } = t
@@ -470,7 +504,15 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
     }
     if (dest in remaining) remaining[dest] -= n
   }
-  for (const u of crew) if (u.task) book(u, u.task)
+  for (const u of crew) {
+    if (!u.task) continue
+    book(u, u.task)
+    // An ordered rare good en route to free storage is already supplied.
+    // Reserved deliveries were counted against their destination's deficit.
+    const { phase, dest, g } = u.task
+    if (phase === 'deliver' && dest in remaining && ['R', 'Z', 'T'].includes(g) &&
+        !locked(w.entities[dest], g)) add(stock, g, count(u.inv, g))
+  }
   const claimed = (b: E, g: Good) => incoming[b.id]?.[g] || 0
   const freeAt = (b: E, g: Good) => count(b.inv, g) - (outgoing[b.id]?.[g] || 0)
   for (const b of sources) {
@@ -514,7 +556,7 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
   }
   for (const b of sites) {
     if (!b.built) {
-      const cost = defs[b.type].cost
+      const cost = constructionCost(b)
       if (covers(b.inv, cost)) {
         b.status = 'Construction · ' + (occupied[b.id] || 0) + ' building'
         for (let i = occupied[b.id] || 0; i < 3; i++)
@@ -528,7 +570,7 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
     }
     if (b === city && b.built && count(b.inv, 'O') < 8) request(b, { O: 8 }, 34)
     if (b.request) request(b, b.request, 75, b.type === 'assembly' && !!b.local)
-    if (b.upgrading) request(b, improve, 75)
+    if (b.upgrading) request(b, refitCost(b), 75)
     if (b.type === 'workshop') request(b, { O: 8 }, 45)
     if (store(b) && b.target)
       for (const g of codes) {
@@ -548,16 +590,24 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
       g = recipe.g,
       band = b.target?.[g]
     const have = stock[g] || 0
-    const upper = band?.[1] ?? goals[g]!
+    // A default target can fill while coolant is still being hauled. Finish
+    // the player's three cooled batches for Coordination, keeping explicit
+    // target bands authoritative and never forcing uncooled surplus batches.
+    const provingCooling = !band && b.cool && g === 'A' && b.upgrade !== 'rapid' &&
+      f.age === 2 && (f.proof?.cooled?.length ?? 0) < 3
+    const cooled = b.cooled || count(b.inv, 'K')
+    const upper = band?.[1] ?? Math.max(goals[g]!, provingCooling && cooled && !b.cycle ? have + 2 : 0)
     const low = band?.[0] ?? upper
     if (!b.want && have < low) b.want = true
     else if (have >= upper) b.want = false
     if (b.want) {
+      const batches = g === 'T' ? Math.min(3, Math.ceil((upper - have) / 2)) : 3
       for (const [input, n] of entries(recipe.input)) {
-        request(b, { [input]: n * 3 }, count(b.inv, input) < n ? 70 : 32)
+        request(b, { [input]: n * batches }, count(b.inv, input) < n ? 70 : 32)
       }
-      if (b.cool && b.type === 'foundry' && b.upgrade !== 'rapid') request(b, { K: 2 }, 42)
     }
+    if ((b.want || provingCooling) && b.cool && b.type === 'foundry' && b.upgrade !== 'rapid')
+      request(b, { K: 2 }, 42)
     if (!occupied[b.id] && !blocked(w, b, f))
       offers.push({ job: 'Operate', target: b, score: 71 + b.priority * 4 })
   }
@@ -581,7 +631,7 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
         })
     }
   }
-  const idle = crew.filter((u) => local(u) && !u.task && (!u.draft || u.inv.length))
+  const idle = crew.filter((u) => local(u) && !u.manual && !u.task && (!u.draft || u.inv.length))
   for (const u of idle)
     if (u.inv.length) {
       const g = u.inv[0].g,
@@ -590,8 +640,8 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
       if (target) offers.push({ job: 'Haul', target, g, n, score: 200, only: u })
       else u.status = 'Storage full · add a depot'
     }
-  for (const g of ['O', 'I', 'X'] as Good[]) {
-    if (g === 'X' && f.age < 2) continue
+  for (const g of ['O', 'I', 'X', 'C', 'R', 'Z'] as Good[]) {
+    if (!canMine(g, f.age)) continue
     const first = g === 'O' ? idle.find((u) => u.firstTrip && !u.inv.length) : undefined
     const fields = deposits.filter((d) => d.type === g)
     if (!fields.length) continue
@@ -604,7 +654,7 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
     )
     let need = (goals[g] || 0) - (stock[g] || 0) - pending - (first ? 4 : 0)
     if (
-      g !== 'O' &&
+      (g === 'I' || g === 'X') &&
       (stock.O || 0) < 8 &&
       !sites.some((b) => b.type === (g === 'I' ? 'condenser' : 'fabricator'))
     )
@@ -648,20 +698,23 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
     (policy[o.job] || 0) * 60 +
     Math.min(110, Math.max(0, (w.tick - (since[key(o)] ?? w.tick) - 1200) / 20))
   offers.sort((a, b) => value(b) - value(a))
+  // The reserve protects flexible staff. Workers dedicated to a job should
+  // take matching posts first, even when all remaining free workers are held.
+  let flexible = idle.filter((d) => !d.pinJob && !d.inv.length && !d.draft).length
   for (const offer of offers) {
     const { target, src, g, job, only } = offer
-    if ((!policy[job] && !only?.inv.length) || (!only && idle.length <= (city.reserve || 0))) continue
+    if (!policy[job] && !only?.inv.length) continue
     let best = Infinity,
       u: E | undefined
     for (const d of idle) {
       if (
         (only && d !== only) ||
         (!only && (d.inv.length || d.firstTrip)) ||
-        (!only && d.pinJob && d.pinJob !== job)
+        (!only && (d.pinJob ? d.pinJob !== job : flexible <= (city.reserve || 0)))
       )
         continue
       const distance = dist(d, src || target)
-      if (distance < best) {
+      if (!u || (d.pinJob && !u.pinJob) || (!!d.pinJob === !!u.pinJob && distance < best)) {
         best = distance
         u = d
       }
@@ -692,6 +745,7 @@ function plan(w: World, city: E, places: E[], crew: E[], rocks: E[]) {
               ? 'pick'
               : 'deliver'
     delete since[key(offer)]
+    if (!u.pinJob && !u.inv.length && !u.draft) flexible--
     u.role = job.toLowerCase()
     u.task = { phase, src: src?.id, dest: target.id, g, n, progress: 0 }
     book(u, u.task)
@@ -794,6 +848,7 @@ function drive(w: World, u: E) {
     target.dead ||
     target.paused ||
     b.owner !== u.owner ||
+    (u.manual?.kind === 'build' && u.manual.target === b.id && b.built) ||
     (!ship && u.draft && !u.inv.length)
   ) {
     release(u)
@@ -810,12 +865,15 @@ function drive(w: World, u: E) {
       deliver: 'Unloading at ',
       operate: 'Operating ',
     }[t.phase] + target.name
+  const starter = ship && !!f.kindling && t.phase === 'mine' && starterMine(w, f, src)
+  if (ship && u.automatic && f.charge <= 20) return release(u)
+  if (ship && d > range + .0001 && !workMana(f, u, .5 / 20, starter)) return
   if (ship) u.speed = Math.min(speed, (u.speed || 0) + 20, Math.sqrt(Math.max(0, d - range) * 720))
   if (ship ? !move(u, target, Math.max(12, u.speed), range) : !approach(w, u, target, speed, range)) return
   u.lastPort = target.id
   if (ship) u.speed = 0
   if (t.phase === 'build') {
-    if (b.built || !covers(b.inv, defs[b.type].cost)) {
+    if (b.built || !covers(b.inv, constructionCost(b))) {
       release(u)
       return
     }
@@ -826,6 +884,10 @@ function drive(w: World, u: E) {
     const effort = [1, 0.7, 0.4][b.helpers++] || 0
     if (!effort) {
       release(u)
+      return
+    }
+    if (ship && !workMana(f, u, 1 / 20)) {
+      b.helpers--
       return
     }
     b.work = (b.work || 0) + effort * rate(w, b) * haste(w, u, true)
@@ -856,8 +918,12 @@ function drive(w: World, u: E) {
       (ship ? 2 : 1) *
       rate(w, u) *
       (ship ? 1 : haste(w, u)) *
-      (g === 'X' ? 0.5 * (1 + bonus(f, 's2') / 100) : 1)
+      (g === 'X' || g === 'R' || g === 'Z' ? 0.5 * (1 + bonus(f, 's2') / 100) : 1)
     if (t.progress >= 20) {
+      if (ship && !workMana(f, u, 1, starter)) {
+        t.progress = 19
+        return
+      }
       t.progress -= 20
       src.stock--
       src.extracted = (src.extracted || 0) + 1
@@ -865,12 +931,20 @@ function drive(w: World, u: E) {
       const lot = [{ owner: u.owner, origin: u.home, local: true, g, n: 1, source: src.id }]
       put(u.inv, lot)
       record(w, lot, 'extracted', u.id)
+      if (starter && count(u.inv, 'O') >= 8) {
+        release(u)
+        u.status = 'Ready · create your first dot'
+      }
       if (!ship && count(u.inv, g) >= t.n) {
         t.phase = 'deliver'
         t.progress = 0
       }
     }
   } else if (t.phase === 'pick' && src) {
+    if (ship && f.charge < 1) {
+      u.status = 'Loading needs 1 mana'
+      return
+    }
     if (!dock(w, u, src, t)) return
     const g = t.g!
     const localOnly = b.local && (b.type === 'assembly' || g === 'A' || g === 'O')
@@ -884,6 +958,7 @@ function drive(w: World, u: E) {
       release(u)
       return
     }
+    if (ship) payMana(f, 1)
     put(u.inv, lots)
     if (recipes[src.type]?.g === g && !src.firstCarrier) src.firstCarrier = u.id
     if (src.kind === 'cache' && !src.inv.length) src.dead = true
@@ -896,15 +971,22 @@ function drive(w: World, u: E) {
     t.phase = 'deliver'
     t.progress = 0
   } else if (t.phase === 'deliver') {
+    if (ship && f.charge < 1) {
+      u.status = 'Unloading needs 1 mana'
+      return
+    }
     if (!dock(w, u, b, t)) return
+    const held = ship ? count(u.inv) : 0
     for (const g of t.g ? [t.g] : codes) {
       let n = count(u.inv, g)
+      if (u.manual) n = Math.min(n, t.n)
       if (store(b)) n = Math.min(n, free(b))
-      else if (!b.built) n = Math.min(n, (defs[b.type].cost[g] || 0) - count(b.inv, g))
+      else if (!b.built) n = Math.min(n, (constructionCost(b)[g] || 0) - count(b.inv, g))
       else if (ship || (!b.request && !recipes[b.type] && !b.upgrading && b.type !== 'workshop')) n = 0
       if (n > 0) receive(w, u, b, g, n)
     }
-    if (ship && !b.built && covers(b.inv, defs[b.type].cost)) {
+    if (ship && count(u.inv) < held) payMana(f, 1)
+    if (ship && !b.built && covers(b.inv, constructionCost(b))) {
       t.phase = 'build'
       t.g = undefined
       t.n = 0
@@ -923,7 +1005,21 @@ export function tickEconomy(w: World) {
     const own = all.filter((e) => e.owner === f.id)
     const buildings = own.filter((b) => b.kind === 'building' && b.built)
     const crew = own.filter((u) => local(u) || (u.kind === 'god' && f.state === 'Alive'))
+    // Install before allocating power. Running batches keep their original draw.
+    for (const b of buildings) {
+      if (!b.upgrading || b.paused || !recipes[b.type]) continue
+      const parts = consume(b.inv, refitCost(b))
+      if (!parts) continue
+      put((b.installed ??= []), parts)
+      b.upgrade = b.upgrading
+      delete b.upgrading
+      delete b.refitCost
+      const name = b.upgrade === 'buffer' ? 'Buffer bay' : 'Rapid line'
+      if (f.id === 'p') log(w, b.name + ' · ' + name + ' installed', b.id, 'build')
+    }
     power(w, buildings)
+    for (const u of crew)
+      if (u.manual && !u.task && (u.manual.kind === 'move' || planning)) direct(w, u)
     if (planning)
       for (const city of buildings)
         if (city.type === 'temple' || city.type === 'hub') {
@@ -932,20 +1028,18 @@ export function tickEconomy(w: World) {
             w,
             city,
             places,
-            crew.filter((u) => u.home === city.id),
+            // Manually directed workers may be helping a different settlement.
+            crew.filter((u) => (u.manual && u.task ? w.entities[u.task.dest]?.home : u.home) === city.id),
             rocks,
           )
         }
-    for (const u of crew) if (u.task) drive(w, u)
-    for (const b of buildings) {
-      if (!recipes[b.type]) continue
-      if (b.upgrading && covers(b.inv, improve)) {
-        put((b.installed ??= []), consume(b.inv, improve)!)
-        b.upgrade = b.upgrading
-        delete b.upgrading
-      }
-      process(w, b)
+    for (const u of crew) {
+      if (!u.task) continue
+      drive(w, u)
+      // A completed trip can reserve the next leg now, without moving twice.
+      if (u.manual && !u.task) direct(w, u)
     }
+    for (const b of buildings) if (recipes[b.type]) process(w, b)
     for (const e of own) if (e.fab) fabricate(w, e)
   }
 }
@@ -981,8 +1075,7 @@ export function cmdEconomy(w: World, f: Faction, a: string, p: any): string | un
       e.kind !== 'resource' ||
       e.dead ||
       !e.surveyed?.[f.id] ||
-      e.type === 'F' ||
-      (e.type === 'X' && f.age < 2)
+      !canMine(e.type, f.age)
     )
       return 'Select a surveyed, accessible deposit'
     if (count(ship.inv) >= capacity(w, ship)) return 'Hold full · unload or create a dot'
@@ -1017,11 +1110,15 @@ export function cmdEconomy(w: World, f: Faction, a: string, p: any): string | un
   if (a === 'birth') return birth(w, e)
   if (a === 'stop') {
     if (e !== ship && !local(e)) return 'Release from service first'
+    delete e.manual
     release(e)
     return ''
   }
   if (a === 'pinJob') {
-    if (!local(e) || (p.value && !(p.value in defaults))) return 'Select a civilian and a job'
+    if (!local(e) || e.draft || (p.value && !Object.hasOwn(defaults, p.value)))
+      return 'Select a civilian and a job'
+    delete e.manual
+    delete e.nextPost
     e.pinJob = p.value || undefined
     if (!e.inv.length) release(e)
     return ''
@@ -1037,7 +1134,7 @@ export function cmdEconomy(w: World, f: Faction, a: string, p: any): string | un
   if (a === 'cancel') return cancel(w, e)
   if (a === 'assist') {
     if (e.built || e.paused) return 'Choose an active site'
-    const cost = defs[e.type].cost
+    const cost = constructionCost(e)
     const ready = covers(e.inv, cost)
     if (!ready && !entries(cost).some(([g, n]) => count(e.inv, g) < n && count(ship.inv, g)))
       return 'Mine or load needed materials aboard first'
@@ -1055,7 +1152,7 @@ export function cmdEconomy(w: World, f: Faction, a: string, p: any): string | un
       jobs(e)[p.job] = value
       if (!value)
         for (const u of resident(w, e))
-          if (local(u) && u.role === p.job.toLowerCase() && !u.inv.length) release(u)
+          if (local(u) && !u.manual && u.role === p.job.toLowerCase() && !u.inv.length) release(u)
     }
     return ''
   }
@@ -1066,6 +1163,7 @@ export function cmdEconomy(w: World, f: Faction, a: string, p: any): string | un
   else if (
     a === 'upgrade' &&
     f.age >= 3 &&
+    e.built &&
     recipes[e.type] &&
     e.type !== 'collector' &&
     ['rapid', 'buffer'].includes(p.value) &&

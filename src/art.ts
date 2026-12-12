@@ -12,8 +12,20 @@ export let W = 0,
   H = 0,
   D = 1
 export function resize() {
-  W = innerWidth
-  H = innerHeight
+  const viewport = window.visualViewport
+  const root = document.documentElement.style
+  // Layout CSS tracks rotation even on WebKit builds that deliver stale
+  // visual viewport sizes in the first resize event. Override for the IME.
+  const keyboard = document.activeElement?.matches('input, textarea')
+  const magnified = viewport && Math.abs(viewport.scale - 1) > 0.01
+  root.setProperty('--view-height', viewport && (keyboard || magnified) ? viewport.height + 'px' : '100dvh')
+  root.setProperty('--view-width', viewport && magnified ? viewport.width + 'px' : '100%')
+  root.setProperty('--view-top', (viewport?.offsetTop ?? 0) + 'px')
+  root.setProperty('--view-left', (viewport?.offsetLeft ?? 0) + 'px')
+  const rect = canvas.getBoundingClientRect()
+  if (W === rect.width && H === rect.height && D === Math.min(3, devicePixelRatio || 1)) return
+  W = rect.width
+  H = rect.height
   D = Math.min(3, devicePixelRatio || 1)
   canvas.width = Math.round(W * D)
   canvas.height = Math.round(H * D)

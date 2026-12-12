@@ -10,8 +10,8 @@ Votive is a single-player, real-time settlement game. Every cargo load has a car
 
 Start **New Universe** and choose a color. Enter `candle` for the map used in the progression study, or keep the generated seed. To learn in peace, set rival aggression to zero. Productivity and resource abundance are independent.
 
-1. **Give someone a name.** Select the gray ore seam to the right of the temple. At eight ore aboard, choose **Create dot**. The star button follows your first worker. Watch it deliver four ore to First Light. Find it in **Civilization → People** to rename it and inspect its record. G returns to your god.
-2. **Get a foundry running.** Make more workers. Choose a depot for shorter mining trips or a habitat for more beds. Place solar and a foundry close together, near stock. Workers supply and build the outlines. A working line needs an operator, carriers and more than one long-distance miner. Select the foundry to see its first constraint. Use **Labor** to shift priorities.
+1. **Give someone a name.** Tap the iron seam to the right of the temple. Once the ship holds eight ore, choose **Create dot**. Fabrication also costs eight mana. Use the star button to follow your first worker and watch it deliver four ore to First Light. Find it in **Civilization → People** to rename it and inspect its record. G returns to your god.
+2. **Get a foundry running.** Make more workers. Choose a depot for shorter mining trips or a habitat for more beds. Place solar and a foundry close together, near stock. Workers supply and build the outlines. A working line needs an operator, carriers and more than one long-distance miner. Select the foundry to see its first constraint. Tap the people count to open **Labor**. Use + and − to assign workers, including one to prayer when you need mana.
 3. **Choose how to advance.** Open **Ages**. Industry requires two worker-produced alloy batches delivered by dots, an autonomous temple ore receipt, and a depot, habitat or relay. For Coordination, survey crystal, harvest ice and make coolant. Try cooled smelting, research or a first blessing. The alternative you finish first counts automatically.
 4. **Build a second home.** In **Explore**, survey renewable ore well beyond the capital. A trade dock can stage the hub manifest before Expansion. Send a pioneer and carriers. The hub needs 48 ore, 24 alloy, 8 coolant and 8 circuits. Once it opens, let it mine and fabricate locally. A locally supplied support building or useful imports consumed by two batches can prove the final alternative.
 5. **Form a company.** Build and power a training ground. Use **Companies** to see whom you can spare. Choose an objective, stance and map target, then confirm. Demobilized veterans keep their identity and experience.
@@ -19,9 +19,37 @@ Start **New Universe** and choose a color. Enter `candle` for the map used in th
 
 There is no compulsory ending after Constellation. Keep growing, revisit a worker or build the Meridian Array, Pilgrim Way and Archive of Colors.
 
+### Command a dot
+
+Tap a dot to see its role, health, cargo and current task. Tap open space to move and hold, a surveyed seam to mine and deliver repeatedly, an unfinished site to supply and build it, or a vacant processor to operate it. Tap a store to unload. **Auto** returns the dot to work. **Release** frees a civilian from a post. Give soldiers orders through **Company**. Tap the name on the compact card for the full record.
+
+To grow automatically, select a workshop and turn on **Auto-create dots**. Set **Residents** or use **Fill beds**, then set an iron reserve under **Keep ore**. Workshops share a settlement target and count births already underway.
+
+### Prayer and spells
+
+Switching to a dot puts the god on autopilot. It finishes its order, helps near home, defends the temple and retreats for repairs at 40% health. Select the god for close combat. Tap an enemy to focus fire. Ember Strike costs eight mana inside 30 units. Tide Bolt costs five and loses damage with distance out to 95 units. **Research** offers an upgrade to each school in every age from II to V.
+
+Flight costs half a mana per second. Mining costs one per unit, a cargo transfer costs one, construction costs one per second and a survey costs three. Tap the mana gauge to manage prayer. One dot at the temple restores two mana per second. Two, three and four dots restore a total of three, three and a half and four respectively. A powered Conduit adds 25%. Temple reservoirs raise the cap from 100 to 125 and then 150.
+
+With less than 20 mana, no living dots and no birth underway, **Rekindle** tows the god home with up to eight iron ore. Extra cargo remains behind as salvage. The emergency allowance only covers getting nearby iron and restarting the first worker.
+
+### Follow the materials
+
+New capitals start near twelve deposits. Open a material from **Stores** or a construction shortage to see sources, recipes and uses. Workers move the inputs and run powered production lines automatically.
+
+| Age | What to try |
+| --- | --- |
+| I | Smelt iron ore into alloy and condense ice into coolant. |
+| II | Draw copper wire at the wire mill. Combine wire, alloy and clear crystal to fabricate circuits. |
+| III | Use Ember for faster production or close spells. Spend Tide on larger buffers, mana reserves or ranged spells. |
+| IV | Send alloy, flux and coolant to the star forge for Starsteel. |
+| V | Use Starsteel and rare crystals for advanced buildings, then supply enduring works. |
+
 ### Controls and saves
 
-Drag to pan. Scroll or pinch to zoom at the pointer. Select empty space to fly while the god is selected. Use the focus control for home, your god and favorites. On a phone, select a build site and confirm. Drag the ghost to position it above your finger. On desktop, click to place, or press Escape to cancel. B opens Build, G focuses the god, H focuses home and Space pauses. Click the clock to change speed or review pending orders. The settings panel includes key rebinding, text size, reduced motion, contrast, left-handed controls and three audio channels.
+Drag the map to pan. Scroll or pinch on the map to zoom. The overlay keeps its size. Select empty space to fly while the god is selected. Use the focus control for home, your god and favorites. On a phone, select a build site and confirm. Drag the ghost to position it above your finger. On desktop, click to place, or press Escape to cancel. B opens Build, G focuses the god, H focuses home and Space pauses. Click the clock to change speed or review pending orders. The settings panel includes key rebinding, text size, reduced motion, contrast, left-handed controls and three audio channels.
+
+Version 1 worlds open in version 2 with existing cargo, production progress and accepted construction prices preserved. Export a backup before trying the new build. Older builds cannot open version 2 saves.
 
 Worlds live in IndexedDB in the current browser profile and origin. There is no server account or offline advancement. **Menu → Saved Worlds** provides export, import and earlier versions. Each slot keeps up to three automatic revisions and two manual revisions. Restoring an older copy creates a new timeline. Export before switching browsers, domains or devices, or clearing site data. Another tab can hold the writer lock. Close it and reopen the world to resume.
 
@@ -42,7 +70,12 @@ The development server defaults to http://localhost:5173. Build runs strict Type
 With the development server running, use the following checks in a second terminal. The browser scripts use Playwright. For a nonstandard Chromium path set both `CHROMIUM` and `CHROMIUM_PATH`.
 
 ```sh
+npx playwright install --with-deps chromium webkit
 node tests/browser.mjs
+node tests/viewport-browser.mjs
+node tests/direct-browser.mjs
+WEBKIT=1 node tests/direct-browser.mjs
+node tests/buildings-browser.mjs
 node tests/steward-browser.mjs
 node tests/archive-browser.mjs
 node tests/archive-ui.mjs
@@ -60,8 +93,9 @@ See [PLAYTEST.md](PLAYTEST.md) and [the raw measurements](playtest.csv) for seed
 | Concern | Files |
 | --- | --- |
 | World, commands and fixed steps | `src/model.ts`, `src/sim.ts`, `src/factions.ts` |
-| Buildings, resources, costs, beds and power | `src/data.ts`, `src/economy.ts` |
+| Buildings, resources, costs, beds and power | `src/data.ts`, `src/economy.ts`, `src/materialUI.ts` |
 | Inventory, split lots and physical accounting | `src/stock.ts` |
+| Direct orders, autopilot, mana and spells | `src/direct.ts`, `src/pilot.ts`, `src/mana.ts` |
 | Jobs, priorities and plans | `src/economy.ts`, `src/labor.ts`, `src/steward.ts` |
 | Civic proofs, research, blessings and enduring works | `src/civic.ts`, `src/discoveries.ts`, `src/civicPanel.ts` |
 | Terrain, sensing, routes and settlement | `src/regions.ts`, `src/vision.ts`, `src/frontier.ts`, `src/voyageUI.ts` |
@@ -73,7 +107,7 @@ The headless clock advances 20 ticks per simulated second. Direct commands are v
 
 ## Scope and remaining work
 
-- Automated openings advance much faster than the target pacing. The five-seed medians to Constellation span 17.24–25.23 simulated minutes. They measure immediate scripted decisions. Human onboarding, long-term balance, and how often people choose each route need playtesting.
+- Automated openings advance much faster than the target pacing. The five-seed medians to Constellation span 17.31–25.87 simulated minutes. They measure immediate scripted decisions. Human onboarding, long-term balance, and how often people choose each route need playtesting.
 - The renderer uses Canvas 2D in place of the suggested Phaser stack. Civilian travel uses direct approaches and dock queues. Trade supports waypoints and hazard comparisons. Dense traffic does not have general obstacle routing or full crowd avoidance. Company tactics and regional forecasts use local heuristics.
 - The map uses seeded chunks and absolute world coordinates. Untouched remote deposits can be evicted. Known sites and distant actors remain in memory and continue full simulation. Sprawling worlds can cost more CPU and storage over time. The optional diagnostics do not cover every pathfinding or draw statistic.
-- The browser checks use Chromium and emulated touch. Actual phone frame rates, a 30-minute rendered memory comparison, human ritual error rates, full accessibility review and real storage exhaustion remain unverified. Version 1 is the first save format. Unknown versions are rejected.
+- The browser checks use Chromium and WebKit with emulated touch. Actual phone frame rates, a 30-minute rendered memory comparison, human ritual error rates, full accessibility review and real storage exhaustion remain unverified. Unknown save versions are rejected.

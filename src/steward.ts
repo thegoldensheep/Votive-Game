@@ -1,5 +1,6 @@
 import { Entity, Faction, Good, ID, Point, World, dist, live, log, player } from './model'
 import { buildings, goods } from './data'
+import { materialDetails, materialLink, supply } from './materialUI'
 import { count } from './stock'
 import {
   available,
@@ -7,14 +8,23 @@ import {
   capacity,
   cmdEconomy,
   connected,
+  constructionCost,
+  cycleTicks,
   housing,
   jobs,
+  locked,
+  outputSpace,
   placement,
+  productionOrder,
   recipes,
+  refitCost,
+  refits,
   room,
   birth,
 } from './economy'
 import { bonus } from './civic'
+import { changeStaff, finishPost, workforce } from './labor'
+import { shipBirthCost } from './mana'
 import { numerals } from './discoveries'
 import { known, visible } from './vision'
 
@@ -31,7 +41,19 @@ const types = ['Mine', 'Haul', 'Build', 'Operate', 'Repair', 'Research', 'Pray',
 const names = ['Off', 'Low', 'Normal', 'High', 'Urgent']
 const raw = Object.keys(goods) as Good[]
 const roots = ['temple', 'hub']
-const processors = ['foundry', 'condenser', 'fabricator', 'plant']
+const planPower = (sites: Site[]) =>
+  sites.reduce((sum, s) => sum + (s.type === 'solar' ? -12 : buildings[s.type].power) + (s.desired === 'rapid' ? 2 : 0), 0)
+function planCost(sites: Site[]) {
+  const total: Partial<Record<Good, number>> = {}
+  for (const s of sites) {
+    const upgrade = s.desired === 'rapid' || s.desired === 'buffer' ? refits[s.desired] : {}
+    for (const g of raw) {
+      const n = (buildings[s.type].cost[g] ?? 0) + (upgrade[g] ?? 0)
+      if (n) total[g] = (total[g] ?? 0) + n
+    }
+  }
+  return labelCost(total)
+}
 const getPlans = (f: Faction): Plan[] => f.plans ?? []
 const getLimit = (f: Faction) => 3 + bonus(f, 'l5')
 const isRoot = (b: Entity) => roots.includes(b.type) && b.built && !b.dead
@@ -51,7 +73,7 @@ export function planDetail(w: World, f: Faction, index: number, p: Point) {
   const ready = sites.filter((e) => !e.error)
   const blocked = sites.find((e) => e.error)
   const stores = owned(w, f).filter((b) => b.built && buildings[b.type]?.storage)
-  const power = ready.reduce((sum, s) => sum + (s.type === 'solar' ? -12 : buildings[s.type].power), 0)
+  const power = planPower(ready)
   const times = ready
     .map((s) => nearest(s, [...stores]))
     .flatMap((r, i) => (r ? [dist(r, ready[i]) / 55] : []))
@@ -60,6 +82,30 @@ export function planDetail(w: World, f: Faction, index: number, p: Point) {
   return `<strong>${ready.length} / ${sites.length} valid · ${staff} posts</strong>
  <small>${power >= 0 ? power + ' power needed' : -power + ' spare power'} · average supply leg ${avg}s</small>
  ${blocked ? '<small class="warn">Omitting ' + (sites.length - ready.length) + ' · ' + esc(blocked.error) + '</small>' : ''}`
+}
+// A single settlement target includes soldiers, all pending fabricators and
+// births paid by the ship. Only physically available local goods count.
+function localCount(team: Entity[], city: Entity) {
+  const residents = team.filter((e) => e.kind === 'dot' && e.home === city.id).length
+  const pending = team.filter((e) => e.fab?.home === city.id).length
+  return { residents, pending, due: Math.max(0, (city.census || 0) - residents - pending) }
+}
+function autoBlock(w: World, b: Entity, city: Entity, team: Entity[]) {
+  if (b.paused) return 'Paused'
+  if (!b.powered) return 'Waiting for power'
+  if (b.fab) return 'Birth in progress'
+  if (!city.census) return 'Set a settlement target below'
+  if (!localCount(team, city).due) return 'Population target met or reserved'
+  if (beds(w, city) < 1) return 'No open beds · add a habitat'
+  const stock = (e: Entity) => Math.max(0, available(w, e, 'O') - locked(e, 'O'))
+  if (stock(b) < 8) return 'Waiting for 8 iron ore here'
+  if (city.keepOre) {
+    const free = team.filter((e) => e.kind === 'building' && e.home === city.id && e.built &&
+      !e.paused && (buildings[e.type]?.storage || (e.type === 'workshop' && e.autoBirth && e.powered)))
+      .reduce((n, e) => n + stock(e), 0)
+    if (free < 8 + city.keepOre) return 'Holding ' + city.keepOre + ' iron ore in reserve'
+  }
+  return ''
 }
 export function tickSteward(w: World) {
   if (w.tick % 20) return
@@ -89,11 +135,16 @@ export function tickSteward(w: World) {
     }
     rival.lastContact = w.tick
   }
+  // Recheck after every start so two powered workshops cannot claim the
+  // same vacancy. Prefer workshops over the local hub or temple.
+  for (const city of citizens.filter(isRoot)) {
+    if (!city.census) continue
+    const lines = citizens.filter((e) => e.type === 'workshop' && e.built && e.home === city.id && e.autoBirth)
+    for (const line of [...lines, city])
+      if (!autoBlock(w, line, city, citizens)) birth(w, line)
+  }
   for (const e of citizens) {
-    if (isRoot(e) && e.census > 0 && !e.paused && !e.fab && beds(w, e) > 0) {
-      const residents = citizens.filter((d) => d.home === e.id && d.kind === 'dot').length
-      if (residents < e.census && available(w, e, 'O') >= 8 + (e.keepOre ?? 0)) birth(w, e)
-    }
+    if (e.nextPost) finishPost(w, f, e)
     if (e.focusUntil && e.focusUntil <= w.tick) {
       e.priority = e.prevPriority ?? 2
       delete e.focusUntil
@@ -117,6 +168,8 @@ export function cmdSteward(w: World, f: Faction, a: string, p: any): string | un
       'copyJobs',
       'census',
       'keepOre',
+      'workforce',
+      'autoBirth',
       'resetBand',
     ].includes(a)
   )
@@ -168,12 +221,23 @@ export function cmdSteward(w: World, f: Faction, a: string, p: any): string | un
     if (b.restock) delete b.restock[p.g]
     return ''
   }
+  if (a === 'workforce') {
+    if (!isRoot(b)) return 'Choose a settlement.'
+    return changeStaff(w, f, b, p)
+  }
+  if (a === 'autoBirth') {
+    if (f.age < 2 || b.type !== 'workshop' || !b.built || typeof p.value !== 'boolean')
+      return 'Choose a completed workshop.'
+    b.autoBirth = p.value
+    return ''
+  }
   if (a === 'census' || a === 'keepOre') {
     if (f.age < 2 || !isRoot(b)) return 'Choose an operating hub or temple in Industry.'
     const n = Number(p.value)
     if (!Number.isSafeInteger(n) || n < 0 || n > 10000)
       return 'Enter a non-negative whole number up to 10,000.'
     b[a] = n
+    if (a === 'census' && b.type === 'hub') b.autoStart = false
     return ''
   }
   if (a === 'focusSite') {
@@ -211,7 +275,7 @@ export function cmdSteward(w: World, f: Faction, a: string, p: any): string | un
         local: e.local,
         cool: e.cool,
         targetBands: structuredClone(e.target),
-        desired: e.upgrading || e.upgrade,
+        desired: e.desired || e.upgrading || e.upgrade,
       }))
     if (!sites.length) return 'Select a cluster of structures other than a hub or temple.'
     plans.push({ name: plain(p.name) || b.name + ' district', sites })
@@ -285,46 +349,40 @@ export function placementDetail(w: World, f: Faction, type: string, p: Point) {
 }
 function catalog(u: UI) {
   const { f, w, city, view } = u
-  const stock = owned(w, f).filter(
-    (e) => e.kind === 'building' && e.built && (e.home === city.id || e === city),
+  const next = !!view.showNext && f.age < 5
+  const sites = owned(w, f).filter(
+    (e) => e.kind === 'building' && (e.home === city.id || e === city),
   )
   const freeStock = Object.fromEntries(
-    raw.map((g) => [
-      g,
-      stock.reduce(
-        (n, e) =>
-          n +
-          (buildings[e.type].storage || recipes[e.type]?.g === g
-            ? Math.max(0, available(w, e, g) - (e.request?.[g] ?? 0))
-            : 0),
-        0,
-      ),
-    ]),
+    raw.map((g) => [g, sites.reduce((n, e) => n + supply(w, e, g), 0)]),
   )
   const items = Object.entries(buildings).filter(
     ([type, b]) =>
-      !['temple', 'hub'].includes(type) && (view.showNext ? b.age === f.age + 1 : b.age <= f.age),
+      !roots.includes(type) && (next ? b.age === f.age + 1 : b.age <= f.age),
   )
-  const order =
-    stock.length === 1
-      ? ['depot', 'habitat', 'solar', 'foundry', 'relay']
-      : ['solar', 'foundry', 'depot', 'habitat', 'relay']
-  const existing = stock.map((e) => e.type)
-  const top = order.filter((t) => !existing.includes(t))
-  if (beds(w, city) <= 1) top.unshift('habitat')
-  items.sort(([a], [b]) => (top.includes(a) ? top.indexOf(a) : 10) - (top.includes(b) ? top.indexOf(b) : 10))
-  return `<div class="row">${set('showNext', false, 'All', !view.showNext)}${f.age < 5 ? set('showNext', true, 'Next age', !!view.showNext) : ''}${f.age >= 3 ? nav('Districts', 'plans') : ''}</div>
+  const order = [
+    ...(sites.length === 1 ? ['depot', 'habitat'] : []),
+    'solar', 'foundry', 'condenser', 'mill', 'fabricator',
+    ...(city.id === f.temple ? ['dock'] : []),
+    'collector', 'plant', 'accumulator', 'forge', 'assembly', 'observatory',
+  ]
+  const top = order.filter((type) => !sites.some((e) => e.type === type))
+  if (beds(w, city) <= 1 && !sites.some((e) => e.type === 'habitat' && !e.built)) top.unshift('habitat')
+  const rank = (type: string) => top.includes(type) ? top.indexOf(type) : 20 - buildings[type].age
+  items.sort(([a], [b]) => rank(a) - rank(b))
+  return `<div class="row">${set('showNext', false, 'All', !next)}${f.age < 5 ? set('showNext', true, 'Next age', next) : ''}${nav('Materials', 'materials')}${f.age >= 3 ? nav('Districts', 'plans') : ''}</div>
  <p>${esc(city.name)} · ${beds(w, city)} open beds. Blueprints wait for delivered goods.</p>
  <div>${items
    .map(([type, b]) => {
      const eligible = b.age <= f.age
      const button = `<button ${attr('aim', { action: 'place', params: { type }, label: b.name })} aria-label="Place ${esc(b.name)}">Place</button>`
-     const missing = raw.map((g) => Math.max(0, (b.cost[g] ?? 0) - freeStock[g]))
-     const deficit = raw.flatMap((g, i) =>
-       missing[i] > 0 ? [missing[i] + ' ' + goods[g].toLowerCase()] : [],
-     )
-     return `<div class="card"><div class="between"><strong>${b.name}</strong>${eligible ? button : '<small>' + numerals[b.age] + '</small>'}</div>
-  <p>${b.desc}</p><small>${labelCost(b.cost)} · ${b.time}s${b.power > 0 ? ' · ' + b.power + ' power' : ''}${eligible && deficit.length ? '<br>To source · ' + deficit.join(' · ') : ''}</small></div>`
+     const deficit = raw.filter((g) => (b.cost[g] ?? 0) > freeStock[g])
+     const short = (g: Good) => (b.cost[g]! - freeStock[g]) + ' ' + goods[g].toLowerCase()
+     const sources = deficit.map((g) => materialLink(g, short(g)))
+     const tier = b.age > 1 ? '<small class="' + (b.age === f.age ? 'good' : '') + '"> ' + numerals[b.age] + '</small>' : ''
+     return `<div class="card"><div class="between"><strong>${b.name}${tier}</strong>${eligible ? button : btn('Requirements', 'panel', { panel: 'ages', age: b.age })}</div>
+  <p>${b.desc}</p><small>${labelCost(b.cost)} · ${b.time}s${b.power > 0 ? ' · ' + b.power + ' power' : ''}</small>
+  ${eligible && deficit.length ? sheet('To source · ' + deficit.map(short).join(' · '), '<div class="row">' + sources.join('') + '</div>') : ''}</div>`
    })
    .join('')}</div>`
 }
@@ -352,24 +410,22 @@ function districts(u: UI) {
  <h3>Library · ${plans.length} / ${getLimit(f)}</h3>
  ${plans
    .map((p, index) => {
-     const power = p.sites.reduce((n, s) => n + (s.type === 'solar' ? -12 : buildings[s.type].power), 0)
-     const labor = p.sites.filter(
-       (s) => processors.includes(s.type) || s.type === 'hall' || s.type === 'collector',
-     ).length
+     const power = planPower(p.sites)
+     const labor = p.sites.filter((s) => recipes[s.type] || s.type === 'hall').length
      return `<div class="card"><strong>${esc(p.name)}</strong><p>${p.sites.map((s) => buildings[s.type].name).join(' → ')}</p>
+  <p>${planCost(p.sites)}</p>
   <small>${power > 0 ? power + ' draw' : -power + ' spare power'} · ${labor} posts</small>
   <div class="row">${aim('Place valid sites', 'plan', { index })}${btn('Delete', 'forgetPlan', { index })}</div></div>`
    })
    .join('')}`
 }
-function census(w: World, city: Entity) {
-  const residents = live(w, city.owner).filter((b) => b.home === city.id && b.kind === 'dot').length
+function census(w: World, city: Entity, inline = false) {
+  const { residents, pending, due: forecast } = localCount(live(w, city.owner), city)
   const field = (key: string, label: string) =>
     `<label class="between">${label}<input type="number" min="0" max="10000" value="${Number(city[key]) || 0}" ${attr(key, { target: city.id })}></label>`
-  const forecast = city.census ? Math.max(0, city.census - residents) : 0
-  return sheet(
-    city.census ? 'Auto birth · ' + residents + ' / ' + Number(city.census) : 'Auto birth · off',
-    '<p>Use 8 local ore per resident up to the target. Soldiers count toward it. Set zero to stop after this birth.</p>' +
+  const details =
+    `<p>Shared by ${esc(city.name)} and enabled workshops. 8 iron ore per dot. Soldiers count. ${pending} pending. Set zero to stop after current births.</p>` +
+      (inline ? btn('Fill beds · ' + housing(w, city), 'census', { target: city.id, value: housing(w, city) }) : '') +
       field('census', 'Residents') +
       field('keepOre', 'Keep ore') +
       (forecast
@@ -380,7 +436,10 @@ function census(w: World, city: Entity) {
           ' ore · ' +
           Math.max(0, forecast - beds(w, city)) +
           ' extra beds needed.</p>'
-        : ''),
+        : '')
+  return inline ? details : sheet(
+    city.census ? 'Auto birth · ' + residents + ' / ' + Number(city.census) : 'Auto birth · off',
+    details,
   )
 }
 function lab(u: UI) {
@@ -390,9 +449,10 @@ function lab(u: UI) {
   const city = e.owner === f.id && isRoot(e) ? e : isRoot(u.city) ? u.city : w.entities[f.temple]
   const population = list.filter((b) => b.kind === 'dot' && b.home === city.id)
   const policies = jobs(city)
-  return `<div class="row">${cities.map((c) => nav(c.name, 'labor', c.id)).join('')}</div>
- <h3>${esc(city.name)}</h3><p>${population.length} residents · ${beds(w, city)} open of ${housing(w, city)} beds</p>
- ${f.age >= 2 ? census(w, city) : ''}
+  return `${cities.length > 1 ? '<div class="row">' + cities.map((c) => nav(c.name, 'labor', c.id)).join('') + '</div>' : ''}
+ <small>${esc(city.name)} · ${population.length} ${population.length === 1 ? 'resident' : 'residents'} · ${beds(w, city)}/${housing(w, city)} beds free</small>
+ ${workforce(u, city, list)}
+ <details><summary>Automatic priorities</summary>
  ${types
    .filter((job) => job.toLowerCase().includes(q.toLowerCase()))
    .map((job) => {
@@ -401,12 +461,14 @@ function lab(u: UI) {
      return `<div class="between"><span>${job} · ${active.length}</span>${priority('jobs', { target: city.id, job }, job, policies[job], true)}</div>`
    })
    .join('')}
- <p>Finish committed loads first. Assign individual researchers and worshippers at the temple.</p>
  <label class="between">Keep in reserve<input type="number" min="0" max="${population.length}" value="${Number(city.reserve) || 0}" ${attr('reserve', { target: city.id })}></label>
- <div class="row">${nav('People', 'people')}${nav('Study', 'research')}${f.age >= 2 ? nav('Worship', 'worship') : ''}${cities
+ <div class="row">${cities
    .filter((c) => c !== city)
    .map((c) => btn('Copy from ' + c.name, 'copyJobs', { source: c.id, target: city.id }))
    .join('')}</div>
+ </details>
+ ${f.age >= 2 ? census(w, city) : ''}
+ <div class="row">${nav('Study', 'research')}${nav('Worship', 'worship')}${f.age >= 2 ? nav('Companies', 'army') : ''}</div>
  <h3>At home</h3>
  ${cities
    .map((c) => {
@@ -416,7 +478,7 @@ function lab(u: UI) {
        const n = storage.reduce((n, b) => n + available(w, b, g), 0)
        return n ? [n + ' ' + goods[g]] : []
      })
-     const workers = local.filter((d) => d.kind === 'dot' && d.role === 'auto' && !d.task)
+     const workers = local.filter((d) => d.kind === 'dot' && d.role === 'auto' && !d.task && !d.manual && !d.pinJob && !d.draft)
      return `<div class="card">${focus(c.name, c.id)}<p>${workers.length} idle · ${local.filter((d) => d.task?.phase === 'deliver').length} deliveries · ${local.filter((d) => d.kind === 'building' && !d.powered).length} unpowered</p>
  <small>${stock.join(' · ') || 'Stores empty'}</small></div>`
    })
@@ -445,7 +507,7 @@ function directory(u: UI) {
     (e) =>
       filter === 'All' ||
       filter === 'Memories' ||
-      (filter === 'Idle' && (/idle/i.test(e.status) || (e.role === 'auto' && people && !e.task))) ||
+      (filter === 'Idle' && !e.manual && !e.pinJob && !e.draft && (/idle/i.test(e.status) || (e.role === 'auto' && people && !e.task))) ||
       (filter === 'Blocked' &&
         (!e.powered || /blocked|wait|full|stalled|needs|missing|paused/i.test(e.status))) ||
       (filter === 'Threatened' && (e.hp < e.maxHp || /attack|danger|threat/i.test(e.status))) ||
@@ -497,7 +559,7 @@ function cargo(u: UI) {
   const lines = entries
     .map((g) => {
       const n = count(e.inv, g)
-      const reserved = Math.min(n, n - available(w, e, g) + (e.request?.[g] ?? 0))
+      const reserved = Math.min(n, n - available(w, e, g) + locked(e, g))
       return tab(goods[g], n + (reserved > 0 ? ' · ' + reserved + ' held' : ''))
     })
     .join('')
@@ -535,9 +597,11 @@ function birthUI(u: UI) {
   const ship = e.kind === 'god'
   const home = w.entities[e.home] || u.city
   const free = beds(w, home)
+  const cost = ship ? shipBirthCost(u.f) : 0
+  const short = ship && ((u.f.charge ?? 100) + (u.f.kindling || 0) < cost)
   return e.fab
     ? `<p>Fabricating · ${round((e.fab.duration - e.fab.progress) / 20)}s</p>${meter(e.fab.progress, e.fab.duration)}`
-    : `<div>${btn('Create dot · 8 ore', 'birth', { target: e.id }, 'primary', ore < 8 || (!ship && free < 1))}<p>${ship ? 'Ship' : 'Local'} stock · ${ore} ore · ${free} open beds</p></div>`
+    : `<div>${btn('Create dot · 8 ore' + (ship ? ' + ' + cost + ' mana' : ''), 'birth', { target: e.id }, 'primary', short || ore < 8 || (!ship && free < 1))}<p>${ship ? 'Ship' : 'Local'} stock · ${ore} ore · ${free} open beds</p></div>`
 }
 function career(u: UI) {
   const { w, e, f } = u,
@@ -561,7 +625,7 @@ function career(u: UI) {
  ${
    !soldier
      ? `<label class="between">Lock job ${control('pinJob', { target }, 'Lock job', ['', 'Mine', 'Haul', 'Build', 'Operate', 'Repair', 'Recover'], e.pinJob || '')}</label>
- <div class="row">${task ? btn('Release job', 'stop', { target }) : ''}${nav('Priorities', 'labor', home?.id)}${nav('Study', 'research', target)}${f.age >= 2 ? nav('Pray', 'worship', target) + nav('Enlist', 'army', target) : ''}</div>`
+ <div class="row">${task ? btn('Release job', 'stop', { target }) : ''}${nav('Priorities', 'labor', home?.id)}${nav('Study', 'research', target)}${nav('Pray', 'worship', target)}${f.age >= 2 ? nav('Enlist', 'army', target) : ''}</div>`
      : ''
  }
  <h3>Home</h3>${goto(home)}${sheet('Rename', rename(e))}`
@@ -624,6 +688,25 @@ function bottleneck(u: UI) {
     return '<p>Stock is at target. A new order or higher trigger can start the line again.</p>'
   return ''
 }
+function specialization({ e, f }: UI) {
+  const option = (value: 'rapid' | 'buffer', name: string, effect: string) => {
+    const installed = e.upgrade === value
+    const pending = e.upgrading === value
+    const cost = pending ? refitCost(e) : refits[value]
+    const label = name + (installed ? ' ✓' : pending ? ' · Installing' : '')
+    return `<p>${effect}</p>
+      ${installed ? '' : '<p><small>' + labelCost(cost) + '</small></p>'}
+      ${btn(label, 'upgrade', { target: e.id, value }, '', installed || !!e.upgrading)}`
+  }
+  const rapid = round(cycleTicks(f, e.type, true) / 20)
+  return sheet(
+    'Specialization',
+    '<p>Choose one. Switching takes new materials and keeps the current batch.</p>' +
+    option('buffer', 'Buffer bay', 'Store up to ' + outputSpace(f, true) + ' output units between pickups.') +
+    option('rapid', 'Rapid line', 'One batch every ' + rapid + 's for 2 extra power.' +
+      (e.type === 'foundry' ? ' Replaces coolant while installed.' : '')),
+  )
+}
 function buildingUI(u: UI) {
   const { e, w, f } = u,
     target = e.id
@@ -638,17 +721,26 @@ function buildingUI(u: UI) {
     w.entities[id] ? `<div class="between">${esc(title)} ${goto(w.entities[id])}</div>` : ''
   let actions = ''
   if (!e.built) {
-    actions = `<p>${labelCost(b.cost)} · ${b.time}s work</p>
+    actions = `<p>${labelCost(constructionCost(e))} · ${b.time}s work</p>
   ${meter(e.work || 0, b.time * 20)}
   <div class="row">${btn('Supply with ship', 'assist', { target })}${btn(e.local ? 'Local only ✓' : 'Use local materials', 'local', { target, value: !e.local })}</div>`
   } else {
     if (isRoot(e) || e.type === 'workshop') actions += birthUI(u)
     if (isRoot(e) && f.age >= 2) actions += census(w, e)
+    if (e.type === 'workshop' && f.age >= 2) {
+      const city = w.entities[e.home]
+      if (city && isRoot(city)) {
+        const reason = autoBlock(w, e, city, local)
+        actions += btn('Auto-create dots · ' + (e.autoBirth ? 'On' : 'Off'), 'autoBirth',
+          { target, value: !e.autoBirth }, e.autoBirth ? 'primary' : '')
+        if (e.autoBirth) actions += `<p>${esc(reason || 'Ready to fabricate')}</p>${census(w, city, true)}`
+      }
+    }
     if (e.type === 'temple')
-      actions += `<div class="row">${nav('Civic ages', 'ages')}${nav('Research', 'research')}${nav('If I fall', 'ritual')}${f.age >= 2 ? nav('Worship', 'worship') : ''}</div>`
+      actions += `<div class="row">${nav('Civic ages', 'ages')}${nav('Research', 'research')}${nav('If I fall', 'ritual')}${nav('Worship', 'worship')}</div>`
     if (b.storage)
       actions += `<div class="row">${btn('Unload ship', 'unload', { target })}${nav('Transfers', 'routes', target)}${e.type === 'dock' ? nav('Expedition', 'frontier', target) : ''}</div>`
-    if (e.type === 'hub')
+    if (e.type === 'hub' && !e.census)
       actions += btn(e.autoStart ? 'Cancel pioneer birth' : 'Make first dot at 8 ore', 'hubBirth', { target })
     if (e.type === 'accumulator') actions += tab('Power reserve', round(e.charge || 0) + ' / 600')
     if (e.type === 'training') actions += nav('Company', 'army', target)
@@ -657,24 +749,22 @@ function buildingUI(u: UI) {
     if (e.type === 'assembly') actions += nav('Enduring works', 'works')
     if (e.type === 'observatory') actions += nav('Survey', 'frontier')
     if (r) {
-      actions += `<p>${labelCost(r.input)} → 2 ${goods[r.g].toLowerCase()} · ${e.cycle ? round(e.cycle.duration / 20) + 's' : 'base ' + r.time + 's'}</p>`
+      actions += `<p>${labelCost(r.input) || 'Active rift'} → 2 ${goods[r.g].toLowerCase()} · ${e.cycle ? round(e.cycle.duration / 20) + 's' : 'base ' + r.time + 's'}</p>`
+      actions += materialLink(r.g, 'Uses for ' + goods[r.g].toLowerCase())
       if (e.cycle) actions += meter(e.cycle.progress, e.cycle.duration)
       actions += contact('Operator', e.operator) || '<p>Operator absent</p>'
       if (e.type === 'foundry' && f.age === 1)
         actions +=
           '<p>One batch every 8s takes 30 ore/min. A 110-unit mine loop brings about 27 ore/min before queues.</p>'
-      if (e.type === 'foundry' && f.age >= 2)
-        actions += `<p>1 coolant · 3 batches at 6s · 40 ore/min. ${Number(e.cooled) || 0} charges left.</p>${btn(e.cool ? 'Stop cooling' : 'Enable cooling', 'cool', { target, value: !e.cool })}`
-      if (f.age >= 3 && processors.includes(e.type))
-        actions += sheet(
-          'Specialization',
-          `<p>4 alloy + 2 circuits per refit. Double output room or take 25% less time for 2 extra power. Rapid and cooling use the better time.</p>
-    ${e.upgrading ? 'Installing ' + esc(e.upgrading) : e.upgrade ? 'Installed · ' + esc(e.upgrade) : ''}
-    <div class="row">${btn('Buffer bay', 'upgrade', { target, value: 'buffer' }, '', e.upgrade === 'buffer')}${btn('Rapid line', 'upgrade', { target, value: 'rapid' }, '', e.upgrade === 'rapid')}</div>`,
-        )
+      if (e.type === 'foundry' && f.age >= 2 && e.upgrade !== 'rapid') {
+        const cooled = cycleTicks(f, e.type, true) / 20
+        actions += `<p>1 coolant · 3 batches at ${round(cooled)}s each. ${Number(e.cooled) || 0} charges left.</p>${btn(e.cool ? 'Stop cooling' : 'Enable cooling', 'cool', { target, value: !e.cool })}`
+      }
+      if (f.age >= 3 && productionOrder.includes(e.type)) actions += specialization(u)
     }
   }
-  const need = e.built ? (e.request ?? (r && e.want && !e.cycle ? r.input : {})) : b.cost
+  const need = !e.built ? constructionCost(e) : e.upgrading ? refitCost(e)
+    : e.request ?? (r && e.want && !e.cycle ? r.input : {})
   const missing = raw.filter((g) => count(e.inv, g) < (need[g] ?? 0))
   const shortage = missing
     .map((g) => {
@@ -686,17 +776,16 @@ function buildingUI(u: UI) {
             s.kind === 'building' &&
             s.built &&
             s.home === e.home &&
-            available(w, s, g) > (s.request?.[g] ?? 0) &&
-            (buildings[s.type].storage || recipes[s.type]?.g === g),
+            supply(w, s, g) > 0,
         ),
       )
-      return `<p>Needs ${need[g]! - count(e.inv, g)} ${goods[g].toLowerCase()} · ${src ? goto(src) : 'no local stock'}</p>`
+      return `<p>Needs ${need[g]! - count(e.inv, g)} ${goods[g].toLowerCase()} · ${src ? goto(src) : materialLink(g, 'Find supply')}</p>`
     })
     .join('')
   return `<p>${esc(b.desc)} · ${connected(w, e) ? 'In service' : 'Outside service'}</p>
  ${e.generation !== undefined ? tab('Grid load', (e.gridUse ?? 0) + ' / ' + e.generation + ' · ' + (e.demand ?? 0) + ' requested') : ''}
  ${e.built && e.type !== 'temple' && e.hp < e.maxHp ? btn(e.repair ? 'Pause repair' : 'Repair · 1 A per 30', 'restore', { target: e.id }) : ''}
- ${b.power > 0 ? tab('Power', b.power + (e.powered ? ' · connected' : ' · offline')) : ''}
+ ${b.power > 0 ? tab('Power', (e.draw ?? b.power) + (e.powered ? ' · connected' : ' · offline')) : ''}
  ${e.built && !e.powered && b.power > 0 ? aim('Place solar', 'place', { type: 'solar' }) : ''}
  ${actions}${shortage}${bottleneck(u)}
  ${b.storage || r || count(e.inv) || !e.built ? cargo(u) : ''}
@@ -759,6 +848,8 @@ export function panelSteward(u: UI): string {
       return lab(u)
     case 'build':
       return catalog(u)
+    case 'materials':
+      return materialDetails(u)
     case 'people':
     case 'buildings':
       return directory(u)

@@ -130,6 +130,7 @@ try {
     }
     function survey(e: Entity) {
       if (!e) throw new Error('No field in view')
+      if (e.scanned.p) return
       order('survey', { target: e.id })
       until('survey ' + e.id, () => e.scanned.p, 60)
     }
@@ -147,7 +148,17 @@ try {
       for (let i = 1; i <= 6; i++) {
         until('aboard ' + i, () => !god.fab && count(god.inv, 'O') >= 8)
         order('birth', { target: god.id })
+        if (i === 3) {
+          // Let the first miner finish its original trip. The newest civilian
+          // physically travels to the temple before the ship can regenerate.
+          until('three workers', () => dots(t).length >= 3)
+          const helper = dots(t).findLast((d) => !d.firstTrip && canPost(d))!
+          order('pray', { target: helper.id, site: t.id })
+          until('mana prayer', () => f.templePrayers === 1)
+        }
       }
+      assert.ok(marks['first birth'] <= 200 && marks['first receipt'] <= 400)
+
       until('full hold', () => count(god.inv) >= 24)
       order('unload', { target: t.id })
       until('unloaded', () => !god.inv.length)
@@ -172,13 +183,14 @@ try {
       }
       checkpoint()
       place('condenser')
+      place('mill')
       place('solar', solar)
       grow(t, 12)
       if (strategy === 'industry') {
         order('cool', { target: foundry.id, value: true })
         band(foundry, 'A', 36)
       } else if (strategy === 'worship') {
-        assign(4, 'pray')
+        assign(3, 'pray')
         until('first devotion', () => f.devotion >= 20)
         order('bless', { target: 'Hasten' })
       } else if (strategy === 'study') {
@@ -258,6 +270,7 @@ try {
         until('industrial exchange', () => f.proof?.['route' + home.id]?.length === 2, 600)
         assert.equal(f.proof?.['industry' + home.id], undefined)
       }
+      place('mill', home)
       const circuitry = place('fabricator', home)
       until('local circuitry', () => circuitry.built)
       const collector = place('collector', rift)
@@ -269,8 +282,12 @@ try {
       assert.equal(evidence(w, f, 5).choice[exchange ? 0 : 1].met, true)
       assert.equal(evidence(w, f, 5).choice[exchange ? 1 : 0].met, false)
       checkpoint()
-      if (process.argv.includes('--mastery'))
-        (await import('./mastery.ts')).mastery({
+      if (process.argv.includes('--works')) survey(field('R', home))
+      if (process.argv.includes('--mastery')) {
+        survey(field('R'))
+        survey(field('Z'))
+        const { mastery } = await import('./mastery.ts')
+        mastery({
           w,
           f,
           t,
@@ -283,6 +300,7 @@ try {
           until,
           checkpoint,
         })
+      }
       if (process.argv.includes('--works'))
         (await import('./works.ts')).works({
           w,
@@ -326,6 +344,8 @@ try {
         f.tech,
         'devotion',
         f.devotion,
+        'mana',
+        f.charge,
         'pending',
         f.learnQueue,
         'knowledge',

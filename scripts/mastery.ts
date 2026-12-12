@@ -49,7 +49,15 @@ export function mastery({ f, t, order, place, grow, dots, assign, until, checkpo
       }
     checkpoint()
   }
-  assert.equal(f.tech.length, 20)
+  for (const branch of ['ember', 'tide']) {
+    for (let rank = 2; rank <= 5; ++rank) {
+      const target = branch + rank
+      order('learn', { target })
+      until('learn ' + target, () => f.tech.includes(target), 600)
+    }
+  }
+  checkpoint()
+  assert.equal(f.tech.length, 28)
   assert.equal(f.blessings.length, 12)
   assert.equal(f.equipped.length, 2)
   until('all discoveries and blessings', () => true)

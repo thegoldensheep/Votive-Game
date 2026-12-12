@@ -35,6 +35,7 @@ const vacant = (e: Entity) =>
   !e.service &&
   !e.draft &&
   !e.pinJob &&
+  !e.manual &&
   ['auto', 'haul', 'mine', 'build', 'operate', 'recover'].includes(e.role)
 export const candidates = (w: World, b: Entity) =>
   live(w, b.owner)
@@ -101,7 +102,8 @@ export function changeService(w: World, f: Faction, id: ID, action: 'release' | 
   const grounds = live(w, f.id)
     .filter((v) => v.type === 'training' && v.built)
     .sort((a, b) => dist(a, e) - dist(b, e))
-  const b = grounds.find(functional) ?? grounds[0] ?? w.entities[f.temple]
+  // Demobilization must still work if every training ground loses power.
+  const b = grounds.find(functional) ?? (action === 'release' ? w.entities[f.temple] : grounds[0])
   if (action === 'refit') {
     const next = M.soldier[(e.rank || 0) + 1]
     if (!next || !(e.xp >= next.xp)) return 'Earn more experience first.'
