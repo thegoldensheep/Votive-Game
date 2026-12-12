@@ -1,0 +1,323 @@
+import type { World } from './model'
+import { esc } from './ui'
+import { bytes, decodeSnapshot, encodeSnapshot, maxBytes } from './snapshot'
+
+export interface Summary {
+  id:string; name:string; color:string; tick:number; time:number; bytes:number; rev:number; age:number; manual:boolean
+}
+export interface Loaded { slot:string; world:World; view:any; readOnly:boolean }
+type Entry = { id:string; rev:number; time:number; manual:boolean; text:string; hash:number }
+type Session = { id:string; head:number; locked:Promise<boolean>; unlock?:()=>void; writes:Promise<void> }
+const storeName='snapshots'
+const lockedMessage='Another tab owns this world. Close it and reopen Saved Worlds to resume.'
+export const worlds: Summary[] = []
+let versions: Summary[] = []
+let db: IDBDatabase | undefined
+let active: Session | undefined
+let failure = '', skipped = 0, quota = ''
+
+function message(e:unknown) {
+  if (e instanceof Error && e.name==='QuotaExceededError') return 'Storage full. Export your world before leaving.'
+  return e instanceof Error ? e.message : String(e)
+}
+function checksum(s:string) {
+  let hash=2166136261
+  for (let i=0;i<s.length;i++) hash=Math.imul(hash^s.charCodeAt(i),16777619)
+  return hash>>>0
+}
+function verify(entry:Entry) {
+  if (!entry || typeof entry.text!=='string' || entry.hash!==checksum(entry.text)
+      || !/^[a-zA-Z0-9-]+$/.test(entry.id) || !Number.isSafeInteger(entry.rev)
+      || !Number.isSafeInteger(entry.time)) throw new Error('Unreadable snapshot. Choose an earlier copy.')
+  return decodeSnapshot(entry.text)
+}
+function summary(entry:Entry,w:World):Summary {
+  const p=w.factions.p
+  return {id:entry.id,rev:entry.rev,time:entry.time,manual:entry.manual,bytes:bytes(entry.text),
+    name:p.name||w.seed,color:p.color,age:p.age,tick:w.tick}
+}
+function rebuild() {
+  versions.sort((a,b)=>b.time-a.time || b.rev-a.rev)
+  const newest = new Map<string, Summary>()
+  for (const v of versions) if (!newest.has(v.id) || newest.get(v.id)!.rev<v.rev) newest.set(v.id,v)
+  worlds.splice(0,worlds.length,...newest.values())
+}
+
+function openDatabase() {
+  return new Promise<IDBDatabase>((resolve,reject)=>{
+    if (db) return resolve(db)
+    const request=indexedDB.open('Votive',1)
+    request.onupgradeneeded=()=>request.result.createObjectStore(storeName,{keyPath:['id','rev']})
+    request.onsuccess=()=>{
+      const connection=db=request.result
+      connection.onversionchange=()=>{ connection.close(); db=undefined }
+      resolve(connection)
+    }
+    request.onerror=()=>reject(request.error)
+    request.onblocked=()=>reject(new Error('Close older Votive tabs to finish opening storage.'))
+  })
+}
+function read<T>(query:(store:IDBObjectStore)=>IDBRequest<T>) {
+  return new Promise<T>((resolve,reject)=>{
+    const request=query(db!.transaction(storeName).objectStore(storeName))
+    request.onsuccess=()=>resolve(request.result)
+    request.onerror=()=>reject(request.error)
+  })
+}
+function estimate() {
+  void globalThis.navigator?.storage?.estimate?.().then(({usage,quota:limit})=>{
+    if(limit && usage!==undefined)quota=formatSize(usage)+' of '+formatSize(limit)+' used by this site'
+  }).catch(()=>{})
+}
+
+export async function initArchive() {
+  try {
+    await active?.writes
+    await openDatabase()
+    // Validate one file at a time, including earlier copies. A corrupt head
+    // never hides the last good save or makes other worlds inaccessible.
+    const valid:Summary[]=[]
+    let rejected=0
+    await new Promise<void>((resolve,reject)=>{
+      const cursor=db!.transaction(storeName).objectStore(storeName).openCursor()
+      cursor.onerror=()=>reject(cursor.error)
+      cursor.onsuccess=()=>{
+        if (!cursor.result) return resolve()
+        const entry:Entry=cursor.result.value
+        try { valid.push(summary(entry, verify(entry).world)) }
+        catch { rejected++ }
+        cursor.result.continue()
+      }
+    })
+    skipped=rejected
+    versions=valid
+    rebuild()
+    estimate()
+  } catch(e) {
+    failure='Local storage unavailable. '+message(e)
+  }
+}
+
+function session(id:string,head:number):Session {
+  const state:Session={id,head,locked:Promise.resolve(true),writes:Promise.resolve()}
+  const locks=globalThis.navigator?.locks
+  // Older engines still have the atomic expected-revision guard below.
+  if (locks) state.locked=new Promise<boolean>((resolve)=>{
+    void locks.request('votive:'+id,{ifAvailable:true},lock=>{
+      if (!lock) { resolve(false); return }
+      return new Promise<void>(release=>{ state.unlock=release;resolve(true) })
+    }).catch(()=>resolve(false))
+  })
+  return state
+}
+
+function close(s?:Session) {
+  if (s) void Promise.all([s.writes,s.locked]).then(()=>s.unlock?.())
+}
+export function releaseWorld() {
+  close(active)
+  active=undefined
+}
+function randomSlot() {
+  return Array.from(crypto.getRandomValues(new Uint32Array(4)),n=>n.toString(36)).join('-')
+}
+export function newSlot() {
+  releaseWorld()
+  active=session(randomSlot(),0)
+  return active.id
+}
+
+// Compare and write within one transaction. Read back the new bytes before trimming
+// older revisions. On any error IndexedDB rolls back all changes, including deletes.
+function commit(state:Session,row:Entry) {
+  return new Promise<number[]>((resolve,reject)=>{
+    const tx=db!.transaction(storeName,'readwrite')
+    const target=tx.objectStore(storeName)
+    const existing=target.getAllKeys(IDBKeyRange.bound([row.id,0],[row.id,Number.MAX_SAFE_INTEGER]))
+    const remove:number[]=[]
+    let cause:Error
+    tx.oncomplete=()=>resolve(remove)
+    tx.onabort=()=>reject(cause || tx.error || new Error('Write interrupted.'))
+    existing.onsuccess=()=>{
+      const keys=existing.result as [string,number][]
+      if ((keys.at(-1)?.[1]??0)!==state.head) {
+        cause=new Error('Newer save in another tab. Export this session or reopen Saved Worlds.')
+        tx.abort()
+        return
+      }
+      target.add(row)
+      const check=target.get([row.id,row.rev])
+      check.onsuccess=()=>{
+        const stored:Entry=check.result
+        if (!stored || stored.text!==row.text || stored.hash!==checksum(row.text)) {
+          cause=new Error('Save verification failed. Previous copy kept.')
+          tx.abort()
+          return
+        }
+        const previous=versions.filter(v=>v.id===row.id && v.manual===row.manual).sort((a,b)=>b.rev-a.rev)
+        for (const old of previous.slice(row.manual?1:2)) {
+          remove.push(old.rev)
+          target.delete([row.id,old.rev])
+        }
+      }
+    }
+  })
+}
+
+async function write(state:Session,world:World,view:any,manual:boolean) {
+  // Capture now, never after an asynchronous frame or a wait for another save.
+  const text=encodeSnapshot(world,view)
+  const row:Entry={id:state.id,time:Date.now(),text,hash:checksum(text),manual,rev:0}
+  const info=summary(row,world)
+  const job=state.writes.then(async()=>{
+    if (!await state.locked) throw new Error(lockedMessage)
+    if (!db) await openDatabase()
+    info.rev=row.rev=state.head+1
+    const removed=await commit(state,row)
+    state.head=row.rev
+    versions=versions.filter(v=>v.id!==row.id || !removed.includes(v.rev))
+    versions.unshift(info)
+    rebuild()
+    estimate()
+    return info
+  })
+  state.writes=job.then(()=>{},()=>{})
+  return job
+}
+export async function saveWorld(slot:string,world:World,view:any={},manual=false) {
+  try {
+    if (active?.id!==slot) throw new Error('Reopen this world to save it.')
+    const info=await write(active,world,view,manual)
+    failure=''
+    return info
+  } catch(e) {
+    failure='Save failed. '+message(e)
+    throw new Error(failure)
+  }
+}
+
+async function fork(world:World,view:any):Promise<Loaded> {
+  const fresh=session(randomSlot(),0)
+  try {
+    await write(fresh,world,view,true)
+    releaseWorld()
+    active=fresh
+    failure=''
+    return {slot:fresh.id,world,view,readOnly:false}
+  } catch(e) { close(fresh); throw e }
+}
+async function getEntry(id:string,rev?:number) {
+  if (!db) await openDatabase()
+  const index=rev??worlds.find(m=>m.id===id)?.rev
+  if (!index) throw new Error('Choose a valid save.')
+  const entry:Entry=await read(s=>s.get([id,index]))
+  return {entry,data:verify(entry)}
+}
+export async function loadWorld(id:string,rev?:number):Promise<Loaded> {
+  try {
+    await active?.writes
+    // Continue and Open follow the latest verified revision, even when the
+    // title screen was already open as the previous writer saved and left.
+    if (rev===undefined) await initArchive()
+    const {data:{world,view},entry}=await getEntry(id,rev)
+    const keys=await read(s=>s.getAllKeys(IDBKeyRange.bound([id,0],[id,Number.MAX_SAFE_INTEGER])))
+    // Restore older copies into separate worlds. Preserve all later progress.
+    if ((keys.at(-1) as [string,number])[1]!==entry.rev) return await fork(world,view)
+    if (!active || active.id!==id || !await active.locked) {
+      releaseWorld()
+      active=session(id,entry.rev)
+    }
+    const readOnly=!await active.locked || active.head!==entry.rev
+    failure=readOnly ? lockedMessage : ''
+    return {slot:id,world,view,readOnly}
+  } catch(e) {
+    failure=message(e)
+    await initArchive()
+    throw e
+  }
+}
+
+function download(text:string,tick:number) {
+  const href=URL.createObjectURL(new Blob([text],{type:'application/json'}))
+  const a=document.createElement('a')
+  a.href=href
+  a.download='votive-'+tick+'.json'
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(()=>URL.revokeObjectURL(href),60000)
+}
+export function exportWorld(world:World,view:any={}) {
+  download(encodeSnapshot(world,view),world.tick)
+}
+function pickFile() {
+  return new Promise<File|undefined>(resolve=>{
+    const input=document.createElement('input')
+    input.type='file'
+    input.accept='.json,application/json'
+    input.onchange=()=>resolve(input.files?.[0])
+    input.oncancel=()=>resolve(undefined)
+    input.click()
+  })
+}
+export async function archiveAction(action:string,beforeSwitch?:()=>Promise<boolean>):Promise<Loaded|undefined> {
+  const [op,id,rev]=action.split(':')
+  try {
+    if (op==='load') {
+      // Capture the selected revision first. Saving the active session can
+      // otherwise rotate the selected backup out of its three-copy window.
+      const copy=rev ? (await getEntry(id,Number(rev))).data : undefined
+      if (beforeSwitch && !await beforeSwitch()) return
+      if (copy) return await fork(copy.world,copy.view)
+      return await loadWorld(id)
+    }
+    if (op==='export') {
+      const {entry,data}=await getEntry(id,Number(rev))
+      download(entry.text,data.world.tick)
+    }
+    if (op==='import') {
+      const file=await pickFile()
+      if (!file) return
+      if (file.size>maxBytes) throw new Error('Choose a save under 32 MiB.')
+      const {world,view}=decodeSnapshot(await file.text())
+      if (beforeSwitch && !await beforeSwitch()) return
+      return await fork(world,view)
+    }
+  } catch(e) { failure=message(e); throw e }
+}
+
+function formatSize(n:number) {
+  return n<1048576 ? Math.ceil(n/1024)+' KB' : (n/1048576).toFixed(1)+' MB'
+}
+function revision(s:Summary,older=false) {
+  const stamp=new Date(s.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit'})
+  const dest=s.id+':'+s.rev
+  const elapsed = Math.floor(s.tick/1200)+'m '+ Math.floor(s.tick%1200/20)+'s'
+  return `<div style="color:var(--muted,#a9b5c7);font-size:.89em;margin:6px 0;line-height:1.6">
+    ${s.manual?'Manual':'Auto'} · ${esc(stamp)} · ${formatSize(s.bytes)}<br>
+    Age ${s.age} · ${elapsed} played · Tick ${s.tick}</div>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+      <button data-archive="load:${older?dest:s.id}">${older?'Restore copy':'Open'}</button>
+      <button data-archive="export:${dest}">Export</button>
+    </div>`
+}
+export function archivePanel(activeSlot?:string) {
+  const list=worlds.map(s=>{
+    const older=versions.filter(v=>v.id===s.id && v.rev!==s.rev)
+    return `<section style="padding:16px 0;border-top:1px solid #344050;overflow-wrap:anywhere">
+      <strong><span style="color:${s.color}">●</span> ${esc(s.name)}</strong>${s.id===activeSlot?' · Current':''}
+      ${revision(s)}
+      ${older.length?`<details><summary style="cursor:pointer;line-height:44px">Earlier saves (${older.length})</summary>
+        <small>Restoring creates a separate world.</small>
+        ${older.map(v=>revision(v,true)).join('')}
+      </details>`:''}
+    </section>`
+  }).join('')
+  return `${failure?`<p role="alert">${esc(failure)}</p>`:''}
+    ${skipped?`<p role="alert">${skipped} unreadable ${skipped===1?'copy':'copies'} kept in storage. Opening a surviving earlier save creates a new world.</p>`:''}
+    <div style="display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0">
+      <button data-archive="import">Import world</button><small>Creates a new slot</small>
+    </div>
+    <p><small>Saved in this browser. Export a copy to move devices.${quota?'<br>'+quota:''}</small></p>
+    ${list||'<p>No verified saves yet.</p>'}`
+}

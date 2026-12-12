@@ -1,8 +1,7 @@
 {
   "name": "votive",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "A persistent, real-time settlement strategy game.",
   "scripts": {
     "test": "vitest run",
     "dev": "vite",
@@ -13,9 +12,6 @@
     "type": "git",
     "url": "git+https://github.com/thegoldensheep/Votive-Game.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
   "type": "module",
   "bugs": {
     "url": "https://github.com/thegoldensheep/Votive-Game/issues"
@@ -35,5 +31,6 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
-  }
+  },
+  "private": true
 }

@@ -1,0 +1,181 @@
+// All art is drawn locally. Sky noise and ornamental particles never touch the simulation.
+import {Point} from './model'
+export const ta=Math.PI*2,cos=Math.cos,sin=Math.sin
+export const gold='#f1ce94',ivory='#edf2f7',mint='#62e9d5'
+export const canvas=document.querySelector('canvas')!
+export const c=canvas.getContext('2d',{alpha:false})!
+export let W=0,H=0,D=1
+export function resize(){
+ W=innerWidth;H=innerHeight;D=Math.min(3,devicePixelRatio||1)
+ canvas.width=Math.round(W*D);canvas.height=Math.round(H*D)
+ c.setTransform(D,0,0,D,0,0)
+}
+export function random(seed:number){
+ let s=seed
+ return ()=>{s=Math.imul(1664525,s)+1013904223|0;return (s>>>0)/4294967296}
+}
+export function line(x:number,y:number,a:number,b:number,color:string,l=1){
+ c.beginPath();c.moveTo(x,y);c.lineTo(a,b);c.strokeStyle=color;c.lineWidth=l;c.stroke()
+}
+export function arc(x:number,y:number,r:number,color:string,l=1,a=0,b=ta){
+ c.beginPath();c.arc(x,y,r,a,b);c.lineWidth=l;c.strokeStyle=color;c.stroke()
+}
+export function fill(x:number,y:number,r:number,color:string){
+ c.beginPath();c.arc(x,y,r,0,ta);c.fillStyle=color;c.fill()
+}
+export function poly(points:number[],color:string,stroke='',l=1){
+ c.beginPath();for(let i=0;i<points.length;i+=2)c.lineTo(points[i],points[i+1]);c.closePath()
+ if(color){c.fillStyle=color;c.fill()}if(stroke){c.strokeStyle=stroke;c.lineWidth=l;c.stroke()}
+}
+export function glow(x:number,y:number,r:number,color:string,alpha=.25){
+ const g=c.createRadialGradient(x,y,0,x,y,r)
+ g.addColorStop(0,color);g.addColorStop(.32,color+'55');g.addColorStop(1,color+'00')
+ c.save();c.globalAlpha*=alpha;c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);c.restore()
+}
+export function star(x:number,y:number,r:number,col:string){
+ c.save();c.translate(x,y)
+ poly([0,-r,r*.13,-r*.14,r*.79,0,r*.13,r*.14,0,r,-r*.13,r*.14,-r*.79,0,-r*.13,-r*.14],col)
+ c.restore()
+}
+const dust=document.createElement('canvas')
+function cloud(){
+ const n=768;dust.width=dust.height=n
+ const ctx=dust.getContext('2d')!,img=ctx.createImageData(n,n),d=img.data,rand=random(834)
+ const map=Float32Array.from({length:512*512},rand)
+ function noise(x:number,y:number,m:number){
+   x*=m;y*=m;let i=x|0,j=y|0,u=x-i,v=y-j
+   u=u*u*(3-2*u);v=v*v*(3-2*v)
+   const a=i%m,b=(i+1)%m,l=j%m*512,k=(j+1)%m*512
+   return (map[l+a]*(1-u)+map[l+b]*u)*(1-v)+(map[k+a]*(1-u)+map[k+b]*u)*v
+ }
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const i=(y*n+x)*4,u=x/n,v=y/n,warp=noise(u,v,4)*.15
+   let gas=0
+   for(let j=0;j<8;j++)gas+=(noise(u+warp,v+warp*.5,4<<j)-.5)*Math.pow(.7,j)
+   const band=Math.pow(Math.max(0,1-Math.abs(Math.sin((u+v*.68+warp+.22)*Math.PI))*.95),3)
+   const a=Math.pow(Math.max(.01,.61+gas),2.6)*band+rand()*.052
+   d[i]=7+a*14;d[i+1]=9+a*31;d[i+2]=15+a*42;d[i+3]=255
+ }
+ ctx.putImageData(img,0,0)
+}
+export function sky(p:Point,t:number,menu=false){
+ if(!dust.width)cloud()
+ c.fillStyle='#07090f';c.fillRect(0,0,W,H)
+ const s=Math.max(W,H,980),offX=-(p.x*.14)%s,offY=-(p.y*.14)%s
+ c.globalAlpha=menu?1:.53
+ for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)c.drawImage(dust,Math.floor(offX)+s*i,Math.floor(offY)+s*j,s,s)
+ c.globalAlpha=1
+ for(let layer=1;layer<=2;layer++){
+ const size=600,x0=-p.x*layer*.38,y0=-p.y*layer*.38
+ for(let i=Math.floor(-x0/size);i<(W-x0)/size;i++)for(let j=Math.floor(-y0/size);j<(H-y0)/size;j++){
+  const rand=random(i*2346723+j*564338+layer*13248)
+  for(let k=0;k<(menu?395:165);k++){
+   const x=x0+(i+rand())*size,y=y0+(j+rand())*size,m=rand()**7,hue=rand(),color=hue>.9?gold:hue>.45?'#b5d6f9':'#edf3ff'
+   if(x<0||x>W||y<0||y>H)continue
+   c.globalAlpha=(.22+m*.6+.1*sin(t*.65+x))*(menu?1:.73)
+   if(m>.95&&layer===2){glow(x,y,10,color,.3);star(x,y,2+m*2,color)}
+   fill(x,y,(.4+m*.68)*(layer===1?.79:1),color)
+  }
+ }
+ }
+ c.globalAlpha=1
+}
+export function ship(x:number,y:number,angle:number,s:number,col:string,wake:number,outline=false){
+ c.save();c.translate(x,y);c.rotate(angle);c.scale(s,s)
+ if(wake>0){
+  glow(-12,0,17,col,.25)
+  const g=c.createLinearGradient(-9,0,-9-wake,0)
+  g.addColorStop(0,col+'aa');g.addColorStop(1,col+'00')
+  c.fillStyle=g;c.beginPath();c.moveTo(-10,-2);c.lineTo(-10-wake,0);c.lineTo(-10,2);c.fill()
+ }
+ poly([15,0,-10,-11,-8,-7,-13,-8,-7,0,-13,8,-8,7,-10,11],col,outline?ivory:'',.9)
+ c.restore()
+}
+// Engraved circular temple. Outer arcs also double as altar progress.
+export function temple(x:number,y:number,r:number,col:string,t:number,age=1,fallen=false,progress=0){
+ const ink=fallen?'#ff7968':gold
+ c.save();c.translate(x,y)
+ fill(0,0,r*.92,'#0c131d');glow(0,0,r*1.62,ink,.13)
+ const fine=Math.max(.68,r/135)
+ for(let j=0;j<age;j++)arc(0,0,r*(.99+j*.057),ink+'90',fine)
+ for(let i=0;i<64;i++){
+   const a=i*ta/64,z=i%4===0?.84:.88
+   line(r*cos(a)*z,r*sin(a)*z,r*cos(a)*.914,r*sin(a)*.914,i%4?'#94a7bf77':ivory,fine)
+ }
+ for(let i=0;i<8;i++){
+   const a=i*ta/8
+   c.save();c.rotate(a)
+   if(fallen)c.translate(r*.05*(i%3),0)
+   arc(0,0,r*.94,ink,r*.033,-.33,.33)
+   arc(0,0,r*.765,ink+'78',fine,-.29,.29)
+   arc(0,0,r*.68,i%2?ink:col,r*.045,-.26,.26)
+   line(r*.45,0,r*.78,0,ink+'aa',fine)
+   poly([r*.55,0,r*.74,-r*.076,r*.84,0,r*.74,r*.076],'#0c131c',i%2?ink:col,fine)
+   if(i%2===0){fill(r*.99,0,r*.05,'#0b121a');arc(r*.99,0,r*.055,col,fine);fill(r*.99,0,r*.022,col)}
+   c.restore()
+ }
+ if(progress)arc(0,0,r*1.066,ivory,r*.06,-ta/4,ta*progress-ta/4)
+ c.rotate(.03*t)
+ for(const a of [0,Math.PI/4]){c.rotate(a);poly([0,-r*.62,r*.62,0,0,r*.62,-r*.62,0],'',ink+'a0',fine)}
+ c.rotate(-Math.PI/4-.03*t)
+ fill(0,0,r*.46,'#0a0f17');arc(0,0,r*.46,ink,fine*1.5)
+ arc(0,0,r*.37,ink+'66',fine)
+ glow(0,0,r*.57,ink,.39+.1*sin(t))
+ star(0,0,r*.365,ink);fill(0,0,r*.047,'#fffde3')
+ c.restore()
+}
+export function rock(x:number,y:number,r:number,seed:number,ice=false){
+ const rand=random(seed*914374),n=8+Math.floor(rand()*5),shape:number[]=[]
+ c.save();c.translate(x,y);c.rotate(rand()*ta)
+ const light=ice?'#b7edff':'#ced7e2',dark=ice?'#315577':'#252e3c'
+ for(let i=0;i<n;i++){const a=i*ta/n,l=(rand()*.41+.69)*r;shape.push(l*cos(a),l*sin(a))}
+ poly(shape,dark,light+'8a',Math.min(1,r*.04))
+ for(let i=0;i<n;i++){
+  const j=i*2,h=(j+2)%(n*2),v=rand()
+  poly([shape[j],shape[j+1],shape[h],shape[h+1],-r*.27,-r*.25],i<4?'#0c132384':v<.6?light+'38':light+'66')
+  if(v>.45)poly([shape[j],shape[j+1],shape[h],shape[h+1],shape[j]*.67,shape[j+1]*.68],i<5?'#131823':light+'98')
+ }
+ if(r>9)for(let i=0;i<18;i++){let a=rand()*ta,d=rand()*.82*r;fill(d*cos(a),d*sin(a),rand()*r*.09,'#0f172977')}
+ c.restore()
+}
+export function opening(t:number,p:Point,col=mint,outline=false,setup=false){
+ const tall=W<700&&W<H,unit=Math.min(tall?W/500:W/1170,H/740),z=unit*(setup?.83:1)
+ const x=(tall?.5:setup?.73:.695)*W+p.x*.008,y=(tall?.274:.48)*H+p.y*.008
+ sky(p,t,true)
+ c.save();c.translate(x,y);c.scale(z,z)
+ glow(0,0,455,'#34637b',.14)
+ for(const r of [151,163,244,345,490]){
+   c.setLineDash(r===151||r===345?[2,7]:[])
+   arc(0,0,r,r===244?'#9aabb053':'#8faeb536',1/z)
+ }
+ c.setLineDash([])
+ for(let i=0;i<120;i++){
+  const a=i*ta/120,b=i%5?247:253
+  line(cos(a)*239,sin(a)*239,cos(a)*b,sin(a)*b,'#accad65c',.9)
+  if(i%15===0){fill(244*cos(a),244*sin(a),4,'#0b0f17');arc(244*cos(a),244*sin(a),4,gold,1)}
+ }
+ const rr=random(733)
+ for(let i=0;i<175;i++){
+   const a=rr()*4.3-2.3,r=353+(rr()+rr()+rr()-1.5)*103,s=rr()**6*13+1
+   if(a< -1.98&&i%3)continue
+   rock(cos(a)*r,sin(a)*r,s,i+53)
+ }
+ for(const [a,r,s] of [[-1.89,309,25],[-.42,336,33],[1.02,370,44],[1.13,332,13],[.9,406,17]])rock(cos(a)*r,sin(a)*r,s,Math.floor(r))
+ for(let i=0;i<4;i++){
+  c.rotate(ta/4)
+  line(118,0,198,0,'#dfbd8478');line(205,-4,205,4,gold)
+  star(163,0,9,gold)
+ }
+ const a=2.55+t*.027
+ for(let i=0;i<52;i++){
+  const b=a-i*.024
+  fill(cos(b)*244,sin(b)*244,1.45,col+Math.floor(200-i*3.7).toString(16).padStart(2,'0'))
+ }
+ for(let i=0;i<5;i++){
+  const b=t*.095+i*1.27
+  fill(cos(b)*151,sin(b)*151,3.6,col);glow(cos(b)*151,sin(b)*151,10,col,.33)
+ }
+ temple(0,0,98,col,t)
+ ship(244*cos(a),244*sin(a),a+ta/4,1.86,col,50,outline)
+ c.restore()
+}

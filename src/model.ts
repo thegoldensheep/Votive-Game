@@ -22,13 +22,25 @@ export interface World {
  [k:string]:any
 }
 export const player='p'
-export const dist=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y)
+export const dist=(a:Point,b:Point)=>Math.sqrt((a.x-b.x)**2+(a.y-b.y)**2)
 export const uid=(w:World)=>'e'+(++w.serial)
+// Cache enumeration order only. Every query rechecks liveness and ownership,
+// including deaths, returns and transfers in the current tick. All insertions
+// go through spawn. Reloaded worlds have fresh maps and cannot share the cache.
+const enumeration=new WeakMap<Record<ID,Entity>,Entity[]>()
+export function invalidate(w:World){enumeration.delete(w.entities)}
 export function spawn(w:World,p:Partial<Entity>&Point&{kind:Kind}):Entity {
  const id=p.id??uid(w)
+ enumeration.delete(w.entities)
  return w.entities[id]={id,name:id,owner:'',home:'',inv:[],r:3,hp:p.maxHp??100,maxHp:100,born:w.tick,history:[],type:'',built:true,dead:false,powered:true,role:'auto',angle:0,status:'Idle',priority:1,paused:false,...p}
 }
-export const live=(w:World,owner?:ID)=>Object.values(w.entities).filter(e=>!e.dead&&(owner===undefined||e.owner===owner))
+export function live(w:World,owner?:ID){
+ let all=enumeration.get(w.entities)
+ if(!all)enumeration.set(w.entities,all=Object.values(w.entities))
+ const result:Entity[]=[]
+ for(const e of all)if(!e.dead&&(owner===undefined||e.owner===owner))result.push(e)
+ return result
+}
 export function log(w:World,text:string,target?:ID,kind='info'){w.events.unshift({id:uid(w),tick:w.tick,text,target,kind});if(w.events.length>200)w.events.pop()}
 export function move(e:Entity,p:Point,speed=55,range=0){
  const d=dist(e,p); if(d<=range+.0001)return true

@@ -1,0 +1,461 @@
+import { Entity, Faction, Good, ID, Point, World, dist, live, log, player } from './model'
+import { buildings, goods } from './data'
+import { count } from './stock'
+import { available, beds, capacity, cmdEconomy, connected, housing, jobs, placement, recipes, room, birth } from './economy'
+import { bonus } from './civic'
+import { numerals } from './discoveries'
+import { known, visible } from './vision'
+
+type Site = Point & {
+ type:string, priority:number, local?:boolean, cool?:boolean, targetBands?:Record<string,number[]>, desired?:string
+}
+type Plan = {name:string,sites:Site[]}
+const types=['Mine','Haul','Build','Operate','Repair','Research','Pray','Recover']
+const names=['Off','Low','Normal','High','Urgent']
+const raw = Object.keys(goods) as Good[]
+const roots = ['temple','hub']
+const processors=['foundry','condenser','fabricator','plant']
+const getPlans=(f:Faction):Plan[]=>f.plans??[]
+const getLimit=(f:Faction)=>3+bonus(f,'l5')
+const isRoot=(b:Entity)=>roots.includes(b.type)&&b.built&&!b.dead
+const owned=(w:World,f:Faction)=>live(w,f.id)
+const round=(n:number)=>Math.round(n*10)/10
+const plain=(s:unknown)=>typeof s==='string'?s.trim().slice(0,32):''
+
+export function previewPlan(w:World, f:Faction, planIndex:number, p:Point) {
+ const sites=getPlans(f)[planIndex]?.sites??[]
+ return sites.map(s=>{
+  const pt={...s,targetBands:structuredClone(s.targetBands),x:p.x+s.x,y:p.y+s.y}
+  return {...pt,error:placement(w,f,s.type,pt).reason}
+ })
+}
+export function planDetail(w:World,f:Faction,index:number,p:Point){
+ const sites=previewPlan(w,f,index,p)
+ const ready=sites.filter(e=>!e.error)
+ const blocked=sites.find(e=>e.error)
+ const stores=owned(w,f).filter(b=>b.built&&buildings[b.type]?.storage)
+ const power=ready.reduce((sum,s)=>sum+(s.type==='solar'?-12:buildings[s.type].power),0)
+ const times=ready.map(s=>nearest(s,[...stores])).flatMap((r,i)=>r?[dist(r,ready[i])/55]:[])
+ const avg=times.length?round(times.reduce((a,b)=>a+b,0)/times.length):0
+ const staff=ready.filter(s=>recipes[s.type]||s.type==='hall').length
+ return `<strong>${ready.length} / ${sites.length} valid · ${staff} posts</strong>
+ <small>${power>=0?power+' power needed':-power+' spare power'} · average supply leg ${avg}s</small>
+ ${blocked?'<small class="warn">Omitting '+(sites.length-ready.length)+' · '+esc(blocked.error)+'</small>':''}`
+}
+export function tickSteward(w:World){
+ if(w.tick%20)return
+ const f=w.factions[player]
+ if(!f||f.state!=='Alive')return
+ const citizens=owned(w,f)
+ for(const rival of Object.values(w.factions)){
+  if(rival===f||rival.state==='Extinct')continue
+  const sighted=live(w,rival.id).filter(e=>(e.role==='soldier'||e.kind==='god')&&visible(w,f,e))
+  if(!sighted.length)continue
+  const point=nearest(sighted[0],[...citizens])
+  if(point&&w.tick-(rival.lastContact??-1200)>=900){
+   log(w,rival.name+' · '+sighted.length+' armed '+(sighted.length===1?'contact':'contacts')+' near '+point.name,point.id,'alert')
+  }
+  rival.lastContact=w.tick
+ }
+ for(const e of citizens){
+  if(isRoot(e)&&e.census>0&&!e.paused&&!e.fab&&beds(w,e)>0){
+   const residents=citizens.filter(d=>d.home===e.id&&d.kind==='dot').length
+   if(residents<e.census&&available(w,e,'O')>=8+(e.keepOre??0))birth(w,e)
+  }
+  if(e.focusUntil&&e.focusUntil<=w.tick){
+   e.priority=e.prevPriority??2
+   delete e.focusUntil
+  }
+  if(e.desired&&e.built&&!e.paused&&!e.upgrading){
+   if(e.upgrade===e.desired||cmdEconomy(w,f,'upgrade',{target:e.id,value:e.desired})==='')delete e.desired
+  }
+ }
+}
+
+export function cmdSteward(w:World,f:Faction,a:string,p:any):string|undefined{
+ if(!['rename','bookmark','focusSite','savePlan','forgetPlan','plan','copyJobs','census','keepOre','resetBand'].includes(a))return
+ if(f.state!=='Alive')return 'Requires a living god.'
+ const b=w.entities[p.target]
+ const plans=getPlans(f)
+ if(a==='forgetPlan'||a==='plan'){
+  if(f.age<3||!Number.isSafeInteger(p.index)||!plans[p.index])return 'Missing district plan.'
+  if(a==='forgetPlan'){plans.splice(p.index,1);return ''}
+  if(!Number.isFinite(p.x)||!Number.isFinite(p.y))return 'Choose a clear site.'
+  let denied=0,placed=0
+  for(const s of previewPlan(w,f,p.index,p)){
+   if(s.error||cmdEconomy(w,f,'place',s)!==''){denied++;continue}
+   const e=owned(w,f).find(e=>e.kind==='building'&&e.type===s.type&&dist(e,s)<.01)
+   if(e&&s.desired)e.desired=s.desired
+   placed++
+  }
+  if(!placed)return 'No valid sites here. Try open surveyed space.'
+  if(f.id===player)log(w,`District started · ${placed} sites${denied?`, ${denied} omitted`:''}`,f.temple)
+  return ''
+ }
+ if(!b||b.owner!==f.id)return 'Select a member of your civilization.'
+ if(a==='bookmark'&&b.kind==='dot'){b.star=!b.star;return ''}
+ if(b.dead)return 'That chapter has closed.'
+ if(a==='rename'){
+  const name=plain(p.value)
+  if(!name)return 'Enter a name.'
+  if(Object.values(w.entities).some(e=>e!==b&&e.owner===f.id&&e.name===name))return 'That name is already in your records.'
+  b.name=name;return ''
+ }
+ if(b.kind!=='building')return 'Choose a structure.'
+ if(a==='resetBand'){
+  if(!raw.includes(p.g)||!b.target?.[p.g])return 'Choose a custom target to release.'
+  delete b.target[p.g]
+  if(b.restock)delete b.restock[p.g]
+  return ''
+ }
+ if(a==='census'||a==='keepOre'){
+  if(f.age<2||!isRoot(b))return 'Choose an operating hub or temple in Industry.'
+  const n=Number(p.value)
+  if(!Number.isSafeInteger(n)||n<0||n>10000)return 'Enter a non-negative whole number up to 10,000.'
+  b[a]=n
+  return ''
+ }
+ if(a==='focusSite'){
+  if(b.focusUntil){delete b.focusUntil;b.priority=b.prevPriority}
+  else {b.prevPriority=b.priority;b.priority=4;b.focusUntil=w.tick+1200}
+  return ''
+ }
+ if(a==='copyJobs'){
+  const source=w.entities[p.source]
+  if(!isRoot(b)||!source||source.owner!==f.id||!isRoot(source))return 'Choose two settlements.'
+  for(const job of types)cmdEconomy(w,f,'jobs',{target:b.id,job,value:jobs(source)[job]})
+  b.reserve=source.reserve??0;return ''
+ }
+ if(a==='savePlan'){
+  if(![70,125,220].includes(p.radius))return 'Select a district radius.'
+  if(f.age<3||plans.length>=getLimit(f))return 'District library full or locked.'
+  const sites=owned(w,f).filter(e=>e.kind==='building'&&!roots.includes(e.type)&&dist(e,b)<=p.radius&&e.home===b.home)
+   .sort((a,b)=>b.priority-a.priority||a.born-b.born)
+   .map(e=>({type:e.type,x:e.x-b.x,y:e.y-b.y,priority:e.prevPriority&&e.focusUntil?e.prevPriority:e.priority,local:e.local,cool:e.cool,targetBands:structuredClone(e.target),desired:e.upgrading||e.upgrade}))
+  if(!sites.length)return 'Select a cluster of structures other than a hub or temple.'
+  plans.push({name:plain(p.name)||b.name+' district',sites})
+  f.plans=plans;return ''
+ }
+ return 'Unsupported action.'
+}
+
+import { UI, btn, esc, attr, focus, nav } from './ui'
+const goto=(e?:Entity)=>e?nav(e.name,e.kind==='resource'?'resource':'inspect',e.id):''
+const nearest=(p:Point,arr:Entity[])=>arr.sort((a,b)=>dist(a,p)-dist(b,p))[0]
+function labelCost(obj:Record<string,number>){
+ return Object.entries(obj).map(([k,n])=>n+' '+goods[k as Good].toLowerCase()).join(' · ')
+}
+function control(a:string,p:any,label:string,values:string[],selected:string){
+ return `<select style="max-width:126px" aria-label="${esc(label)}" ${attr(a,p)}>${values.map(key=>`<option value="${esc(key)}" ${selected===key?'selected':''}>${esc(key||'Any job')}</option>`).join('')}</select>`
+}
+function priority(a:string,p:any,label:string,value:number,off=false){
+ return `<select style="max-width:126px" aria-label="${esc(label)}" ${attr(a,p)}>${names.map((key,i)=>i||off?`<option value="${i}" ${value===i?'selected':''}>${key}</option>`:'').join('')}</select>`
+}
+const sheet=(title:string,body:string)=>`<details><summary>${esc(title)}</summary>${body}</details>`
+const percent=(value:number,total:number)=>Math.min(100,Math.floor(value*100/total))
+const meter=(value:number,total:number)=>`<div class="meter"><i style="width:${percent(value,total)}%"></i></div>`
+const set=(key:string,value:unknown,label:string,active=false)=>btn(label,'set',{key,value},active?'primary':'')
+const name=(w:World,id:ID)=>esc(w.entities[id]?.name??id)
+const tab=(title:string,value:string|number)=>`<div class="between"><span>${esc(title)}</span><strong>${esc(value)}</strong></div>`
+const pin=(u:UI)=>set('pin',u.view.pin===u.e.id?'':u.e.id,u.view.pin===u.e.id?'Unpin':'Pin')
+const aim=(label:string,action:string,params:any)=>btn(label,'aim',{action,params,label})
+const timestamp=(tick:number)=>Math.floor(tick/1200)+':'+String(Math.floor(tick%1200/20)).padStart(2,'0')
+export function placementDetail(w:World,f:Faction,type:string,p:Point){
+ const b=buildings[type]
+ if(!b)return ''
+ const {reason,home}=placement(w,f,type,p)
+ const list=owned(w,f).filter(e=>e.built&&e.kind==='building')
+ const store=nearest(p,list.filter(e=>e.home===home?.id&&buildings[e.type]?.storage))
+ const ore=nearest(p,live(w).filter(e=>e.kind==='resource'&&e.type==='O'&&known(w,f,e)))
+ const consumer=nearest(p,list.filter(e=>e.type==='foundry'))
+ const wired=list.find(e=>!e.paused&&(e.type==='solar'&&dist(p,e)<=190||e.type==='relay'&&dist(p,e)<=220))
+ const load=wired?(wired.demand??0)+b.power:0
+ const generation=Number(wired?.generation??0)
+ const grid=!wired?'Needs a power link':(load>generation?'Overload · ':'Grid · ')+load+' / '+generation
+ const cap=4+bonus(f,'i1')
+ const route=ore&&store?2*dist(ore,b.storage?p:store)/55+cap+1/(1+bonus(f,'l1')/100):0
+ return `<strong class="${reason?'warn':'good'}">${esc(reason||b.name+' · clear')}</strong>
+ <div>${labelCost(b.cost)} · ${b.time}s build</div>
+ <small>${b.power>0?grid+' · ':''}${home?beds(w,home)+' open beds · ':''}${store?'Supply from '+esc(store.name)+' · '+round(dist(p,store)/55)+'s one way':''}
+ ${route?'<br>Ore loop ~'+round(route)+'s · '+round(60*cap/route)+'/min max':''}${consumer&&b.storage?' · '+round(dist(p,consumer)/55)+'s to foundry':''}</small>`
+}
+function catalog(u:UI){
+ const {f,w,city,view}=u
+ const stock=owned(w,f).filter(e=>e.kind==='building'&&e.built&&(e.home===city.id||e===city))
+ const freeStock=Object.fromEntries(raw.map(g=>[g,stock.reduce((n,e)=>n+(buildings[e.type].storage||recipes[e.type]?.g===g?Math.max(0,available(w,e,g)-(e.request?.[g]??0)):0),0)]))
+ const items=Object.entries(buildings).filter(([type,b])=>!['temple','hub'].includes(type)&&(view.showNext?b.age===f.age+1:b.age<=f.age))
+ const order=stock.length===1?['depot','habitat','solar','foundry','relay']:['solar','foundry','depot','habitat','relay']
+ const existing=stock.map(e=>e.type)
+ const top=order.filter(t=>!existing.includes(t))
+ if(beds(w,city)<=1)top.unshift('habitat')
+ items.sort(([a],[b])=>(top.includes(a)?top.indexOf(a):10)-(top.includes(b)?top.indexOf(b):10))
+ return `<div class="row">${set('showNext',false,'All',!view.showNext)}${f.age<5?set('showNext',true,'Next age',!!view.showNext):''}${f.age>=3?nav('Districts','plans'):''}</div>
+ <p>${esc(city.name)} · ${beds(w,city)} open beds. Blueprints wait for delivered goods.</p>
+ <div>${items.map(([type,b])=>{
+  const eligible=b.age<=f.age
+  const button=`<button ${attr('aim',{action:'place',params:{type},label:b.name})} aria-label="Place ${esc(b.name)}">Place</button>`
+  const missing=raw.map(g=>Math.max(0,(b.cost[g]??0)-freeStock[g]))
+  const deficit=raw.flatMap((g,i)=>missing[i]>0?[missing[i]+' '+goods[g].toLowerCase()]:[])
+  return `<div class="card"><div class="between"><strong>${b.name}</strong>${eligible?button:'<small>'+numerals[b.age]+'</small>'}</div>
+  <p>${b.desc}</p><small>${labelCost(b.cost)} · ${b.time}s${b.power>0?' · '+b.power+' power':''}${eligible&&deficit.length?'<br>To source · '+deficit.join(' · '):''}</small></div>`
+ }).join('')}</div>`
+}
+function districts(u:UI){
+ const {w,f,e,view}=u
+ if(f.age<3)return '<p>District planning opens with Coordination.</p>'
+ const plans=getPlans(f)
+ const radius=view.radius??125
+ const cluster=e.kind==='building'&&e.owner===f.id?owned(w,f).filter(d=>d.kind==='building'&&!roots.includes(d.type)&&d.home===e.home&&dist(e,d)<=radius):[]
+ return `<p>Plans copy positions, priorities, targets and upgrade requests. Omitted sites cost nothing.</p>
+ <h3>Save around ${esc(e.name)}</h3>
+ ${e.kind!=='building'?nav('Choose a structure','buildings'):`<div class="row">${[70,125,220].map(n=>set('radius',n,n+' units',radius===n)).join('')}</div>
+ <p>${cluster.length?cluster.map(e=>esc(e.name)).join(' · '):'No structures here.'}</p>
+ ${btn('Save district','savePlan',{radius,target:e.id},'',!cluster.length||plans.length>=getLimit(f))}`}
+ <h3>Library · ${plans.length} / ${getLimit(f)}</h3>
+ ${plans.map((p,index)=>{
+  const power=p.sites.reduce((n,s)=>n+(s.type==='solar'?-12:buildings[s.type].power),0)
+  const labor=p.sites.filter(s=>processors.includes(s.type)||s.type==='hall'||s.type==='collector').length
+  return `<div class="card"><strong>${esc(p.name)}</strong><p>${p.sites.map(s=>buildings[s.type].name).join(' → ')}</p>
+  <small>${power>0?power+' draw':-power+' spare power'} · ${labor} posts</small>
+  <div class="row">${aim('Place valid sites','plan',{index})}${btn('Delete','forgetPlan',{index})}</div></div>`
+ }).join('')}`
+}
+function census(w:World,city:Entity) {
+ const residents=live(w,city.owner).filter(b=>b.home===city.id&&b.kind==='dot').length
+ const field=(key:string,label:string)=>`<label class="between">${label}<input type="number" min="0" max="10000" value="${Number(city[key])||0}" ${attr(key,{target:city.id})}></label>`
+ const forecast=city.census?Math.max(0,city.census-residents):0
+ return sheet(city.census?'Auto birth · '+residents+' / '+Number(city.census):'Auto birth · off',
+  '<p>Use 8 local ore per resident up to the target. Soldiers count toward it. Set zero to stop after this birth.</p>'+
+  field('census','Residents')+field('keepOre','Keep ore')+
+  (forecast?'<p>'+forecast+' more · '+forecast*8+' ore · '+Math.max(0,forecast-beds(w,city))+' extra beds needed.</p>':''))
+}
+function lab(u:UI){
+ const {w,f,e,q}=u
+ const list=owned(w,f)
+ const cities=list.filter(isRoot)
+ const city=e.owner===f.id&&isRoot(e)?e:(isRoot(u.city)?u.city:w.entities[f.temple])
+ const population=list.filter(b=>b.kind==='dot'&&b.home===city.id)
+ const policies=jobs(city)
+ return `<div class="row">${cities.map(c=>nav(c.name,'labor',c.id)).join('')}</div>
+ <h3>${esc(city.name)}</h3><p>${population.length} residents · ${beds(w,city)} open of ${housing(w,city)} beds</p>
+ ${f.age>=2?census(w,city):''}
+ ${types.filter(job=>job.toLowerCase().includes(q.toLowerCase())).map(job=>{
+  const key=job==='Research'?'study':job.toLowerCase()
+  const active=population.filter(d=>d.role===key)
+  return `<div class="between"><span>${job} · ${active.length}</span>${priority('jobs',{target:city.id,job},job,policies[job],true)}</div>`
+ }).join('')}
+ <p>Finish committed loads first. Assign individual researchers and worshippers at the temple.</p>
+ <label class="between">Keep in reserve<input type="number" min="0" max="${population.length}" value="${Number(city.reserve)||0}" ${attr('reserve',{target:city.id})}></label>
+ <div class="row">${nav('People','people')}${nav('Study','research')}${f.age>=2?nav('Worship','worship'):''}${cities.filter(c=>c!==city).map(c=>btn('Copy from '+c.name,'copyJobs',{source:c.id,target:city.id})).join('')}</div>
+ <h3>At home</h3>
+ ${cities.map(c=>{
+ const local=list.filter(d=>d.home===c.id||d===c), storage=local.filter(d=>d.built&&d.kind==='building'&&buildings[d.type].storage)
+ const stock=raw.flatMap(g=>{const n=storage.reduce((n,b)=>n+available(w,b,g),0);return n?[n+' '+goods[g]]:[]})
+ const workers=local.filter(d=>d.kind==='dot'&&d.role==='auto'&&!d.task)
+ return `<div class="card">${focus(c.name,c.id)}<p>${workers.length} idle · ${local.filter(d=>d.task?.phase==='deliver').length} deliveries · ${local.filter(d=>d.kind==='building'&&!d.powered).length} unpowered</p>
+ <small>${stock.join(' · ')||'Stores empty'}</small></div>`
+ }).join('')}${f.age>=3?nav('Plan a shipment','routes'):''}`
+}
+function directory(u:UI){
+ const {w,f,view,q}=u
+ const people=u.panel==='people'
+ const filters=['All','Idle','Blocked','Threatened','In transit',...(people?['Saved','Memories']:['Sites'])]
+ const filter=filters.includes(view.pick)?view.pick:'All'
+ const list=Object.values(w.entities).filter(e=>e.owner===f.id&&e.kind===(people?'dot':'building')&&
+  (filter==='Memories'?e.dead:!e.dead)&&
+  [e.name,e.id,e.role,e.status,e.type].join(' ').toLowerCase().includes(q.toLowerCase()))
+ const rows=list.filter(e=>filter==='All'||filter==='Memories'||filter==='Idle'&&(/idle/i.test(e.status)||e.role==='auto'&&people&&!e.task)||
+  filter==='Blocked'&&(!e.powered||/blocked|wait|full|stalled|needs|missing|paused/i.test(e.status))||
+  filter==='Threatened'&&(e.hp<e.maxHp||/attack|danger|threat/i.test(e.status))||
+  filter==='In transit'&&(people?count(e.inv)>0:live(w,f.id).some(d=>d.task?.dest===e.id&&count(d.inv)))||
+  filter==='Saved'&&(e.star)||filter==='Sites'&&!e.built)
+ const pages=Math.max(Math.ceil(rows.length/24),1),page=Math.min(view.pg??0,pages-1)
+ const first=w.entities[f.firstDot]
+ return `<div class="row">${filters.map(t=>set('pick',t,t,t===filter)).join('')}</div>
+ ${first&&people?'<p>First worker · '+goto(first)+'</p>':''}
+ <h3>${rows.length} ${people?'people':'structures'}</h3>
+ ${pages>1?`<div class="row">${page?set('pg',page-1,'Previous'):''}${page+1} / ${pages}${page+1<pages?set('pg',page+1,'Next'):''}</div>`:''}
+ ${rows.slice(24*page,24*page+24).map(e=>`<div class="card"><div class="between">${goto(e)}${!e.dead?focus('Locate',e.id):''}</div>
+ <small>${esc(e.dead?e.history.at(-1)??'Lost':(people?e.role+' · ':'')+e.status)}</small></div>`).join('')}
+ ${nav('Labor priorities','labor')}`
+}
+function rateHistory(w:World,b:Entity){
+ const rates: {tick:number,n:number,g?:Good,kind:string}[]=b.rates??[]
+ const windows=[w.tick,w.tick-1200].map(end=>rates.filter(r=>r.tick>end-1200&&r.tick<=end))
+ const amount=(kind:string,j:number)=>{
+  if(w.tick-b.born<j*1200)return '—'
+  let sum=windows[j].filter(r=>r.kind===kind).reduce((a,r)=>a+r.n,0)
+  return kind==='blocked'?round(sum/20)+'s':String(kind==='out'?sum/2:sum)
+ }
+ return sheet('Flow · 60 seconds',`<p>Now / previous${w.tick-b.born<2400?' · partial sample':''}</p>`+
+ Object.entries({in:'Delivered',use:'Consumed',out:'Batches',blocked:'Blocked'}).map(([k,s])=>tab(s,amount(k,0)+' / '+amount(k,1))).join(''))
+}
+function cargo(u:UI){
+ const {w,e}=u,target=e.id
+ const entries=raw.filter(g=>count(e.inv,g))
+ const storage=buildings[e.type]?.storage
+ const cap=e.kind==='building'?storage:capacity(w,e)
+ const lines=entries.map(g=>{
+  const n=count(e.inv,g)
+  const reserved=Math.min(n,n-available(w,e,g)+(e.request?.[g]??0))
+  return tab(goods[g],n+(reserved>0?' · '+reserved+' held':''))
+ }).join('')
+ const trace=sheet('Lot origins',e.inv.map(l=>`<p>${l.n} ${goods[l.g]} · ${name(w,l.origin)}${l.batch?' · '+esc(l.batch):''}${l.via?' by route '+esc(l.via):''}</p>`).join(''))
+ const discard=(storage||e.kind==='god')&&entries.length?sheet('Discard cargo',`<p>Each action destroys one available unit permanently.</p><div class="row">${entries.map(g=>btn('Discard 1 '+g,'discard',{target,g,n:1},'danger')).join('')}</div>`):''
+ return `<h3>${e.kind==='building'?'On site':'Hold'} · ${count(e.inv)}${cap?' / '+cap:''}</h3>
+ ${lines}${storage&&e.built?tab('Receiving room',room(w,e)):''}${entries.length?trace:''}${discard}`
+}
+function birthUI(u:UI){
+ const {e,w}=u
+ const ore=available(w,e,'O')
+ const ship=e.kind==='god'
+ const home=w.entities[e.home]||u.city
+ const free=beds(w,home)
+ return e.fab?`<p>Fabricating · ${round((e.fab.duration-e.fab.progress)/20)}s</p>${meter(e.fab.progress,e.fab.duration)}`:
+ `<div>${btn('Create dot · 8 ore','birth',{target:e.id},'primary',ore<8||!ship&&free<1)}<p>${ship?'Ship':'Local'} stock · ${ore} ore · ${free} open beds</p></div>`
+}
+function career(u:UI){
+ const {w,e,f}=u,target=e.id
+ const home=w.entities[e.home]
+ const soldier=e.role==='soldier'
+ const task=e.task
+ const station=w.entities[task?.src]
+ const receiver=w.entities[task?.dest]
+ const loop=station?.type==='O'&&receiver&&e.role==='mine'?2*dist(station,receiver)/55+capacity(w,e)+1:0
+ const assignment=task?`<h3>${esc(task.phase)}${task.g?' · '+esc(task.n??'')+' '+goods[task.g as Good]:''}</h3><div class="row">${goto(w.entities[task.src])}${task.src&&task.dest?' → ':''}${goto(w.entities[task.dest])}</div>`:''
+ return `<div class="row">${btn(e.star?'★ Saved':'☆ Save','bookmark',{target})}${btn('Follow','follow',{id:target})}${pin(u)}${soldier?nav('Company','army',target):''}</div>
+ ${assignment}
+ ${loop?'<p>Estimated loop · '+round(loop)+'s · '+round(60*capacity(w,e)/loop)+' ore/min before queues.</p>':''}
+ ${cargo(u)}
+ ${!soldier?`<label class="between">Lock job ${control('pinJob',{target},'Lock job',['','Mine','Haul','Build','Operate','Repair','Recover'],e.pinJob||'')}</label>
+ <div class="row">${task?btn('Release job','stop',{target}):''}${nav('Priorities','labor',home?.id)}${nav('Study','research',target)}${f.age>=2?nav('Pray','worship',target)+nav('Enlist','army',target):''}</div>`:''}
+ <h3>Home</h3>${goto(home)}${sheet('Rename',rename(e))}`
+}
+const rename=(e:Entity)=>`<label>New name <input aria-label="Name" type="text" maxlength="32" ${attr('rename',{target:e.id})} value="${esc(e.name)}"></label>`
+function settings(u:UI){
+ const {e,w,f}=u,target=e.id
+ const b=buildings[e.type]
+ const controls=`<div class="between">Priority ${priority('priority',{target},'Priority',e.priority)}</div>
+ <div class="row">${btn(e.paused?'Resume':'Pause','paused',{target,value:!e.paused})}
+ ${btn(e.focusUntil?'End focus · '+Math.ceil((e.focusUntil-w.tick)/20)+'s':'Focus · 60s','focusSite',{target})}
+ ${f.age>=3?nav('Copy cluster','plans',target):''}</div>`
+ const removal=e.type==='temple'||e.foundation?'':sheet(e.built?'Dismantle':'Cancel blueprint',`<p>${e.built?'Installed materials return 60%, rounded down. '+(owned(w,f).filter(d=>d.built&&d.type===e.type).length===1?'This is your only '+b.name+'.':''):'Delivered goods stay here in a pickup cache.'}</p>${btn(e.built?'Dismantle now':'Cancel this site','cancel',{target,_panel:'buildings'},'danger')}`)
+ return controls+sheet('Rename',rename(e))+removal
+}
+function bands(u:UI){
+ const {e,f,view}=u,target=e.id
+ const g:Good=view['g'+target]||recipes[e.type]?.g||'O'
+ const band=e.target?.[g]
+ const low=Number(view['low'+target]??band?.[0]??4)
+ const high=Number(view['high'+target]??band?.[1]??8)
+ const number=(field:string,label:string,v:number)=>`<label class="between">${label}<input type="number" aria-label="${label}" min="0" value="${v}" ${attr('set',{key:field+target})}></label>`
+ return sheet('Stock targets',`<p>${f.age>=2?'Request up to the target when stock dips below the trigger.':'Set a ceiling now. Trigger controls open in Industry.'}</p>
+ ${raw.filter(k=>e.target?.[k]).map(k=>tab(goods[k],e.target[k].join(' → '))).join('')}
+ <div class="row">${(recipes[e.type]?[recipes[e.type].g]:raw).map(k=>set('g'+target,k,goods[k],g===k)).join('')}</div>
+ ${f.age>=2?number('low','Trigger',low):''}${number('high','Target',high)}
+ <div class="row">${btn('Apply for '+goods[g],'band',{target,g,low:f.age>=2?low:0,high})}${band?btn('Use defaults','resetBand',{target,g}):''}</div>`)
+}
+function bottleneck(u:UI){
+ const {e,w}=u
+ if(!e.built)return ''
+ const home=w.entities[e.home]
+ const priority=jobs(home)
+ const response=(name:string,label:string)=>{
+  const raise=priority[name]!==4?btn(label,'jobs',{target:home.id,job:name,value:Math.max(2,(priority[name]??0)+1)}):nav('Review priorities','labor',home.id)
+  return '<div class="row">'+raise+nav('Inspect store','inspect',home.id)+'</div>'
+ }
+ if(e.status.startsWith('Output full'))return response('Haul','Raise Haul')
+ if(e.status.startsWith('Needs an operator'))return response('Operate','Raise Operate')
+ if(e.status==='Target met'&&recipes[e.type])return '<p>Stock is at target. A new order or higher trigger can start the line again.</p>'
+ return ''
+}
+function buildingUI(u:UI){
+ const {e,w,f}=u,target=e.id
+ const b=buildings[e.type],r=recipes[e.type]
+ const local=owned(w,f)
+ const waiting=Object.values<ID[]>(e.berths??{}).flat().filter(id=>w.entities[id]?.task?.berth===target)
+ const assigned=local.filter(d=>d.task?.dest===target||d.task?.src===target)
+ const contact=(title:string,id:ID)=>w.entities[id]?`<div class="between">${esc(title)} ${goto(w.entities[id])}</div>`:''
+ let actions=''
+ if(!e.built){
+  actions=`<p>${labelCost(b.cost)} · ${b.time}s work</p>
+  ${meter(e.work||0,b.time*20)}
+  <div class="row">${btn('Supply with ship','assist',{target})}${btn(e.local?'Local only ✓':'Use local materials','local',{target,value:!e.local})}</div>`
+ }else{
+  if(isRoot(e)||e.type==='workshop')actions+=birthUI(u)
+  if(isRoot(e)&&f.age>=2)actions+=census(w,e)
+  if(e.type==='temple')actions+=`<div class="row">${nav('Civic ages','ages')}${nav('Research','research')}${nav('If I fall','ritual')}${f.age>=2?nav('Worship','worship'):''}</div>`
+  if(b.storage)actions+=`<div class="row">${btn('Unload ship','unload',{target})}${nav('Transfers','routes',target)}${e.type==='dock'?nav('Expedition','frontier',target):''}</div>`
+  if(e.type==='hub')actions+=btn(e.autoStart?'Cancel pioneer birth':'Make first dot at 8 ore','hubBirth',{target})
+  if(e.type==='accumulator')actions+=tab('Power reserve',round(e.charge||0)+' / 600')
+  if(e.type==='training')actions+=nav('Company','army',target)
+  if(e.type==='hall')actions+=nav('Research','research')
+  if(e.type==='court')actions+=nav('Worship','worship')
+  if(e.type==='assembly')actions+=nav('Enduring works','works')
+  if(e.type==='observatory')actions+=nav('Survey','frontier')
+  if(r){
+   actions+=`<p>${labelCost(r.input)} → 2 ${goods[r.g].toLowerCase()} · ${e.cycle?round(e.cycle.duration/20)+'s':'base '+r.time+'s'}</p>`
+   if(e.cycle)actions+=meter(e.cycle.progress,e.cycle.duration)
+   actions+=contact('Operator',e.operator)||'<p>Operator absent</p>'
+   if(e.type==='foundry'&&f.age===1)actions+='<p>One batch every 8s takes 30 ore/min. A 110-unit mine loop brings about 27 ore/min before queues.</p>'
+   if(e.type==='foundry'&&f.age>=2)actions+=`<p>1 coolant · 3 batches at 6s · 40 ore/min. ${Number(e.cooled)||0} charges left.</p>${btn(e.cool?'Stop cooling':'Enable cooling','cool',{target,value:!e.cool})}`
+   if(f.age>=3&&processors.includes(e.type))actions+=sheet('Specialization',`<p>4 alloy + 2 circuits per refit. Double output room or take 25% less time for 2 extra power. Rapid and cooling use the better time.</p>
+    ${e.upgrading?'Installing '+esc(e.upgrading):e.upgrade?'Installed · '+esc(e.upgrade):''}
+    <div class="row">${btn('Buffer bay','upgrade',{target,value:'buffer'},'',e.upgrade==='buffer')}${btn('Rapid line','upgrade',{target,value:'rapid'},'',e.upgrade==='rapid')}</div>`)
+  }
+ }
+ const need=e.built?(e.request??(r&&e.want&&!e.cycle?r.input:{})):b.cost
+ const missing=raw.filter(g=>count(e.inv,g)<(need[g]??0))
+ const shortage=missing.map(g=>{
+  const src=nearest(e,local.filter(s=>s!==e&&s.kind==='building'&&s.built&&s.home===e.home&&available(w,s,g)>(s.request?.[g]??0)&&(buildings[s.type].storage||recipes[s.type]?.g===g)))
+  return `<p>Needs ${need[g]!-count(e.inv,g)} ${goods[g].toLowerCase()} · ${src?goto(src):'no local stock'}</p>`
+ }).join('')
+ return `<p>${esc(b.desc)} · ${connected(w,e)?'In service':'Outside service'}</p>
+ ${e.generation!==undefined?tab('Grid load',(e.gridUse??0)+' / '+e.generation+' · '+(e.demand??0)+' requested'):''}
+ ${e.built&&e.type!=='temple'&&e.hp<e.maxHp?btn(e.repair?'Pause repair':'Repair · 1 A per 30','restore',{target:e.id}):''}
+ ${b.power>0?tab('Power',b.power+(e.powered?' · connected':' · offline')):''}
+ ${e.built&&!e.powered&&b.power>0?aim('Place solar','place',{type:'solar'}):''}
+ ${actions}${shortage}${bottleneck(u)}
+ ${b.storage||r||count(e.inv)||!e.built?cargo(u):''}
+ ${e.built&&(b.storage||f.age>=2&&r)?bands(u):''}
+ <h3>Assigned · ${assigned.length}</h3>
+ ${waiting.length?'<p>Dock queue · '+waiting.map(id=>name(w,id)).join(' → ')+'</p>':''}
+ ${e.arrivalID?contact('Last arrival · '+e.arrivalQty+' '+(e.arrivalGood??''),e.arrivalID):''}
+ ${assigned.slice(0,10).map(d=>contact(d.task.phase+' '+(d.task.g||''),d.id)).join('')}
+ <div class="row">${nav('Labor priorities','labor',e.home)}${pin(u)}</div>
+ ${rateHistory(w,e)}
+ ${contact('Builder',e.builder)}${contact('First operator',e.firstOperator)}${contact('First carrier',e.firstCarrier)}
+ ${e.installed?.length?sheet('Installed lots',e.installed.map((l:any)=>`<p>${l.n} ${goods[l.g as Good]} · ${name(w,l.origin)} · ${esc(l.batch||'raw')}</p>`).join('')):''}
+ ${settings(u)}`
+}
+function inspect(u:UI){
+ const {e,w,f}=u
+ const header=`<h3>${esc(e.name)} · ${esc(e.id)}</h3>`
+ if(e.owner!==f.id){
+  if(!visible(w,f,e))return '<p>Outside sight.</p>'
+  const extinct=w.factions[e.owner]?.state==='Extinct'
+  const near=owned(w,f).some(d=>dist(e,d)<110)
+  return header+`<p>${esc(w.factions[e.owner]?.name)} · ${esc(e.role)} · ${round(e.hp)} integrity</p>`+
+  (extinct||e.kind==='relic'?nav('Investigate','ritual',e.id):nav('Company orders','army')+(e.kind==='cache'||e.type==='temple'&&w.factions[e.owner]?.state!=='Fallen'? '' : btn('Focus fire','attack',{target:e.id})))+
+  (near?'<p>'+e.inv.map(l=>l.n+' '+goods[l.g]).join(' · ')+'</p>':'')
+ }
+ const memories=e.history.length?`<h3>Record · ${timestamp(e.born)}</h3>`+e.history.map(s=>'<p>'+esc(s)+'</p>').join(''):''
+ if(e.dead)return header+'<p>In memory</p>'+memories
+ let body=''
+ if(e.kind==='building'&&e.foundation)body=nav('Founding convoy','routes',e.id)
+ else if(e.kind==='building')body=buildingUI(u)
+ else if(e.kind==='god')body=birthUI(u)+cargo(u)+`<div class="row">${btn('Return & unload','unload')}${btn('Stop','stop',{target:e.id})}${btn('Follow','follow',{id:e.id})}${nav('If I fall','ritual')}</div>`
+ else if(e.kind==='dot')body=career(u)
+ else body=cargo(u)
+ return header+`<p>${esc(e.status)} · ${round(e.hp)} / ${e.maxHp} HP</p>`+body+memories
+}
+export function panelSteward(u:UI):string{
+ switch(u.panel){
+  case 'inspect':return inspect(u)
+  case 'plans':return districts(u)
+  case 'labor':return lab(u)
+  case 'build':return catalog(u)
+  case 'people':case 'buildings':return directory(u)
+  default:return ''
+ }
+}
