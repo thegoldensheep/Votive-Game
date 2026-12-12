@@ -62,7 +62,7 @@ function verify(entry: Entry) {
   return inspectSnapshot(entry.text)
 }
 function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): Summary {
-  const p = w.version === 3 ? w.factions.p : w
+  const p = w.version === 4 ? w.factions.p : w
   return {
     id: entry.id,
     rev: entry.rev,
@@ -80,7 +80,7 @@ function rebuild() {
   const newest = new Map<string, Summary>()
   for (const v of versions) if (!newest.has(v.id) || newest.get(v.id)!.rev < v.rev) newest.set(v.id, v)
   worlds.length = legacy.length = 0
-  for (const save of newest.values()) (save.version === 3 ? worlds : legacy).push(save)
+  for (const save of newest.values()) (save.version === 4 ? worlds : legacy).push(save)
 }
 
 function openDatabase() {
@@ -214,7 +214,7 @@ function commit(state: Session, row: Entry) {
           return
         }
         const previous = versions
-          .filter((v) => v.id === row.id && v.version === 3 && v.manual === row.manual)
+          .filter((v) => v.id === row.id && v.version === 4 && v.manual === row.manual)
           .sort((a, b) => b.rev - a.rev)
         for (const old of previous.slice(row.manual ? 1 : 2)) {
           remove.push(old.rev)
@@ -377,7 +377,7 @@ function revision(s: Summary, older = false) {
     ${s.manual ? 'Manual' : 'Auto'} · ${esc(stamp)} · ${formatSize(s.bytes)}<br>
     ${elapsed} played · Tick ${s.tick}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      ${s.version === 3 ? `<button data-archive="load:${older ? dest : s.id}">${older ? 'Restore copy' : 'Open'}</button>` : `<small>Version ${s.version}</small>`}
+      ${s.version === 4 ? `<button data-archive="load:${older ? dest : s.id}">${older ? 'Restore copy' : 'Open'}</button>` : `<small>Version ${s.version}</small>`}
       <button data-archive="export:${dest}">Export</button>
     </div>`
 }
@@ -391,7 +391,7 @@ function listWorlds(items: Summary[], activeSlot?: string) {
       ${
         older.length
           ? `<details><summary style="cursor:pointer;line-height:44px">Earlier saves (${older.length})</summary>
-        ${s.version === 3 ? '<small>Restoring creates a separate world.</small>' : ''}
+        ${s.version === 4 ? '<small>Restoring creates a separate world.</small>' : ''}
         ${older.map((v) => revision(v, true)).join('')}
       </details>`
           : ''

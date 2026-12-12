@@ -11,6 +11,9 @@ import {
   iceCube,
   blackDiamond,
   ruin,
+  portal,
+  corona,
+  sentinel,
   arc,
   glow,
   poly,
@@ -23,10 +26,14 @@ import {
   gold,
   random,
 } from './art'
-import { Entity, Good, Point, World, dist, live } from './model'
+import { Entity, Good, Raw, Point, World, dist, live } from './model'
 import type { Session } from './display'
-import { buildings, divineWork, colors, serviceRadius, upgradeTime } from './data'
-import { placement } from './economy'
+import { buildings, divineWork, colors, serviceRadius, processors, schools } from './data'
+import { placement, siteTime } from './economy'
+import { canCast, consecrationRadius, spellRadius } from './divine'
+import { spellParams } from './divineUI'
+import { trainingFraction } from './education'
+import { storageCapacity, total } from './production'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
 // expand and the HUD wraps at large text sizes.
@@ -165,7 +172,7 @@ function shards(type: 'R' | 'X' | 'Z', x: number, y: number, r: number, t: numbe
 }
 
 function deposit(e: Entity, x: number, y: number, r: number, t: number) {
-  const type = e.type as Good
+  const type = e.type as Raw
   const color = colors[type]
   if (type === 'N') blackDiamond(x, y, Math.max(5, r), t)
   else if (r < 5) fill(x, y, 3, color)
@@ -206,22 +213,92 @@ function structure(
   type: string,
   col: string,
   built = true,
-  upgraded = false,
+  e?: Entity,
+  t = 0,
 ) {
   const hall = type === 'hall',
-    house = type === 'house'
+    house = type === 'house',
+    school = schools[type],
+    material = processors[type],
+    warehouse = type === 'storehouse'
+  const upgraded = e?.upgraded || e?.branch || (e?.improvements && Object.keys(e.improvements).length > 0)
   const ink = '#0e1420'
-  const shape = polygon(x, y, house ? r * 1.18 : r, hall ? 6 : 4, hall ? 0 : ta / 8)
+  const sides = hall || warehouse ? 6 : material ? 8 : school ? 5 : 4
+  const angle = hall ? 0 : school || warehouse ? -ta / 4 : ta / (2 * sides)
+  const shape = polygon(x, y, house ? r * 1.18 : r, sides, angle)
   c.save()
   if (built) glow(x, y, r * 1.6, col, 0.15)
   else c.setLineDash([4, 3])
   poly(shape, ink, col, 1.35)
   c.setLineDash([])
+  if (upgraded && !house) poly(polygon(x, y, r * 1.13, sides, angle), '', gold, 1)
   if (r >= 9) {
     c.translate(x, y)
     c.scale(r, r)
     const pen = Math.max(0.045, 1.1 / r)
-    if (hall) {
+    if (material) {
+      const pigment = colors[material]
+      const cycle = e?.batch || 0
+      arc(0, 0, 0.72, pigment + '62', pen)
+      if (cycle) {
+        arc(0, 0, 0.75, gold, pen * 1.6, -ta / 4, ta * (cycle - 0.25))
+        glow(0, 0, 1.1, pigment, 0.6 + 0.22 * sin(4 * t))
+      }
+      // Float the unrefined crystal inside a rotating three-claw furnace.
+      for (let i = 0; i < 3; i++) {
+        c.rotate(ta / 3)
+        arc(0, 0, 0.53, pigment, pen * 1.45, cycle * ta, cycle * ta + 1.36)
+      }
+      if (material === 'O') {
+        poly([-0.37, 0.16, -0.23, -0.16, 0.23, -0.16, 0.37, 0.16], pigment)
+        line(-0.21, -0.11, 0.21, -0.11, ivory, pen)
+      } else if (material === 'C') {
+        for (const d of [-0.13, 0.13]) {
+          poly([-0.32, d + 0.08, -0.21, d - 0.08, 0.21, d - 0.08, 0.32, d + 0.08], pigment)
+        }
+      } else if (material === 'I') {
+        for (let i = 0; i < 3; i++) {
+          c.rotate(ta / 6)
+          line(-0.34, 0, 0.34, 0, pigment, pen)
+        }
+      } else if (material === 'R') star(0, 0, 0.46, pigment)
+      else if (material === 'Z') {
+        for (const d of [-1, 1]) {
+          poly([0, 0.3, 0, -0.04, d * 0.34, -0.26, d * 0.3, 0.12], pigment)
+        }
+      } else poly([0, -0.42, 0.25, 0, 0, 0.42, -0.25, 0], pigment)
+      if (e?.order) star(0.69, -0.64, 0.29, gold)
+    } else if (warehouse) {
+      const pigment = e?.dedicated ? colors[e.dedicated] : col
+      poly(
+        [0, -0.66, 0.58, -0.33, 0.58, 0.33, 0, 0.66, -0.58, 0.33, -0.58, -0.33],
+        pigment + '25',
+        pigment,
+        pen,
+      )
+      poly([0, 0, -0.58, -0.33, 0, -0.66, 0.58, -0.33], pigment + '6f', pigment, pen)
+      line(0, 0, 0, 0.66, pigment, pen)
+      if (e?.dedicated || e?.pending) star(0, -0.29, 0.21, e?.pending ? gold : ivory)
+    } else if (school) {
+      for (const d of [-1, 1]) {
+        poly([0, -0.06, d * 0.5, -0.22, d * 0.5, 0.25, 0, 0.43], col + '2a', col, pen)
+        line(0.13 * d, 0.1, 0.36 * d, 0.02, col, pen * 0.7)
+      }
+      if (school === 'worker') fill(0, -0.41, 0.16, gold)
+      else poly(polygon(0, -0.41, 0.215, school === 'faith' ? 3 : 6, -ta / 4), gold)
+    } else if (hall && e?.branch) {
+      if (e.branch === 'industrial') {
+        for (let i = 0; i < 8; i++) {
+          c.rotate(ta / 8)
+          line(0.46, 0, 0.66, 0, col, pen * 2.2)
+        }
+        arc(0, 0, 0.46, col, pen * 1.8)
+        arc(0, 0, 0.2, gold, pen * 1.3)
+      } else {
+        poly([-0.5, -0.46, 0, -0.62, 0.5, -0.46, 0.5, 0.08, 0, 0.62, -0.5, 0.08], col + '2a', col, pen)
+        star(0, -0.05, 0.39, gold)
+      }
+    } else if (hall) {
       poly(polygon(0, 0, 0.83, 6), '', col + '70', pen * 0.65)
       for (let i = 0; i < 3; i++) {
         c.rotate(ta / 6)
@@ -269,7 +346,7 @@ function dot(e: Entity, x: number, y: number, r: number, col: string, contrast: 
       fill(x, y, r, col)
       arc(x, y, r, edge, 1.1)
   }
-  if (e.dotType === 'faith' && e.level > 1)
+  if (e.level > 1 && r >= 4)
     for (let i = 0; i < e.level - 1; i++) fill(x + (i - (e.level - 2) / 2) * 3.5, y + r + 3, 1.2, gold)
   const cargo = (Object.keys(e.inv) as Good[]).find((g) => e.inv[g])
   if (cargo) line(x - r / 2, y - r - 3, x + r / 2, y - r - 3, colors[cargo], 2.5)
@@ -287,7 +364,8 @@ function interpolate(e: Entity, tick: number, alpha: number) {
   let frame = frames.get(e)
   if (!frame || frame.tick !== tick) {
     const current = { x: e.x, y: e.y }
-    const previous = frame && tick === frame.tick + 1 ? frame.current : current
+    const previous =
+      frame && tick === frame.tick + 1 && dist(frame.current, current) < 20 ? frame.current : current
     frames.set(e, (frame = { tick, previous, current }))
   }
   const { previous } = frame
@@ -296,20 +374,21 @@ function interpolate(e: Entity, tick: number, alpha: number) {
 
 function preview(s: Session, e: Entity, p: Point) {
   const area = playfield(s)
-  const reason =
-    e.kind === 'resource'
-      ? e.type === 'N'
-        ? 'Unminable'
-        : e.surveyed
-          ? e.stock + ' available'
-          : 'Unsurveyed'
-      : e.kind === 'landmark'
-        ? 'Landmark'
-        : e.kind === 'dot'
-          ? e.dotType[0].toUpperCase() + e.dotType.slice(1)
-          : e.type === 'temple'
-            ? 'Main temple'
-            : e.status
+  let reason = e.status
+  if (e.kind === 'resource')
+    reason = e.type === 'N' ? 'Unminable' : e.surveyed ? e.stock + ' available' : 'Unsurveyed'
+  else if (e.kind === 'landmark') {
+    reason = e.defeated
+      ? 'Scouting beacon'
+      : e.type === 'ruin' && s.w!.factions.p.age === 2
+        ? 'Guardian · ' + (e.hp ?? 300) + ' health'
+        : 'Landmark'
+  } else if (e.kind === 'dot') {
+    reason = e.dotType[0].toUpperCase() + e.dotType.slice(1) + ' · Level ' + e.level
+  } else if (e.built && storageCapacity(e)) {
+    reason = total(e.inv) + ' / ' + storageCapacity(e) + ' stored'
+    if (e.pending) reason += ' · Relocating stock'
+  }
   c.save()
   c.font = '13px "Inter Variable", sans-serif'
   const width = Math.min(W - 16, Math.max(c.measureText(e.name).width, c.measureText(reason).width) + 28)
@@ -362,6 +441,9 @@ function renderMap(s: Session, t: number, alpha: number) {
   const base = at(home)
   const regional = z < 0.4
   const opening = f.lastSpawn === null && v.hints && !aim && !regional
+  const needsOre =
+    opening &&
+    !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) + (e.inv.Fe ?? 0) * 4 >= 8)
   if (sel === home || aim || opening) {
     c.setLineDash([3, 7])
     if (opening) {
@@ -372,12 +454,29 @@ function renderMap(s: Session, t: number, alpha: number) {
     c.setLineDash([])
   }
 
+  if (f.consecration && !regional) {
+    const p = at(f.consecration)
+    const radius = consecrationRadius * z
+    arc(p.x, p.y, radius, gold + '9a', 1.15)
+    glow(p.x, p.y, radius, gold, 0.16)
+    star(p.x, p.y, 7, gold)
+    if (aim?.params.type === 'faithSchool') label(p.x, p.y + radius + 16, 'CONSECRATED', gold)
+  }
+  for (const [index, route] of (f.gates ?? []).entries()) {
+    const color = route.active ? (index ? '#93ceff' : '#b098ff') : '#758394'
+    portal(at(route.entrance), at(route.exit), Math.max(5, 11 * z), color, t, route.active)
+  }
   for (const e of seen) {
     if (!e.task && !e.post) continue
     const task = e.task
     const target =
-      task?.returning || task?.kind === 'rekindle' ? home : w.entities[task?.target ?? e.post ?? '']
-    const point = task?.kind === 'move' ? { x: task.x!, y: task.y! } : undefined
+      e.inBattle && f.encounter
+        ? w.entities[f.encounter.ruin]
+        : e.returningHome || task?.kind === 'rekindle'
+          ? home
+          : w.entities[task?.source ?? task?.target ?? e.post ?? '']
+    const point = task?.kind === 'move' ? { x: task.x!, y: task.y! } : e.patrol
+    if (e.patrol && target && e === sel) dashed(at(e.patrol), at(target), gold + '80')
     const end = point ?? target
     if (end && (e === sel || target === sel || e === god) && !e.seated) dashed(at(e), at(end), f.color + '80')
     if (point) {
@@ -396,8 +495,9 @@ function renderMap(s: Session, t: number, alpha: number) {
       // At system scale, simplify each silhouette before neighboring icons collide.
       if (e.kind === 'resource') fill(x, y, Math.max(1.35, z * 9), colors[e.type as Good])
       else if (e.kind === 'landmark') {
-        if (e.type === 'ruin') c.setLineDash([3, 3])
-        arc(x, y, 5, e.type === 'ruin' ? '#bcab92' : (e.color ?? ivory), 1.5)
+        if (e.defeated) star(x, y, 4.5, f.color)
+        else if (e.type === 'ruin') c.setLineDash([3, 3])
+        arc(x, y, 5, e.defeated ? f.color : e.type === 'ruin' ? '#bcab92' : (e.color ?? ivory), 1.5)
         c.setLineDash([])
       } else if (e === home) {
         star(x, y, 7, gold)
@@ -408,7 +508,7 @@ function renderMap(s: Session, t: number, alpha: number) {
     } else if (e.kind === 'resource') {
       deposit(e, x, y, r, t)
       if (
-        opening &&
+        needsOre &&
         e.type === 'O' &&
         dist(e, home) < 135 &&
         !god.task &&
@@ -428,17 +528,39 @@ function renderMap(s: Session, t: number, alpha: number) {
       const foreign = e.type === 'foreign'
       const col = e.color ?? ivory
       if (foreign) temple(x, y, r, col, t, col)
-      else ruin(x, y, r, e.angle)
-      if (z > 0.46 && x > 54 && x < W - 54) label(x, y + r + 21, e.name, foreign ? col : '#bcab92')
+      else {
+        ruin(x, y, r, e.angle)
+        if (e.defeated) {
+          arc(x, y, r * 0.86, f.color + '70')
+          arc(x, y, r * 0.92, f.color, 2, t, t + 0.8)
+          glow(x, y, r, f.color, 0.65)
+          star(x, y, r * 0.68, ivory)
+        } else if (f.age === 2) {
+          const engaged = f.encounter?.ruin === e.id
+          sentinel(x, y, r * (engaged ? 1 : 0.76), t, (e.hp ?? 300) / 300, engaged)
+        }
+      }
+      if (z > 0.46 && x > 54 && x < W - 54)
+        label(
+          x,
+          y + r + 21,
+          e.defeated ? 'Scouting beacon' : e.name,
+          foreign ? col : e.defeated ? f.color : '#bcab92',
+        )
     } else if (e.kind === 'building') {
       if (e === home) {
+        if (f.age === 2) corona(x, y, Math.max(10, r), f.color, t)
         temple(x, y, Math.max(10, r), f.color, t)
         if (z >= 0.5 && x > 48 && x < W - 48 && (opening || sel === e))
           label(x, y + r + 18 + z * 8, e.name.toUpperCase(), gold, 12)
       } else {
-        structure(x, y, Math.max(r, 5), e.type, e.built ? f.color : '#9aaec2', e.built, e.upgraded)
+        structure(x, y, Math.max(r, 5), e.type, e.built ? f.color : '#9aaec2', e.built, e, t)
+        if ((e.hasteUntil ?? 0) > w.tick) {
+          glow(x, y, r * 1.8, colors.Orange, 0.28)
+          arc(x, y, r + 5, colors.Orange, 2, 3 * t, 3 * t + 2)
+        }
         if ((!e.built || e.upgrading) && e.work) {
-          const progress = e.work / (e.upgrading ? upgradeTime : buildings[e.type].time)
+          const progress = e.work / siteTime(e)
           arc(x, y, r + 4, gold, 2, -ta / 4, ta * (progress - 0.25))
         }
       }
@@ -450,7 +572,23 @@ function renderMap(s: Session, t: number, alpha: number) {
         ship(x, y, e.angle, Math.max(0.72, z), f.color, moving ? 20 : 0, s.pref.outline)
       } else {
         if (moving) line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, f.color + '58', 1.4)
+        if ((e.fleetUntil ?? 0) > w.tick) glow(x, y, r * 3.5, colors.Lime, 0.55)
         dot(e, x, y, r, f.color, s.pref.outline)
+        if (e.training && e.post && e.seated && schools[w.entities[e.post].type]) {
+          arc(x, y, r + 3, gold, 1.5, -ta / 4, ta * (trainingFraction(e) - 0.25))
+        }
+        if (e.inBattle && f.encounter) {
+          const foe = w.entities[f.encounter.ruin]
+          if (dist(e, foe) < foe.r + 20) {
+            const b = at(foe),
+              u = t % 1
+            fill(x * u + b.x * (1 - u), y * u + b.y * (1 - u), 2, gold)
+          }
+        }
+        if (e.hp !== undefined && e.hp < 100) {
+          line(x - r - 2, y - r - 5, x + r + 2, y - r - 5, '#642f42', 2)
+          line(x - r - 2, y - r - 5, x - r - 2 + ((2 * r + 4) * e.hp) / 100, y - r - 5, colors.Lime, 2)
+        }
       }
       if ((task?.kind === 'mine' || task?.kind === 'assist') && !task.returning) {
         const a = w.entities[task.target!]
@@ -470,8 +608,37 @@ function renderMap(s: Session, t: number, alpha: number) {
   if (aim) {
     const { x, y } = at(aim.pos)
     const type = aim.params.type
-    const invalid = placement(w, type, aim.pos)
-    structure(x, y, buildings[type].r * z, type, invalid ? danger : f.color, false)
+    if (type === 'spell' && aim.params.spell) {
+      const id = aim.params.spell
+      const invalid = canCast(w, id, spellParams(aim))
+      const col = invalid ? danger : gold
+      const target = aim.target && w.entities[aim.target]
+      if (aim.from) portal(at(aim.from), { x, y }, Math.max(5, 11 * z), col, t, true)
+      else if (target) {
+        const p = at(target)
+        outline(p.x, p.y, target.r * z + 8, col)
+      } else {
+        const radius = Math.max(8, (spellRadius[id] ?? 11) * z)
+        arc(x, y, radius, col + 'cc', 1.5)
+        fill(x, y, radius, col + '14')
+        star(x, y, 10, col)
+        if (
+          id === 'revelation' &&
+          dist(aim.pos, home) <= serviceRadius &&
+          live(w, 'p').filter((d) => d.dotType === 'faith' && d.post === home.id && d.seated).length >= 2
+        ) {
+          arc(x, y, consecrationRadius * z, col, 1)
+          label(x, y + consecrationRadius * z + 16, 'FAITH SCHOOL SITE', col)
+        }
+      }
+    } else if (type === 'patrol') {
+      const actor = w.entities[aim.params.actor ?? '']
+      if (actor) dashed(at(w.entities[actor.post ?? ''] ?? actor), { x, y }, f.color)
+      outline(x, y, 12, gold)
+    } else if (buildings[type]) {
+      const invalid = placement(w, type, aim.pos)
+      structure(x, y, buildings[type].r * z, type, invalid ? danger : f.color, false)
+    }
     if (aim.finger) line(x, y, aim.finger.x, aim.finger.y, ivory)
   }
   if (sel === god && !v.panel && !aim) {

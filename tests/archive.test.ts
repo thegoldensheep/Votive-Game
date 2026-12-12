@@ -16,7 +16,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 
 function sample(): World {
   const w: World = {
-    version: 3,
+    version: 4,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,
@@ -25,6 +25,7 @@ function sample(): World {
     factions: {
       p: {
         id: 'p',
+        age: 1,
         name: 'Ilex',
         color: '#eea576',
         god: 'g',
@@ -34,15 +35,22 @@ function sample(): World {
         autoSpawn: true,
         lastSpawn: 0,
         levels: { copper: 1, seats: 1, spawn: 2 },
-        research: 'ice',
-        ponder: 'f',
-        progress: { ice: 134, f: 12, efficiency: 6, spawn: 25 },
+        ponder: 'revelation',
+        progress: { education: 34, revelation: 12, efficiency: 6, spawn: 25 },
       },
     },
   }
   const own = { owner: 'p', home: 't', x: 0, y: 0 }
   spawn(w, { ...own, kind: 'building', type: 'temple', id: 't' })
-  spawn(w, { ...own, kind: 'building', type: 'hall', id: 'h', x: -90 })
+  spawn(w, {
+    ...own,
+    kind: 'building',
+    type: 'hall',
+    id: 'h',
+    x: -90,
+    project: 'education',
+    fallback: 'science',
+  })
   spawn(w, { ...own, kind: 'god', id: 'g', x: 30, task: { kind: 'survey', progress: 1, target: 'c' } })
   spawn(w, {
     kind: 'resource',
@@ -84,7 +92,7 @@ afterEach(releaseWorld)
 it('checks versions, references, inventory, jobs, assignments and project progress before loading a world', () => {
   const text = encodeSnapshot(sample())
   for (const mutate of [
-    (s: any) => (s.version = 4),
+    (s: any) => (s.version = 5),
     (s: any) => (s.world.version = 42),
     (s: any) => (s.world.factions.p.temple = 'missing'),
     (s: any) => (s.world.entities.d.home = 'missing'),
@@ -102,8 +110,20 @@ it('checks versions, references, inventory, jobs, assignments and project progre
     (s: any) => (s.world.entities.s.dotType = 'soldier'),
     (s: any) => (s.world.factions.p.charge = 125),
     (s: any) => (s.world.factions.p.levels.copper = 2),
-    (s: any) => (s.world.factions.p.progress.ice = 240),
-    (s: any) => (s.world.factions.p.research = 'shards'),
+    (s: any) => (s.world.factions.p.progress.education = 1e6),
+    (s: any) => (s.world.entities.h.project = 'unknown'),
+    (s: any) => (s.world.entities.h.fallback = 'shards'),
+    (s: any) => (s.world.factions.p.age = 2),
+    (s: any) => (s.world.factions.p.gift = 'gates'),
+    (s: any) => (s.world.factions.p.gates = [{ entrance: { x: 20 } }]),
+    (s: any) => (s.world.factions.p.encounter = { ruin: 'h', units: ['s'] }),
+    (s: any) => (s.world.factions.p.cooldowns = { gate: -1 }),
+    (s: any) => (s.world.entities.i.type = 'Fe'),
+    (s: any) => (s.world.entities.t.inv = { Fe: 41 }),
+    (s: any) => (s.world.entities.h.upgrading = true),
+    (s: any) => (s.world.entities.h.branch = 'unknown'),
+    (s: any) => (s.world.entities.s.training = { course: 'level', progress: -1 }),
+    (s: any) => (s.world.entities.d.level = 3),
     (s: any) => (s.world.factions.p.ponder = 's'),
     (s: any) => (s.world.factions.p.autoSpawn = 'yes'),
     (s: any) => (s.world.factions.p.lastSpawn = 530),
@@ -126,7 +146,7 @@ it('captures cargo, active tasks, individual levels, assignments and concurrent 
   const original = structuredClone(w)
   const job = saveWorld(slot, w, view)
   w.tick++
-  w.factions.p.progress.ice++
+  w.factions.p.progress.education++
   await job
   releaseWorld()
   const restored = await loadWorld(slot)
@@ -137,6 +157,16 @@ it('captures cargo, active tasks, individual levels, assignments and concurrent 
 
 it('resumes a real survey, then auto-spawns a worker at the same tick as uninterrupted play', () => {
   const w = createWorld({ seed: 'continuity' })
+  // The processor completes two 8-second cycles while the god is away.
+  spawn(w, {
+    owner: 'p',
+    home: w.factions.p.temple,
+    kind: 'building',
+    type: 'ironPlant',
+    x: -60,
+    y: 10,
+    inv: { O: 8 },
+  })
   const deposit = Object.values(w.entities).find((e) => e.type === 'O' && e.seen)!
   expect(command(w, 'autoSpawn', { enabled: true })).toBe('')
   expect(command(w, 'survey', { target: deposit.id })).toBe('')
@@ -147,11 +177,101 @@ it('resumes a real survey, then auto-spawns a worker at the same tick as uninter
     step(timeline, 40)
     expect(timeline.entities[deposit.id].surveyed).toBe(true)
     expect(command(timeline, 'mine', { target: deposit.id })).toBe('')
-    step(timeline, 200)
+    step(timeline, 300)
     expect(timeline.factions.p.lastSpawn).not.toBeNull()
   }
   expect(copy).toEqual(w)
   expect(decodeSnapshot(encodeSnapshot(copy)).world).toEqual(w)
+})
+
+it('retains Age II deliveries, study, storage, gates and expeditions across a save', () => {
+  const w = sample()
+  const f = w.factions.p
+  f.age = 2
+  f.gift = 'gates'
+  f.autoSpawn = false
+  f.autoIce = true
+  f.gates = [{ entrance: { x: 55, y: 60 }, exit: { x: 230, y: 180 }, enabled: true, active: true }]
+  f.cooldowns = { gate: 3000 }
+  const own = { owner: 'p', home: 't', x: 0, y: 0 }
+  const structure = (id: string, type: string) => spawn(w, { ...own, kind: 'building', id, type })
+  const store = structure('store', 'storehouse')
+  store.dedicated = 'Fe'
+  store.inv = { Fe: 222 }
+  const plant = structure('forge', 'ironPlant')
+  Object.assign(plant, {
+    order: { good: 'Cu', count: 2 },
+    batch: 0.75,
+    improvements: { transmute: 2 },
+    inv: { Fe: 6 },
+    upgrading: true,
+    upgrade: 'yield',
+    materials: { Cu: 2 },
+    hasteUntil: 1200,
+  })
+  structure('school', 'workerSchool')
+  spawn(w, {
+    ...own,
+    kind: 'dot',
+    id: 'student',
+    post: 'school',
+    seat: 0,
+    seated: true,
+    training: { course: 'level', progress: 500, task: { kind: 'mine', target: 'i', manual: true } },
+  })
+  structure('post', 'station')
+  spawn(w, { kind: 'landmark', type: 'ruin', id: 'ruin', seen: true, x: 205, y: 160, hp: 224 })
+  spawn(w, {
+    ...own,
+    kind: 'dot',
+    id: 'scout',
+    dotType: 'military',
+    post: 'post',
+    seat: 0,
+    patrol: { x: 300, y: 400 },
+  })
+  spawn(w, {
+    ...own,
+    kind: 'dot',
+    id: 'guard',
+    dotType: 'military',
+    post: 'post',
+    seat: 1,
+    inBattle: true,
+    hp: 81,
+  })
+  f.encounter = { ruin: 'ruin', units: ['guard'] }
+  const text = encodeSnapshot(w, { plans: [{ type: 'autoIce', p: { enabled: false } }] })
+  const copy = decodeSnapshot(text)
+  expect(copy.world).toEqual(w)
+  expect(copy.view.plans[0].type).toBe('autoIce')
+  for (const mutate of [
+    (e: any) => delete e.forge.materials,
+    (e: any) => (e.forge.upgrade = 'seats'),
+    (e: any) => (e.forge.improvements.yield = 3),
+    (e: any) => (e.forge.improvements.seats = 1),
+    (e: any) => (e.forge.order.count = -1),
+    (e: any) => (e.forge.batch = 2),
+    (e: any) => (e.store.pending = 'O'),
+    (e: any) => (e.store.inv.Cu = 1),
+    (e: any) => (e.store.inv.Fe = 241),
+    (e: any) => delete e.scout.post,
+    (e: any) => delete e.guard.inBattle,
+    (e: any) => delete e.student.training,
+    (e: any) => (e.student.training.course = 'craft'),
+    (e: any) => (e.student.training.progress = 21600),
+    (e: any) => (e.student.level = 4),
+    (e: any) => (e.student.task = { kind: 'move', x: 55, y: 70 }),
+    (e: any) => (e.student.training.task.target = 'missing'),
+    (e: any) => (e.h.fallback = 'patrol'),
+  ]) {
+    const altered = JSON.parse(text)
+    mutate(altered.world.entities)
+    expect(() => decodeSnapshot(JSON.stringify(altered))).toThrow(/Invalid save/)
+  }
+  step(w, 60)
+  step(copy.world, 60)
+  expect(copy.world).toEqual(w)
 })
 
 it('sequences writes, rotates 3 autosaves independently from manual saves and forks old snapshots', async () => {
@@ -212,7 +332,7 @@ it('keeps a recovery target even if saving the current session rotates it out', 
   expect((await loadWorld(slot)).world.tick).toBe(4)
 })
 
-it.each([1, 2])(
+it.each([1, 2, 3])(
   'reserves version %i worlds for export, leaving Continue and restore for current worlds',
   async (version) => {
     const id = 'legacy-' + version

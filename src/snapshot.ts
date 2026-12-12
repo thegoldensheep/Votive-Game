@@ -1,8 +1,12 @@
-import type { Entity, World } from './model'
-import { buildings, goods, divineWork } from './data'
-import { maxLevel, projects, slots, specialistType } from './progression'
+import type { Entity, World, Cost, Point, Task } from './model'
+import { buildings, goods, divineWork, products, processors, schools } from './data'
+import { science, faith, type Subject } from './curriculum'
+import { slots, specialistType, courses, trainingTicks } from './education'
+import { options, siteCost, siteStock } from './construction'
+import { spells } from './divine'
+import { storageCapacity, inputLimit, outputLimit } from './production'
 
-export type Snapshot = { format: 'votive'; version: 3; world: World; view: any }
+export type Snapshot = { format: 'votive'; version: 4; world: World; view: any }
 export const maxBytes = 32 * 1024 * 1024
 export const bytes = (s: string) => new TextEncoder().encode(s).byteLength
 
@@ -38,8 +42,14 @@ const color = (v: unknown) => typeof v === 'string' && /^#[\da-f]{6}$/i.test(v)
 const coord = (v: unknown) => bounded(v, -1e12, 1e12)
 const optionalFlag = (v: unknown) => v === undefined || typeof v === 'boolean'
 
-function checkTask(w: World, e: Entity) {
-  const task = e.task
+const subjects: Record<string, Subject> = { ...science, ...faith }
+const point = (p: Point) => record(p) && coord(p.x) && coord(p.y)
+const item = (g: string) => string(g) && Object.hasOwn(goods, g) && g !== 'N'
+const inventory = (inv: Cost) =>
+  record(inv) &&
+  Object.entries(inv).every(([g, n]) => Object.hasOwn(goods, g) && natural(n) && (g !== 'N' || n === 0))
+
+function checkTask(w: World, e: Entity, task: Task | undefined) {
   if (task === undefined) return
   requireValid(
     record(task) && (e.kind === 'god' || (e.kind === 'dot' && e.dotType === 'worker')),
@@ -47,6 +57,15 @@ function checkTask(w: World, e: Entity) {
   )
   requireValid(optionalFlag(task.manual) && optionalFlag(task.returning), 'job options')
   const target = task.target && id(task.target) ? w.entities[task.target] : undefined
+  requireValid(task.good === undefined || item(task.good), 'cargo type')
+  requireValid(
+    task.source === undefined ||
+      (id(task.source) &&
+        task.good !== undefined &&
+        (task.kind === 'assist' || task.kind === 'unload') &&
+        w.entities[task.source]?.kind === 'building'),
+    'pickup point',
+  )
   switch (task.kind) {
     case 'move':
       requireValid(coord(task.x) && coord(task.y), 'destination')
@@ -76,6 +95,97 @@ function checkTask(w: World, e: Entity) {
     )
 }
 
+function checkBuilding(e: Entity) {
+  requireValid(optionalFlag(e.upgraded) && optionalFlag(e.upgrading), 'construction flags')
+  requireValid(
+    e.branch === undefined || (e.type === 'hall' && ['industrial', 'military'].includes(e.branch)),
+    'hall branch',
+  )
+  const allowed = options(e)
+  if (e.improvements !== undefined)
+    requireValid(
+      e.built &&
+        record(e.improvements) &&
+        Object.entries(e.improvements).every(
+          ([k, n]) =>
+            allowed.includes(k) &&
+            !['houses', 'military', 'industrial'].includes(k) &&
+            natural(n) &&
+            n > 0 &&
+            n <= (k === 'transmute' ? 3 : 2),
+        ),
+      'local upgrades',
+    )
+  requireValid(!e.upgraded || (e.type === 'house' && e.built && !e.upgrading), 'house upgrade')
+  if (e.upgrading)
+    requireValid(
+      e.built &&
+        !e.branch &&
+        e.upgrade !== undefined &&
+        allowed.includes(e.upgrade) &&
+        (e.improvements?.[e.upgrade] ?? 0) < (e.upgrade === 'transmute' ? 3 : 2) &&
+        e.materials !== undefined &&
+        inventory(e.materials),
+      'pending upgrade',
+    )
+  else requireValid(e.upgrade === undefined && e.materials === undefined, 'unexpected upgrade')
+  if (!e.built || e.upgrading) {
+    const cost = siteCost(e)
+    requireValid(
+      Object.entries(siteStock(e)).every(([k, n]) => n <= (cost[k as keyof Cost] ?? 0)),
+      'building materials',
+    )
+  }
+  if (e.pending !== undefined || e.dedicated !== undefined) {
+    requireValid(
+      e.built &&
+        e.type === 'storehouse' &&
+        (e.pending === undefined ? item(e.dedicated!) : item(e.pending) && e.dedicated === undefined),
+      'specialization',
+    )
+    if (e.dedicated)
+      requireValid(
+        Object.entries(e.inv).every(([k, n]) => !n || k === e.dedicated),
+        'dedicated stock',
+      )
+  }
+  if (e.built && (e.type === 'storehouse' || e.type === 'temple'))
+    requireValid(
+      Object.values(e.inv).reduce((sum, n) => sum + n, 0) <= storageCapacity(e),
+      'storage capacity',
+    )
+  if (e.batch !== undefined)
+    requireValid(processors[e.type] && bounded(e.batch, 0, 1) && e.batch < 1, 'batch progress')
+  if (e.built && processors[e.type]) {
+    const raw = processors[e.type]
+    const caps: Cost = { [raw]: inputLimit, [products[raw]!]: outputLimit }
+    if (e.type === 'ironPlant')
+      Object.assign(caps, {
+        Fe: inputLimit,
+        Cu: inputLimit,
+        Orange: outputLimit,
+        Purple: outputLimit,
+        Lime: outputLimit,
+      })
+    requireValid(
+      Object.entries(e.inv).every(([k, n]) => n <= (caps[k as keyof Cost] ?? 0)),
+      'processor inventory',
+    )
+  }
+  if (e.order !== undefined) {
+    const order = e.order
+    requireValid(
+      e.type === 'ironPlant' &&
+        e.built &&
+        record(order) &&
+        ['Cu', 'Orange', 'Purple', 'Lime'].includes(order.good) &&
+        natural(order.count) &&
+        bounded(order.count, 1, 99),
+      'transmutation',
+    )
+  }
+}
+
 function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   const f = w.factions.p
   requireValid(e?.id === key && id(key), 'entity identifier')
@@ -90,16 +200,38 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   requireValid(coord(e.x) && coord(e.y) && bounded(e.r, 0, 10000) && Number.isFinite(e.angle), 'position')
   requireValid(natural(e.born) && Number.isFinite(e.work) && e.work >= 0, 'entity progress')
   requireValid(e.color === undefined || color(e.color), 'color')
+  requireValid(inventory(e.inv), 'inventory')
   requireValid(
-    record(e.inv) &&
-      Object.entries(e.inv).every(
-        ([g, n]) => Object.hasOwn(goods, g) && natural(n) && (g !== 'N' || n === 0),
-      ),
-    'inventory',
+    [e.fleetUntil, e.hasteUntil].every((t) => t === undefined || natural(t)),
+    'effect timer',
   )
+  requireValid(
+    [e.inBattle, e.beacon, e.defeated, e.returningHome, e.patrolReturn].every(optionalFlag),
+    'expedition',
+  )
+  if (e.hp !== undefined) {
+    const maximum = e.type === 'ruin' ? 300 : e.kind === 'dot' && e.dotType === 'military' ? 100 : 0
+    requireValid(maximum > 0 && bounded(e.hp, 0, maximum), 'health')
+  }
+  if (e.inBattle || e.patrol || e.returningHome || e.patrolReturn) {
+    requireValid(
+      e.kind === 'dot' &&
+        e.dotType === 'military' &&
+        !!e.post &&
+        !e.seated &&
+        w.entities[e.post]?.type === 'station' &&
+        [e.inBattle, e.patrol, e.returningHome].filter(Boolean).length === 1,
+      'military dot',
+    )
+    if (e.patrol !== undefined) requireValid(point(e.patrol), 'patrol')
+    if (e.inBattle) requireValid(f.encounter?.units?.includes(e.id), 'expedition member')
+  }
   if (e.kind === 'resource') {
     requireValid(
-      Object.hasOwn(goods, e.type) && natural(e.cap) && natural(e.stock) && e.stock <= e.cap,
+      (e.type === 'N' || Object.hasOwn(products, e.type)) &&
+        natural(e.cap) &&
+        natural(e.stock) &&
+        e.stock <= e.cap,
       'deposit',
     )
   } else if (e.kind === 'landmark') {
@@ -109,24 +241,20 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     if (e.kind === 'god') requireValid(key === f.god && !e.dead, 'god')
     else if (e.kind === 'building') {
       requireValid(Object.hasOwn(buildings, e.type) && (e.type !== 'temple' || key === f.temple), 'building')
-      requireValid(
-        optionalFlag(e.upgraded) &&
-          optionalFlag(e.upgrading) &&
-          (!(e.upgraded || e.upgrading) || (e.type === 'house' && !(e.upgraded && e.upgrading))),
-        'house',
-      )
+      checkBuilding(e)
     } else {
       requireValid(
         e.kind === 'dot' && ['worker', 'faith', 'military', 'scientist'].includes(e.dotType),
         'dot type',
       )
-      requireValid(natural(e.level) && bounded(e.level, 1, e.dotType === 'faith' ? 4 : 1), 'faith level')
+      requireValid(natural(e.level) && bounded(e.level, 1, f.age === 2 ? 4 : 2), 'profession level')
     }
   }
   requireValid(optionalFlag(e.seated), 'seat status')
   if (e.post !== undefined) {
     const post = w.entities[e.post]
     requireValid(e.kind === 'dot' && id(e.post) && post && specialistType(post) === e.dotType, 'post')
+    requireValid(!e.task, 'posted dot job')
     const seat = e.post + ':' + e.seat
     requireValid(
       e.seat !== undefined && natural(e.seat) && e.seat < slots(w, post) && !reserved.has(seat),
@@ -134,7 +262,101 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     )
     reserved.add(seat)
   } else requireValid(!e.seated && e.seat === undefined, 'unassigned seat')
-  checkTask(w, e)
+  if (e.courses !== undefined) {
+    requireValid(
+      e.kind === 'dot' &&
+        e.dotType === 'worker' &&
+        strings(e.courses) &&
+        e.courses.every((name) => Object.hasOwn(courses, name) && name !== 'level' && f.levels[name]) &&
+        new Set(e.courses).size === e.courses.length,
+      'completed courses',
+    )
+  }
+  if (e.training !== undefined) {
+    const tr = e.training
+    requireValid(
+      e.kind === 'dot' &&
+        e.dotType !== 'military' &&
+        record(tr) &&
+        string(tr.course) &&
+        Object.hasOwn(courses, tr.course),
+      'course',
+    )
+    requireValid(
+      natural(tr.progress) &&
+        tr.progress < trainingTicks(e, tr.course) &&
+        (tr.course === 'level'
+          ? e.level < (f.age === 1 ? 2 : 4)
+          : e.dotType === 'worker' && f.levels[tr.course] && !e.courses?.includes(tr.course)),
+      'course progress',
+    )
+    if (tr.post !== undefined) {
+      const oldPost = w.entities[tr.post]
+      requireValid(
+        id(tr.post) &&
+          oldPost &&
+          !schools[oldPost.type] &&
+          specialistType(oldPost) === e.dotType &&
+          tr.seat !== undefined &&
+          natural(tr.seat) &&
+          tr.seat < slots(w, oldPost),
+        'previous assignment',
+      )
+    }
+    requireValid(tr.post !== undefined || tr.seat === undefined, 'previous seat')
+    checkTask(w, e, tr.task)
+  }
+  if (e.post && schools[w.entities[e.post].type]) requireValid(e.training, 'missing training')
+  checkTask(w, e, e.task)
+}
+
+function checkDivine(w: World) {
+  const f = w.factions.p
+  requireValid(optionalFlag(f.autoIce), 'temple settings')
+  requireValid(f.consecration === undefined || point(f.consecration), 'consecration site')
+  if (f.cooldowns !== undefined)
+    requireValid(
+      record(f.cooldowns) &&
+        Object.entries(f.cooldowns).every(([k, n]) => Object.hasOwn(spells, k) && natural(n)),
+      'spell cooldown',
+    )
+  if (f.loot !== undefined)
+    requireValid(
+      inventory(f.loot) &&
+        Object.entries(f.loot).every(([k, n]) => ['Orange', 'Purple', 'Lime'].includes(k) && n <= 5),
+      'guardian rewards',
+    )
+  if (f.gates !== undefined)
+    requireValid(
+      Array.isArray(f.gates) &&
+        f.gates.length <= (f.gift === 'gates' ? 2 : 1) &&
+        f.gates.every(
+          (g) =>
+            record(g) &&
+            point(g.entrance) &&
+            point(g.exit) &&
+            typeof g.enabled === 'boolean' &&
+            typeof g.active === 'boolean',
+        ),
+      'one-way gates',
+    )
+  if (f.encounter !== undefined) {
+    const fight = f.encounter
+    requireValid(
+      record(fight) &&
+        id(fight.ruin) &&
+        f.age === 2 &&
+        w.entities[fight.ruin]?.kind === 'landmark' &&
+        w.entities[fight.ruin].type === 'ruin' &&
+        !w.entities[fight.ruin].defeated &&
+        strings(fight.units) &&
+        fight.units.length > 0 &&
+        fight.units.length <= 4 &&
+        new Set(fight.units).size === fight.units.length &&
+        fight.units.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead),
+      'guardian encounter',
+    )
+  }
 }
 
 function checkWorld(w: World) {
@@ -161,26 +383,53 @@ function checkWorld(w: World) {
   )
   requireValid(
     record(f.levels) &&
-      Object.entries(f.levels).every(([key, n]) => natural(n) && maxLevel(key) > 0 && n <= maxLevel(key)),
+      Object.entries(f.levels).every(
+        ([key, n]) => natural(n) && Object.hasOwn(subjects, key) && n <= subjects[key].costs.length,
+      ),
     'upgrade tiers',
   )
+  requireValid(
+    f.age === 1 ? f.gift === undefined : f.age === 2 && ['gates', 'scholar', 'alchemy'].includes(f.gift!),
+    'age and divine gift',
+  )
+  checkDivine(w)
   const reserved = new Set<string>()
   const ids = new Set<string>()
   for (const [key, e] of Object.entries(w.entities)) {
     checkEntity(w, key, e, reserved)
     ids.add(key)
   }
-  const costs = new Map<string, number>()
-  for (const track of ['research', 'ponder'] as const) {
-    const available = projects(w, track).filter((p) => !p.blocked)
-    requireValid(f[track] === '' || available.some((p) => p.id === f[track]), track)
-    for (const item of available) costs.set(item.id, item.cost)
+  // Incomplete work survives an interruption even when no qualified dot
+  // remains, or when a requisite material has run out since the last tick.
+  function cost(key: string) {
+    return Object.hasOwn(subjects, key) ? (subjects[key].costs[f.levels[key] ?? 0] ?? 0) : 0
+  }
+  requireValid(
+    f.ponder === '' || (id(f.ponder) && Object.hasOwn(faith, f.ponder) && cost(f.ponder)),
+    'temple project',
+  )
+  function checkProject(key: string | undefined, hall?: Entity) {
+    if (key === undefined || key === '') return
+    requireValid(
+      id(key) &&
+        Object.hasOwn(science, key) &&
+        hall?.kind === 'building' &&
+        hall.built &&
+        hall.type === 'hall' &&
+        cost(key) > 0 &&
+        (science[key].branch === 'basic' || hall.branch === science[key].branch),
+      'assigned project',
+    )
+  }
+  for (const e of Object.values(w.entities)) {
+    checkProject(e.project, e)
+    checkProject(e.fallback, e)
+    checkProject(e.override, e.post ? w.entities[e.post] : undefined)
+    checkProject(e.training?.override, e.training?.post ? w.entities[e.training.post] : undefined)
   }
   requireValid(
     record(f.progress) &&
-      Object.entries(f.progress).every(
-        ([key, n]) => Number.isFinite(n) && n >= 0 && n < (costs.get(key) ?? 0),
-      ),
+      Object.entries(f.progress).every(([key, n]) => Number.isFinite(n) && n >= 0 && n < cost(key)),
     'project progress',
   )
   requireValid(Array.isArray(w.events), 'history')
@@ -200,8 +449,8 @@ function checkWorld(w: World) {
     if (/^e\d+$/.test(key)) requireValid(Number(key.slice(1)) <= w.serial, 'identifier sequence')
 }
 
-type LegacyMetadata = { version: 1 | 2; tick: number; seed: string; name: string; color: string }
-type ArchivedSnapshot = Snapshot | { version: 1 | 2; world: LegacyMetadata }
+type LegacyMetadata = { version: 1 | 2 | 3; tick: number; seed: string; name: string; color: string }
+type ArchivedSnapshot = Snapshot | { version: 1 | 2 | 3; world: LegacyMetadata }
 
 // Read only enough of older saves to list them. Their original bytes remain available for export.
 export function inspectSnapshot(text: string): ArchivedSnapshot {
@@ -212,10 +461,10 @@ export function inspectSnapshot(text: string): ArchivedSnapshot {
   } catch {
     throw new Error('Unreadable JSON. Choose a Votive save file.')
   }
-  requireValid(data?.format === 'votive' && [1, 2, 3].includes(data.version), 'unsupported save version')
+  requireValid(data?.format === 'votive' && [1, 2, 3, 4].includes(data.version), 'unsupported save version')
   const { version, world, view } = data
   requireValid(world?.version === version && natural(world.tick) && string(world.seed), 'world header')
-  if (version !== 3) {
+  if (version !== 4) {
     const f = world.factions?.p
     requireValid(string(f?.name) && color(f.color), 'legacy civilization')
     return { version, world: { version, tick: world.tick, seed: world.seed, name: f.name, color: f.color } }
@@ -223,10 +472,10 @@ export function inspectSnapshot(text: string): ArchivedSnapshot {
   walk(data)
   requireValid(record(view), 'view settings')
   checkWorld(world)
-  return { format: 'votive', version: 3, world, view }
+  return { format: 'votive', version: 4, world, view }
 }
 export function playable(data: ArchivedSnapshot): Snapshot {
-  if (data.version !== 3)
+  if (data.version !== 4)
     throw new Error('This world needs an earlier version of Votive. Its original file can still be exported.')
   return data
 }
@@ -234,7 +483,7 @@ export function decodeSnapshot(text: string): Snapshot {
   return playable(inspectSnapshot(text))
 }
 export function encodeSnapshot(world: World, view: any = {}) {
-  const text = JSON.stringify({ format: 'votive', version: 3, world, view }, (_, v) => {
+  const text = JSON.stringify({ format: 'votive', version: 4, world, view }, (_, v) => {
     if (typeof v === 'number') requireValid(Number.isFinite(v), 'non-finite value')
     return v
   })

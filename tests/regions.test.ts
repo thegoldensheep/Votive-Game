@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { createWorld } from '../src/sim'
 import { discover, populate } from '../src/regions'
 import { dist, live, World } from '../src/model'
-import { goods } from '../src/data'
+import { products } from '../src/data'
 
 const features = (w: World) => live(w).filter((e) => e.kind === 'resource' || e.kind === 'landmark')
 
@@ -12,11 +12,16 @@ describe('Seeded map', () => {
     const map = features(w)
     const visible = map.filter((e) => e.seen)
     expect(visible.map((e) => e.type)).toEqual(
-      expect.arrayContaining([...Object.keys(goods), 'ruin', 'foreign']),
+      expect.arrayContaining([...Object.keys(products), 'N', 'ruin', 'foreign']),
     )
+    expect(
+      map
+        .filter((e) => e.kind === 'resource')
+        .every((e) => e.type === 'N' || Object.hasOwn(products, e.type)),
+    ).toBe(true)
     expect(map.every((e) => !e.surveyed)).toBe(true)
     expect(
-      visible.some((e) => e.type === 'O' && e.stock >= 8 && dist(e, w.entities[w.factions.p.temple]) <= 115),
+      visible.some((e) => e.type === 'O' && e.stock >= 16 && dist(e, w.entities[w.factions.p.temple]) <= 115),
     ).toBe(true)
     expect(visible.find((e) => e.type === 'N')?.cap).toBe(0)
     expect(live(w).filter((e) => e.kind === 'building')).toHaveLength(1)

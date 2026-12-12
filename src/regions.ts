@@ -1,10 +1,10 @@
-import { Good, World, dist, live, spawn } from './model'
+import { Point, Raw, World, dist, live, spawn } from './model'
 import { goods } from './data'
 
 const size = 960
 const tile = (n: number) => Math.floor(n / size + 0.5)
-const reserve: Record<Good, number> = { O: 1800, C: 360, I: 900, R: 80, X: 80, Z: 80, N: 0 }
-const renewal: Record<Good, number> = { O: 1, C: 3, I: 2, R: 12, X: 12, Z: 12, N: Infinity }
+const reserve: Record<Raw, number> = { O: 1800, C: 360, I: 900, R: 80, X: 80, Z: 80, N: 0 }
+const renewal: Record<Raw, number> = { O: 1, C: 3, I: 2, R: 12, X: 12, Z: 12, N: Infinity }
 const foreignColors = ['#ff7886', '#a794ff', '#62e9d5', '#ffba69']
 const names = ['Vesper', 'Orison', 'Solace', 'Cinder']
 
@@ -36,7 +36,7 @@ export function populate(w: World, cx = 0, cy = 0) {
     index = 0
   const rand = () => hash(w.seed + ':' + prefix + ++draw) / 4294967296
   const jitter = (n: number) => Math.round((rand() * 2 - 1) * n)
-  function add(type: Good | 'ruin' | 'foreign', x: number, y: number, r: number) {
+  function add(type: Raw | 'ruin' | 'foreign', x: number, y: number, r: number) {
     const base = {
       id: prefix + index++,
       type,
@@ -78,7 +78,7 @@ export function populate(w: World, cx = 0, cy = 0) {
 
   // Sample separate grid squares with padding so neighboring cells can never overlap.
   const cells = Array.from({ length: 16 }, (_, i) => i)
-  function scatter(type: Good | 'ruin' | 'foreign', r: number) {
+  function scatter(type: Raw | 'ruin' | 'foreign', r: number) {
     const [cell] = cells.splice(Math.floor(rand() * cells.length), 1)
     add(
       type,
@@ -87,22 +87,15 @@ export function populate(w: World, cx = 0, cy = 0) {
       r,
     )
   }
-  const materials: Good[] = ['O', 'O', 'C', 'I', 'R', 'X', 'Z']
+  const materials: Raw[] = ['O', 'O', 'C', 'I', 'R', 'X', 'Z']
   for (let i = 0; i < 9; i++)
     scatter(materials[Math.floor(rand() * materials.length)], 13 + Math.round(rand() * 10))
   if (rand() < 0.12) scatter('N', 15)
   if (rand() < 0.52) scatter(rand() < 0.3 ? 'foreign' : 'ruin', 29)
 }
 
-// Discovery exposes a deposit but never authorizes extraction. Only a completed
-// god survey changes its surveyed flag, which persists after leaving sensor range.
-export function discover(w: World) {
-  const sensors = live(w, 'p')
-    .filter((e) => e.built)
-    .map((e) => ({
-      e,
-      radius: e.kind === 'god' ? 340 : e.kind === 'dot' ? 88 : e.type === 'temple' ? 360 : 64,
-    }))
+// Revealing terrain never surveys deposits or advances resource regeneration.
+function expose(w: World, sensors: { e: Point; radius: number }[]) {
   for (const { e, radius } of sensors) {
     for (let x = tile(e.x - radius); x <= tile(e.x + radius); x++)
       for (let y = tile(e.y - radius); y <= tile(e.y + radius); y++) populate(w, x, y)
@@ -110,7 +103,33 @@ export function discover(w: World) {
   for (const e of live(w)) {
     if (e.kind !== 'resource' && e.kind !== 'landmark') continue
     if (!e.seen && sensors.some((s) => dist(s.e, e) <= s.radius)) e.seen = true
-    if (e.kind === 'resource' && e.stock < e.cap && w.tick && w.tick % (20 * renewal[e.type as Good]) === 0)
-      e.stock++
+  }
+}
+
+export function reveal(w: World, e: Point, radius: number) {
+  expose(w, [{ e, radius }])
+}
+
+export function discover(w: World) {
+  const sensors = live(w)
+    .filter((e) => (e.owner === 'p' && e.built) || e.beacon)
+    .map((e) => ({
+      e,
+      radius: e.beacon
+        ? 450
+        : e.kind === 'god'
+          ? 340
+          : e.kind === 'dot'
+            ? e.patrol && w.factions.p.levels.scouting
+              ? 176
+              : 88
+            : e.type === 'temple'
+              ? 360
+              : 64,
+    }))
+  expose(w, sensors)
+  if (!w.tick || w.tick % 20) return
+  for (const e of live(w)) {
+    if (e.kind === 'resource' && e.stock < e.cap && w.tick % (20 * renewal[e.type as Raw]) === 0) e.stock++
   }
 }

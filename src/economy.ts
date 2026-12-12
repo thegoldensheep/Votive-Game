@@ -2,53 +2,83 @@ import {
   buildings,
   divineWork,
   miningTech,
-  discoveries,
+  products,
   carries,
   goods,
   serviceRadius,
   spawnIron,
   speeds,
-  upgradeCost,
-  upgradeTime,
   workRates,
 } from './data'
+import { travelUnit, consecrationRadius } from './divine'
+import { science } from './curriculum'
 import { dist, live, log, move, spawn } from './model'
-import type { Cost, Entity, Faction, Good, Point, Task, World } from './model'
+import type { Entity, Faction, Good, Point, Task, World } from './model'
+import {
+  cmdProduction,
+  available,
+  isPlant,
+  operational,
+  storageCapacity,
+  contents,
+  total,
+  room,
+  tickProduction,
+  recipe,
+  outputLimit,
+} from './production'
+import {
+  activeSite,
+  siteLevel,
+  siteCost,
+  siteTime,
+  siteStock,
+  needs,
+  ready,
+  useful,
+  finishUpgrade,
+  canUpgrade,
+} from './construction'
+export { siteLevel, siteCost, siteTime, siteStock, canUpgrade, upgrades, reserved } from './construction'
+export { stored, spendStock } from './production'
 
 const seconds = 1 / 20
-const contents = (inv: Cost) => Object.keys(inv) as Good[]
-const total = (inv: Cost) => Object.values(inv).reduce((n, amount) => n + amount, 0)
-const activeSite = (b: Entity) => b.kind === 'building' && b.owner === 'p' && (!b.built || b.upgrading)
-const cost = (b: Entity) => (b.upgrading ? upgradeCost : buildings[b.type].cost)
-const needs = (b: Entity, g: Good) => Math.max(0, (cost(b)[g] ?? 0) - (b.inv[g] ?? 0))
-const ready = (b: Entity) => contents(cost(b)).every((g) => !needs(b, g))
-const useful = (cargo: Cost, b: Entity) => contents(cargo).some((g) => cargo[g] && needs(b, g))
 const temple = (w: World) => w.entities[w.factions.p.temple]
 const isGod = (e: Entity) => e.kind === 'god'
 const finite = (p: Point) =>
   Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
 
 export function capacity(w: World, u: Entity) {
-  return isGod(u) ? divineWork.capacity : carries[w.factions.p.levels.logistics ?? 0]
+  return isGod(u)
+    ? divineWork.capacity
+    : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0)
+}
+
+export function buildIssue(w: World, type: string) {
+  if (typeof type !== 'string' || !Object.hasOwn(buildings, type) || type === 'temple')
+    return 'Choose a constructible building'
+  const tech = buildings[type].tech
+  if (tech && !w.factions.p.levels[tech])
+    return tech === 'revelation' ? 'Ponder Revelation first' : 'Research ' + science[tech].name + ' first'
+  if (type === 'faithSchool' && !w.factions.p.consecration) return 'Cast Revelation to consecrate a site'
+  return ''
 }
 
 export function placement(w: World, type: string, p: Point) {
-  if (typeof type !== 'string' || !Object.hasOwn(buildings, type) || type === 'temple')
-    return 'Choose a constructible building'
-  if (type === 'station' && !w.factions.p.levels.military) return 'Research Military construction first'
+  const issue = buildIssue(w, type)
+  if (issue) return issue
+  if (type === 'faithSchool' && dist(w.factions.p.consecration!, p) > consecrationRadius)
+    return 'Place on consecrated ground'
   if (!finite(p)) return 'Choose a position'
   if (dist(p, temple(w)) > serviceRadius) return 'Build inside the temple service area'
+  for (const gate of w.factions.p.gates ?? []) {
+    if (Math.min(dist(gate.entrance, p), dist(gate.exit, p)) < buildings[type].r + 10)
+      return 'Leave clearance around the gate'
+  }
   const obstacle = live(w).find(
     (e) => !isGod(e) && e.kind !== 'dot' && dist(p, e) < buildings[type].r + e.r + 9,
   )
   return obstacle ? 'Leave clearance around ' + obstacle.name : ''
-}
-
-export function canUpgrade(w: World, e: Entity) {
-  if (!e || e.kind !== 'building' || e.owner !== 'p' || e.type !== 'house' || !e.built)
-    return 'Choose a completed house'
-  if (e.upgraded || e.upgrading) return 'House already expanded or upgrading'
-  return w.factions.p.levels.houses ? '' : 'Research Larger houses first'
 }
 
 export function canSurvey(w: World, e: Entity) {
@@ -60,9 +90,9 @@ export function canMine(w: World, e: Entity) {
   if (!e || w.entities[e.id] !== e || e.kind !== 'resource' || !e.seen) return 'Find a deposit first'
   if (e.type === 'N') return 'Black nanite cannot be mined'
   if (!e.surveyed) return 'Survey with God first'
-  if (!Object.hasOwn(goods, e.type)) return 'Unknown material'
+  if (!Object.hasOwn(products, e.type)) return 'Unknown material'
   const technology = miningTech[e.type as Good]
-  return technology && !w.factions.p.levels[technology] ? 'Research ' + discoveries[technology].name : ''
+  return technology && !w.factions.p.levels[technology] ? 'Research ' + science[technology].name : ''
 }
 
 export function canRekindle(w: World) {
@@ -87,6 +117,8 @@ function finish(u: Entity, status = 'Idle') {
 export function cmdEconomy(w: World, f: Faction, action: string, p: any): string | undefined {
   const target = w.entities[p.target],
     home = temple(w)
+  const special = cmdProduction(w, action, p)
+  if (special !== undefined) return special
   if (action === 'build') {
     const issue = placement(w, p.type, p)
     if (issue) return issue
@@ -103,13 +135,21 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       owner: f.id,
       status: 'Waiting for materials',
     })
+    if (p.type === 'faithSchool') delete f.consecration
+    if (p.type === 'storehouse') {
+      const index = live(w, f.id).filter((b) => b.type === 'storehouse').length
+      site.name += ' ' + String(index).padStart(2, '0')
+    }
     log(w, site.name + ' site marked', site.id)
     return ''
   }
   if (action === 'upgrade') {
-    const issue = canUpgrade(w, target)
+    const key = p.key ?? 'houses'
+    const issue = canUpgrade(w, target, key)
     if (issue) return issue
-    // Keep the original beds available throughout the expansion.
+    // An upgrade's deliveries must never overwrite a working building's stock.
+    target.upgrade = key
+    target.materials = {}
     target.upgrading = true
     target.work = 0
     target.status = 'Waiting for materials'
@@ -117,7 +157,12 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
   }
   if (!['rekindle', 'auto', 'move', 'survey', 'mine', 'unload', 'assist'].includes(action)) return
   const u = w.entities[p.actor ?? f.god]
-  if (!u || u.owner !== f.id || (u.id !== f.god && !(u.kind === 'dot' && u.dotType === 'worker')))
+  if (
+    !u ||
+    u.dead ||
+    u.owner !== f.id ||
+    (u.id !== f.god && !(u.kind === 'dot' && u.dotType === 'worker' && !u.post))
+  )
     return 'Choose God or an ordinary worker'
   if (u.task?.kind === 'rekindle') return 'Returning to temple'
   switch (action) {
@@ -143,7 +188,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
     case 'mine': {
       const issue = canMine(w, target)
       if (issue) return issue
-      if (isGod(u) && total(u.inv) >= capacity(w, u)) return 'Hold full · unload at the temple'
+      if (isGod(u) && total(u.inv) >= capacity(w, u)) return 'Hold full · deliver your cargo'
       if (u.task?.kind === 'mine' && u.task.target === target.id) u.task.manual = true
       else assign(u, { kind: 'mine', target: target.id, manual: true }, 'Mining ' + target.name)
       break
@@ -153,16 +198,17 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       assign(u, { kind: 'assist', target: target.id, manual: true }, 'Helping at ' + target.name)
       break
     case 'unload':
-      if (p.target && target !== home) return 'Choose your main temple'
       if (!total(u.inv)) return 'No cargo to deliver'
-      assign(u, { kind: 'unload', target: home.id, manual: true }, 'Delivering to temple')
+      const destination = p.target ? target : delivery(w, u)
+      if (!destination || !contents(u.inv).some((g) => u.inv[g] && room(destination, g)))
+        return 'Choose storage or a processor with room for this cargo'
+      assign(u, { kind: 'unload', target: destination.id, manual: true }, 'Delivering to ' + destination.name)
       break
   }
   return ''
 }
 
-// Only the return tow, a nearby starter seam, and the first spawn can use recovery.
-// Travel, research, construction and normal cargo transfers never draw on this pool.
+// Recovery covers the first iron processor and birth, but cannot fund unrelated jobs.
 function pay(w: World, u: Entity, amount: number, starter = false) {
   if (!isGod(u)) return true
   const f = w.factions.p
@@ -181,7 +227,7 @@ function travel(w: World, u: Entity, target: Point, range: number, starter = fal
   if (dist(u, target) <= range + 0.0001) return true
   if (!pay(w, u, divineWork.flightPerSecond * seconds, starter)) return false
   const speed = isGod(u) ? divineWork.speed : 55 * speeds[w.factions.p.levels.movement ?? 0]
-  return move(u, target, speed, range)
+  return isGod(u) ? move(u, target, speed, range) : travelUnit(w, u, target, speed, range)
 }
 
 const dockRange = (u: Entity, b: Entity) => u.r + b.r + 1
@@ -196,35 +242,75 @@ function dock(w: World, u: Entity, b: Entity, starter = false) {
   return travel(w, u, { x: b.x + range * Math.cos(angle), y: b.y + range * Math.sin(angle) }, 0)
 }
 
-const workRate = (w: World, u: Entity) =>
-  isGod(u) ? divineWork.output : workRates[w.factions.p.levels.efficiency ?? 0]
-
-function unload(w: World, u: Entity) {
-  const b = temple(w)
-  u.status = 'Delivering to temple'
-  if (!dock(w, u, b)) return false
-  if (total(u.inv) && !pay(w, u, divineWork.transfer)) return false
-  if (!isGod(u) && total(u.inv) && !u.history.some((item) => item.startsWith('First delivery'))) {
-    const manifest = contents(u.inv)
-      .filter((g) => u.inv[g])
-      .map((g) => u.inv[g] + ' ' + goods[g])
-      .join(', ')
-    u.history.push('First delivery · ' + manifest + ' to ' + b.name)
-  }
-  for (const g of contents(u.inv)) b.inv[g] = (b.inv[g] ?? 0) + u.inv[g]!
-  u.inv = {}
-  return true
+function workRate(w: World, u: Entity, course: string) {
+  if (isGod(u)) return divineWork.output
+  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1)
 }
 
+const opening = (w: World, u: Entity) =>
+  isGod(u) && w.factions.p.lastSpawn === null && !live(w, 'p').some((e) => e.kind === 'dot')
+
+// Account for ore already deposited in the first plant and completed batches.
 function starterOre(w: World, u: Entity, e: Entity) {
-  const home = temple(w)
-  return (
-    isGod(u) &&
-    e.type === 'O' &&
-    dist(home, e) <= serviceRadius &&
-    (u.inv.O ?? 0) + (home.inv.O ?? 0) < spawnIron &&
-    !live(w, 'p').some((other) => other.kind === 'dot')
-  )
+  if (e.type !== 'O' || !opening(w, u) || dist(temple(w), e) > serviceRadius) return false
+  const built = live(w, 'p').filter((b) => b.type === 'ironPlant')
+  // Temple stock can supply construction, but a god still needs to carry
+  // ore to a completed plant. Ore sunk into an unrelated site is not usable.
+  const plants = built.filter((b) => b.built)
+  if (!plants.length)
+    return (u.inv.O ?? 0) + (temple(w).inv.O ?? 0) < buildings.ironPlant.cost.O! + 4 * spawnIron
+  const most = Math.max(...plants.map((b) => (b.inv.O ?? 0) + 4 * (b.inv.Fe ?? 0)))
+  return (u.inv.O ?? 0) + most < 4 * spawnIron
+}
+
+// Within each priority choose the closest destination. A processor can receive
+// ore directly, avoiding a trip through a warehouse in the opening.
+function destinationFor(places: Entity[], u: Entity, g: Good, storageOnly = false) {
+  let best: Entity | undefined
+  let score = Infinity
+  for (const b of places) {
+    if (b === u || (storageOnly && !storageCapacity(b)) || !room(b, g)) continue
+    const priority = isPlant(b) ? 0 : b.dedicated ? 1 : b.type === 'storehouse' ? 2 : 3
+    const d = dist(u, b)
+    const rank = priority + d / (1 + d)
+    if (rank < score) {
+      best = b
+      score = rank
+    }
+  }
+  return best
+}
+
+export function delivery(w: World, u: Entity) {
+  const buildings = live(w, 'p').filter(operational)
+  for (const g of contents(u.inv)) {
+    if (!u.inv[g]) continue
+    const b = destinationFor(buildings, u, g)
+    if (b) return b
+  }
+}
+
+export function unload(w: World, u: Entity, b = delivery(w, u)): boolean {
+  if (!total(u.inv)) return true
+  if (!b || !contents(u.inv).some((g) => u.inv[g] && room(b, g))) {
+    u.status = 'Waiting for storage space'
+    return false
+  }
+  u.status = 'Delivering to ' + b.name
+  const starter = b.type === 'ironPlant' && !!u.inv.O && opening(w, u)
+  if (!dock(w, u, b, starter) || !pay(w, u, divineWork.transfer, starter)) return false
+  const manifest: string[] = []
+  for (const g of contents(u.inv)) {
+    const n = Math.min(room(b, g), u.inv[g]!)
+    if (!n) continue
+    b.inv[g] = (b.inv[g] ?? 0) + n
+    u.inv[g]! -= n
+    if (!u.inv[g]) delete u.inv[g]
+    manifest.push(n + ' ' + goods[g])
+  }
+  if (!isGod(u) && !u.history.some((item) => item.startsWith('First delivery')))
+    u.history.push('First delivery · ' + manifest.join(', ') + ' to ' + b.name)
+  return !total(u.inv)
 }
 
 function survey(w: World, u: Entity, e: Entity, t: Task) {
@@ -244,11 +330,11 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   if (issue) return finish(u, issue)
   const g = e.type as Good
   const full = total(u.inv) >= capacity(w, u)
-  if (isGod(u) && full) return finish(u, 'Hold full · unload or spawn')
+  if (isGod(u) && full) return finish(u, 'Hold full · deliver your cargo')
   if (!isGod(u) && (t.returning || full || (!e.stock && total(u.inv)))) {
+    if (!t.manual) return finish(u)
     t.returning = true
     if (!unload(w, u)) return
-    if (!t.manual) return finish(u)
     t.returning = false
     t.progress = 0
     return
@@ -261,7 +347,7 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   const starter = starterOre(w, u, e)
   u.status = 'Mining ' + goods[g]
   if (!dock(w, u, e, starter)) return
-  const progress = (t.progress ?? 0) + seconds * workRate(w, u)
+  const progress = (t.progress ?? 0) + seconds * workRate(w, u, 'mining')
   if (progress < 1 - 1e-9) {
     t.progress = progress
     return
@@ -270,96 +356,8 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   t.progress = Math.max(0, progress - 1)
   e.stock--
   u.inv[g] = (u.inv[g] ?? 0) + 1
-  if (starter && !starterOre(w, u, e)) return finish(u, 'Ready to spawn your first dot')
-  if (isGod(u) && total(u.inv) >= capacity(w, u)) finish(u, 'Hold full · unload or spawn')
-}
-
-// Recompute shortages at the dock. A different carrier may have arrived or the
-// god may have spent temple stock since this trip started.
-function transfer(w: World, u: Entity, b: Entity, loading: boolean) {
-  const from = loading ? temple(w) : u
-  const to = loading ? u : b
-  let room = loading ? capacity(w, u) - total(u.inv) : total(u.inv)
-  let paid = false
-  for (const g of contents(cost(b))) {
-    const n = Math.min(room, needs(b, g), from.inv[g] ?? 0)
-    if (!n) continue
-    if (!paid && !pay(w, u, divineWork.transfer)) return false
-    paid = true
-    to.inv[g] = (to.inv[g] ?? 0) + n
-    from.inv[g]! -= n
-    room -= n
-  }
-  return paid
-}
-
-function assist(w: World, u: Entity, b: Entity, t: Task) {
-  if (!b || !activeSite(b)) return finish(u)
-  t.returning = false
-  if (ready(b)) {
-    u.status = 'Building ' + b.name
-    b.status = 'Under construction'
-    if (!dock(w, u, b) || !pay(w, u, divineWork.constructionPerSecond * seconds)) return
-    const duration = b.upgrading ? upgradeTime : buildings[b.type].time
-    b.work += seconds * workRate(w, u)
-    if (b.work < duration - 1e-9) return
-    b.work = duration
-    b.inv = {}
-    if (b.upgrading) {
-      b.upgraded = true
-      delete b.upgrading
-      b.name = 'Larger house'
-    }
-    b.built = true
-    b.status = 'Complete'
-    log(w, b.name + ' completed', b.id, 'build')
-    finish(u)
-    return
-  }
-  if (useful(u.inv, b)) {
-    u.status = 'Supplying ' + b.name
-    if (dock(w, u, b) && transfer(w, u, b, false) && ready(b)) b.status = 'Ready to build'
-    return
-  }
-  if (total(u.inv) >= capacity(w, u)) {
-    t.returning = true
-    unload(w, u)
-    return
-  }
-  const home = temple(w)
-  if (useful(home.inv, b)) {
-    t.returning = true
-    u.status = 'Fetching supplies for ' + b.name
-    if (dock(w, u, home)) transfer(w, u, b, true)
-    return
-  }
-  if (!t.manual) return finish(u)
-  const missing = contents(cost(b)).find((g) => needs(b, g))!
-  u.status = 'Waiting for ' + goods[missing]
-}
-
-function plan(w: World, u: Entity, sites: Entity[], deposits: Entity[]) {
-  const home = temple(w)
-  const job = sites.find((b) => useful(u.inv, b)) ?? sites.find((b) => ready(b) || useful(home.inv, b))
-  if (job) return assign(u, { kind: 'assist', target: job.id }, 'Helping at ' + job.name)
-  if (total(u.inv)) return assign(u, { kind: 'unload', target: home.id }, 'Delivering to temple')
-
-  // Prioritize unfinished buildings, then balance ordinary stock between
-  // surveyed materials. At equal demand shorter trips win.
-  let best: Entity | undefined,
-    score = Infinity
-  for (const e of deposits) {
-    const g = e.type as Good
-    const needed = sites.some((b) => needs(b, g))
-    const distance = dist(u, e)
-    const priority = (needed ? 0 : 1 + (home.inv[g] ?? 0)) + distance / (1 + distance)
-    if (priority < score) {
-      best = e
-      score = priority
-    }
-  }
-  if (best) assign(u, { kind: 'mine', target: best.id }, 'Mining ' + best.name)
-  else u.status = 'Waiting for an accessible deposit'
+  if (starter && !starterOre(w, u, e)) return finish(u, 'Build and supply an Iron Processor')
+  if (isGod(u) && total(u.inv) >= capacity(w, u)) finish(u, 'Hold full · deliver your cargo')
 }
 
 function drive(w: World, u: Entity, t: Task) {
@@ -391,18 +389,230 @@ function drive(w: World, u: Entity, t: Task) {
       assist(w, u, target, t)
       break
     case 'unload':
-      if (unload(w, u)) finish(u, 'Delivered')
+      haul(w, u, t, target)
       break
   }
 }
 
 export function tickEconomy(w: World) {
-  const crew = live(w, 'p').filter((u) => isGod(u) || (u.kind === 'dot' && u.dotType === 'worker'))
+  const own = live(w, 'p')
+  const places = own.filter(operational)
+  tickProduction(w, places)
+  const crew = own.filter((u) => isGod(u) || (u.kind === 'dot' && u.dotType === 'worker' && !u.post))
   if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && !u.task)) {
     const all = live(w)
     const deposits = all.filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
     const sites = all.filter(activeSite)
-    for (const u of crew) if (!isGod(u) && !u.task) plan(w, u, sites, deposits)
+    for (const u of crew) if (!isGod(u) && !u.task) plan(w, u, crew, places, sites, deposits)
   }
   for (const u of crew) if (u.task) drive(w, u, u.task)
+}
+
+// Pickup and delivery are separate physical trips. Recheck demand, limits and
+// stock at each dock in case another carrier arrived or an order was changed.
+function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
+  const source = w.entities[t.source!]
+  const g = t.good!
+  const free = capacity(w, u) - total(u.inv)
+  const exchange = storageCapacity(source) && !source.dedicated && !source.pending
+  const n = Math.min(available(source, g), exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
+  if (n <= 0) return finish(u)
+  u.status = 'Fetching ' + goods[g] + ' from ' + source.name
+  if (!dock(w, u, source)) return
+  source.inv[g]! -= n
+  // A full worker at a full general store can exchange its stranded cargo
+  // for construction materials in one trip, keeping both inventories bounded.
+  let swap = n - free
+  for (const held of contents(u.inv)) {
+    if (swap <= 0) break
+    const count = Math.min(swap, u.inv[held]!)
+    u.inv[held]! -= count
+    source.inv[held] = (source.inv[held] ?? 0) + count
+    swap -= count
+  }
+  u.inv[g] = (u.inv[g] ?? 0) + n
+  delete t.source
+}
+
+function assist(w: World, u: Entity, b: Entity, t: Task) {
+  if (!b || !activeSite(b)) return finish(u)
+  const starter = b.type === 'ironPlant' && !b.built && opening(w, u)
+  if (ready(b)) {
+    const level = siteLevel(b)
+    if (!isGod(u) && u.level < level) return finish(u, 'Needs a level ' + level + ' worker')
+    u.status = 'Building ' + b.name
+    if (!dock(w, u, b, starter)) return
+    if (
+      isGod(u) &&
+      level > 1 &&
+      !live(w, 'p').some(
+        (other) =>
+          other.kind === 'dot' &&
+          other.dotType === 'worker' &&
+          !other.post &&
+          other.level >= level &&
+          other.task?.kind === 'assist' &&
+          other.task.target === b.id &&
+          dist(other, b) <= dockRange(other, b) + 0.0001,
+      )
+    ) {
+      u.status = 'Waiting for a level ' + level + ' worker'
+      return
+    }
+    if (!pay(w, u, divineWork.constructionPerSecond * seconds, starter)) return
+    b.status = 'Under construction'
+    const duration = siteTime(b)
+    b.work += seconds * workRate(w, u, 'craft')
+    if (b.work < duration - 1e-9) return
+    b.work = duration
+    if (b.upgrading) finishUpgrade(b)
+    else b.inv = {}
+    b.built = true
+    b.status = 'Complete'
+    log(w, b.name + ' completed', b.id, 'build')
+    finish(u)
+    return
+  }
+  if (useful(u.inv, b)) {
+    u.status = 'Supplying ' + b.name
+    if (!dock(w, u, b, starter) || !pay(w, u, divineWork.transfer, starter)) return
+    const stock = siteStock(b)
+    for (const g of contents(siteCost(b))) {
+      const n = Math.min(needs(b, g), u.inv[g] ?? 0)
+      if (!n) continue
+      stock[g] = (stock[g] ?? 0) + n
+      u.inv[g]! -= n
+      if (!u.inv[g]) delete u.inv[g]
+    }
+    if (ready(b)) b.status = 'Ready to build · worker level ' + siteLevel(b)
+    else if (!t.manual) finish(u)
+    return
+  }
+  if (t.source) return pickup(w, u, t, b, true)
+  if (!t.manual) return finish(u)
+  if (total(u.inv) >= capacity(w, u)) {
+    unload(w, u)
+    return
+  }
+  const places = live(w, 'p').filter(operational)
+  const missing = contents(siteCost(b)).filter((g) => needs(b, g))
+  const source = places.find((s) => missing.some((g) => available(s, g)))
+  if (!source) {
+    u.status = 'Waiting for ' + goods[missing[0]]
+    return
+  }
+  u.status = 'Fetching supplies from ' + source.name
+  if (!dock(w, u, source, starter) || !pay(w, u, divineWork.transfer, starter)) return
+  for (const g of missing) {
+    const n = Math.min(available(source, g), capacity(w, u) - total(u.inv), needs(b, g))
+    if (!n) continue
+    source.inv[g]! -= n
+    u.inv[g] = (u.inv[g] ?? 0) + n
+  }
+}
+
+function haul(w: World, u: Entity, t: Task, b: Entity) {
+  if (t.source) return pickup(w, u, t, b, false)
+  if (!contents(u.inv).some((g) => u.inv[g] && room(b, g)))
+    return finish(u, 'Destination full · cargo retained')
+  if (unload(w, u, b)) finish(u, 'Delivered')
+}
+
+// Reserve each incoming load for this planning pass. The task itself is the
+// reservation, so redirects, saves and specialization cannot strand stock.
+function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[]) {
+  const claimed = (target: Entity, good: Good) =>
+    crew.some((d) => d.task?.target === target.id && d.task.good === good)
+  const booked = (source: Entity, good: Good) =>
+    crew.some((d) => d.task?.source === source.id && d.task.good === good)
+  const mineCount = (g: Good) =>
+    crew.reduce(
+      (sum, d) =>
+        sum +
+        (!isGod(d) && d.task?.kind === 'mine' && w.entities[d.task.target!]?.type === g ? capacity(w, d) : 0),
+      0,
+    )
+  const free = capacity(w, u) - total(u.inv)
+  const sourceFor = (g: Good) =>
+    places.find(
+      (b) =>
+        available(b, g) && !booked(b, g) && (free > 0 || (storageCapacity(b) && !b.dedicated && !b.pending)),
+    )
+  const haulFrom = (source: Entity, target: Entity, g: Good, site = false) =>
+    assign(
+      u,
+      { kind: site ? 'assist' : 'unload', target: target.id, source: source.id, good: g },
+      'Fetching ' + goods[g],
+    )
+  const supplied = sites.find((b) => useful(u.inv, b))
+  if (supplied) {
+    const good = contents(u.inv).find((g) => u.inv[g] && needs(supplied, g))
+    return assign(u, { kind: 'assist', target: supplied.id, good }, 'Helping at ' + supplied.name)
+  }
+  const build = sites.find((b) => ready(b) && u.level >= siteLevel(b))
+  if (build) return assign(u, { kind: 'assist', target: build.id }, 'Building ' + build.name)
+  if (total(u.inv)) {
+    for (const g of contents(u.inv)) {
+      if (!u.inv[g]) continue
+      const b = destinationFor(places, u, g)
+      if (b) return assign(u, { kind: 'unload', target: b.id, good: g }, 'Delivering to ' + b.name)
+    }
+  }
+  for (const b of sites) {
+    for (const g of contents(siteCost(b))) {
+      if (!needs(b, g) || claimed(b, g)) continue
+      const from = sourceFor(g)
+      if (from) return haulFrom(from, b, g, true)
+    }
+  }
+  const plants = places.filter(isPlant)
+  for (const b of plants) {
+    const { input, output } = recipe(b)
+    if (!room(b, input) || claimed(b, input) || (b.inv[output] ?? 0) >= outputLimit) continue
+    const from = sourceFor(input)
+    if (from) return haulFrom(from, b, input)
+  }
+  if (total(u.inv)) {
+    u.status = 'Waiting for storage space'
+    return
+  }
+  // A pending dedication accepts only its chosen item. Other goods remain
+  // in place until workers can move them into compatible storage.
+  for (const from of places) {
+    if (!from.pending && !isPlant(from)) continue
+    for (const g of contents(from.inv)) {
+      if (!available(from, g) || from.pending === g || booked(from, g)) continue
+      const to = destinationFor(places, from, g, true)
+      if (to) return haulFrom(from, to, g)
+    }
+  }
+
+  let best: Entity | undefined
+  let score = Infinity
+  for (const e of deposits) {
+    const g = e.type as Good
+    const product = products[g]!
+    const mining = mineCount(g)
+    const stores = places.reduce((sum, b) => sum + available(b, g), 0)
+    const demand = sites.reduce((sum, b) => sum + needs(b, g), 0)
+    const intake = plants.reduce((sum, b) => sum + ((b.inv[product] ?? 0) < outputLimit ? room(b, g) : 0), 0)
+    // Leave free carrying and storage space to recover from a full stockpile.
+    const stocking = places.some((b) =>
+      b.dedicated === g
+        ? room(b, g) >= mining + capacity(w, u)
+        : storageCapacity(b) && room(b, g) >= capacity(w, u) && stores + mining < 8,
+    )
+    if (demand + intake <= mining + stores && !stocking) continue
+    let priority = 3
+    if (demand > mining + stores) priority = 0
+    else if (intake > mining + stores) priority = sites.some((b) => needs(b, product)) ? 1 : 2
+    const d = dist(u, e)
+    const value = priority + d / (1 + d)
+    if (value < score) {
+      best = e
+      score = value
+    }
+  }
+  if (best) assign(u, { kind: 'mine', target: best.id }, 'Mining ' + best.name)
+  else u.status = deposits.length ? 'Waiting for work' : 'Waiting for an accessible deposit'
 }

@@ -433,3 +433,76 @@ export function blackDiamond(x: number, y: number, r: number, t: number) {
   star(-0.56, -0.86, 0.19 + 0.08 * sin(t * 2), ivory)
   c.restore()
 }
+
+// The ascended temple keeps the familiar radial pattern, now ringed by
+// starlight and four crossed, gilded spires.
+export function corona(x: number, y: number, r: number, col: string, t: number) {
+  glow(x, y, r * 2.1, gold, 0.32)
+  arc(x, y, r * 1.17, gold + '5c')
+  c.save()
+  c.translate(x, y)
+  c.rotate(ta / 8)
+  c.scale(r, r)
+  for (let i = 0; i < 4; i++) {
+    c.rotate(ta / 4)
+    poly([0.89, -0.21, 1.48, 0, 0.89, 0.21], '#342738', gold, 0.04)
+    poly([0.9, -0.13, 1.42, 0, 0.9, 0], gold)
+    star(1.17 * cos(t * 0.18), 1.17 * sin(t * 0.18), 0.17, col)
+  }
+  c.restore()
+}
+
+// Point the arrows into the entrance and out of the destination, even when
+// the two ends are far enough apart for only one to be visible.
+export function portal(a: Point, b: Point, radius: number, col: string, t: number, active: boolean) {
+  const angle = Math.atan2(b.y - a.y, b.x - a.x)
+  const phase = active ? t : 0
+  c.save()
+  c.setLineDash([4, 12])
+  c.lineDashOffset = -phase * 18
+  line(a.x, a.y, b.x, b.y, col + '95', 1.3)
+  c.setLineDash([])
+  for (const p of [a, b]) {
+    c.save()
+    c.translate(p.x, p.y)
+    c.rotate(angle)
+    c.scale(radius, radius)
+    glow(0, 0, 2.4, col, 0.46)
+    fill(0, 0, 1, '#0d101f')
+    arc(0, 0, 1, col, 0.12)
+    for (let i = 0; i < 3; i++) {
+      const k = (i * ta) / 3 + phase * (p === a ? 1 : -1)
+      arc(0, 0, 0.68, col + 'b4', 0.1, k, k + 1.32)
+      fill(1.18 * cos(k), 1.18 * sin(k), 0.1, col)
+    }
+    star(0, 0, 0.45, active ? ivory : col)
+    for (let i = 0; i < 2; i++) {
+      const x = (p === a ? -1 : 1) * (1.55 + i * 0.52)
+      poly([x - 0.29, -0.38, x + 0.12, 0, x - 0.29, 0.38], col)
+    }
+    c.restore()
+  }
+  c.restore()
+}
+
+export function sentinel(x: number, y: number, r: number, t: number, hp: number, engaged: boolean) {
+  c.save()
+  c.translate(x, y - 0.09 * r * sin(t * 1.6))
+  c.scale(r, r)
+  const col = engaged ? '#ff806b' : '#c6a2f2'
+  glow(0, 0, 1.54, col, 0.56)
+  for (const side of [-1, 1]) {
+    c.save()
+    c.scale(side, 1)
+    poly([0, -0.29, 0.7, -0.74, 0.48, 0.22, 0, 0.64], '#1f1630', col, 0.045)
+    poly([0.04, 0.03, 0.46, -0.19, 0.33, 0.11, 0.1, 0.19], col)
+    poly([0.57, 0.24, 0.93, -0.07, 0.92, 0.13, 0.52, 0.56], '#634973', col, 0.03)
+    c.restore()
+  }
+  star(0, -0.29, 0.29, gold)
+  if (engaged) {
+    arc(0, 0, 1.04, '#221b2d', 0.14)
+    arc(0, 0, 1.04, col, 0.08, -ta / 4, ta * (hp - 0.25))
+  }
+  c.restore()
+}

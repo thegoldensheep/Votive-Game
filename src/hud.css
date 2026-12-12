@@ -283,3 +283,29 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   .unit .hold small { font-size:.68rem }
   #app .orders .unit:has(.auto-toggle) .subject { min-width:0 }
 }
+
+.dock[data-panel=spells] .sheet-content { max-width: 84rem }
+.spells .spell { border-top: 2px solid var(--rule) }
+.spells .learned { border-top-color: var(--gold) }
+.spells .spell small:first-of-type { font: .8rem 'IBM Plex Mono', monospace }
+.spells .spell h4 { margin: 0 0 .4rem }
+.spells .spell button + button { margin-top: 8px }
+.spells .learned h4 svg { color: var(--gold) }
+.gate-control { border-top: 1px solid var(--rule) }
+.gem { padding: 3px 7px; border: 1px solid var(--rule); border-radius: 5px }
+.gem.Orange { color: #ffb13b }
+.gem.Purple { color: #d59fff }
+.gem.Lime { color: #c9ff87 }
+header .stores .stat svg { color: currentColor }
+@media(max-width:1190px) {
+  .orders .mainbar .act span { display: none }
+  .orders .mainbar .act { width: 44px; padding: 0 }
+}
+@media(max-width:720px) {
+  .orders .mainbar:has(.ib) .ib { position: absolute; bottom: calc(100% + 8px); left: 0; background: var(--ink) }
+}
+@media(max-width:335px) {
+  #app .orders .zoom button:not(:last-child) { display: none }
+}
+.quick-cast { display: inline-grid; gap: 1px }
+.sheet-content .quick-cast small { color: inherit; margin: 0; font-size: .74rem }

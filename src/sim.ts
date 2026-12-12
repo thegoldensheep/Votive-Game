@@ -1,7 +1,9 @@
 import { dist, live, log, spawn, type World } from './model'
 import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './data'
 import { populate, discover } from './regions'
-import { cmdEconomy, tickEconomy } from './economy'
+import { cmdEconomy, tickEconomy, spendStock, stored, reserved } from './economy'
+import { ascend } from './ascension'
+import { cmdDivine, tickDivine } from './divine'
 import { cmdProgression, tickProgression } from './progression'
 
 export const palette = ['#62e9d5', '#ffba69', '#a794ff', '#ff7886', '#78baff', '#c7ed77', '#ff9adf']
@@ -17,7 +19,7 @@ export function createWorld(o: Options = {}): World {
   const home = 'p-home',
     god = 'p-ship'
   const w: World = {
-    version: 3,
+    version: 4,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -26,6 +28,7 @@ export function createWorld(o: Options = {}): World {
     factions: {
       p: {
         id: 'p',
+        age: 1,
         name: o.name || 'Aster',
         color: o.color || palette[0],
         god,
@@ -36,7 +39,6 @@ export function createWorld(o: Options = {}): World {
         autoSpawn: false,
         levels: {},
         progress: {},
-        research: '',
         ponder: '',
       },
     },
@@ -86,8 +88,8 @@ export function spawnStatus(w: World) {
     home = w.entities[f.temple]
   const { dots, beds } = population(w)
   const near = dist(g, home) <= serviceRadius
-  const cargo = g.inv.O ?? 0
-  const iron = cargo + (near ? (home.inv.O ?? 0) : 0)
+  const cargo = g.inv.Fe ?? 0
+  const iron = cargo + (near ? stored(w, 'Fe') : 0)
   const mana = f.charge + (!dots && near ? f.kindling : 0)
   const duration = cooldowns[f.levels.spawn || 0]
   const remaining = f.lastSpawn === null ? 0 : Math.max(0, duration * 20 - (w.tick - f.lastSpawn))
@@ -95,21 +97,45 @@ export function spawnStatus(w: World) {
   if (g.task?.kind === 'rekindle') blocked.push('Returning to temple')
   if (dots >= beds) blocked.push('Build a house for more beds')
   if (iron < spawnIron)
-    blocked.push('Need ' + (spawnIron - iron) + ' more iron' + (near ? '' : ' or return to temple range'))
+    blocked.push(
+      'Need ' + (spawnIron - iron) + ' more iron ingots' + (near ? '' : ' or return to temple range'),
+    )
   if (mana < spawnMana) blocked.push('Need ' + Math.ceil(spawnMana - mana) + ' more mana')
   if (remaining) blocked.push('Ready in ' + Math.ceil(remaining / 20) + 's')
-  return { blocked: blocked.join(' · '), duration, remaining, iron, near, cargo, beds, dots }
+  // Hold construction stock for workers, but never stop the player from
+  // explicitly spending it, or prevent the first worker from spawning.
+  const protectedIron =
+    near && dots && live(w, 'p').some((e) => e.kind === 'dot' && e.dotType === 'worker')
+      ? reserved(w, 'Fe')
+      : 0
+  const autoBlocked =
+    iron >= spawnIron && iron - protectedIron < spawnIron && cargo < spawnIron
+      ? 'Iron reserved for construction'
+      : ''
+  return {
+    autoBlocked,
+    protectedIron,
+    blocked: blocked.join(' · '),
+    duration,
+    remaining,
+    iron,
+    near,
+    cargo,
+    beds,
+    dots,
+  }
 }
 
-function birth(w: World): string {
+function birth(w: World, automatic = false): string {
   const f = w.factions.p,
     g = w.entities[f.god],
     home = w.entities[f.temple]
-  const { blocked, cargo, dots } = spawnStatus(w)
+  const { blocked, autoBlocked, cargo, dots } = spawnStatus(w)
   if (blocked) return blocked
+  if (automatic && autoBlocked) return autoBlocked
   const held = Math.min(spawnIron, cargo)
-  if (held) g.inv.O = cargo - held
-  if (held < spawnIron) home.inv.O = home.inv.O! - (spawnIron - held)
+  if (held < spawnIron && !spendStock(w, { Fe: spawnIron - held })) return 'Need iron ingots'
+  if (held) g.inv.Fe = cargo - held
   f.charge = Math.max(0, f.charge - spawnMana)
   f.kindling = 0
   f.lastSpawn = w.tick
@@ -140,6 +166,7 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     f.autoSpawn = p.enabled
     return ''
   }
+  if (type === 'ascend') return ascend(w, p.gift, p.confirm)
   if (type === 'rename') {
     const e = w.entities[p.target]
     const name = typeof p.name === 'string' && p.name.trim()
@@ -150,15 +177,18 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     }
     return ''
   }
-  return cmdProgression(w, f, type, p) ?? cmdEconomy(w, f, type, p) ?? 'Unknown order'
+  return (
+    cmdProgression(w, f, type, p) ?? cmdDivine(w, f, type, p) ?? cmdEconomy(w, f, type, p) ?? 'Unknown order'
+  )
 }
 
 export function step(w: World, ticks = 1) {
   for (let i = 0; i < ticks; i++) {
     w.tick++
     tickProgression(w)
+    tickDivine(w)
     tickEconomy(w)
     if (w.tick % 5 === 0) discover(w)
-    if (w.factions.p.autoSpawn) birth(w)
+    if (w.factions.p.autoSpawn) birth(w, true)
   }
 }

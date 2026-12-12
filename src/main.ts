@@ -5,6 +5,9 @@ import { canvas, resize, W, H, c } from './art'
 import { draw, picks, worldPos, screen, viewed, center, revealSelection } from './render'
 import { Session, View, markup, setup, settingsData, keymap, randomSeed } from './display'
 import { Point, World, dist, live } from './model'
+import { aimTarget, spellParams } from './divineUI'
+import { canCast } from './divine'
+import { processors } from './data'
 import { createWorld, command, step } from './sim'
 import {
   initArchive,
@@ -80,7 +83,7 @@ function prefs() {
 }
 // Keep navigation state separate from world state. In particular, Back never
 // changes the unit receiving orders, time, pins or the current camera zoom.
-const panelFields = ['panel', 'selected', 'expanded', 'candidate', 'seat'] as const
+const panelFields = ['panel', 'selected', 'expanded', 'candidate', 'seat', 'party'] as const
 function rememberPanel(v: View) {
   const body = document.querySelector('#sheet .body')
   const open = [...(body?.querySelectorAll('details') ?? [])].map((el) => el.open)
@@ -103,6 +106,7 @@ function panel(name = '', id?: string, replace = false, options: Partial<View> =
   v.panel = name
   delete v.candidate
   delete v.seat
+  delete v.party
   v.expanded = !!w && !['inspect', 'time', 'focus', 'pick', ''].includes(name)
   Object.assign(v, options)
   mapping = ''
@@ -237,7 +241,21 @@ function action(type: string, p: any = {}) {
       notify(error)
       return false
     }
-    if (['birth', 'assign', 'research', 'ponder', 'build'].includes(type)) void save()
+    if (
+      [
+        'birth',
+        'assign',
+        'research',
+        'ponder',
+        'build',
+        'ascend',
+        'dedicate',
+        'cast',
+        'challenge',
+        'upgrade',
+      ].includes(type)
+    )
+      void save()
   }
   if (order) {
     selectActor(p.actor || w.factions.p.god)
@@ -246,11 +264,27 @@ function action(type: string, p: any = {}) {
   return true
 }
 function aimAt(pos: Point) {
-  if (s.aim) s.aim.pos = pos
+  const a = s.aim
+  if (!a) return
+  a.pos = pos
+  if (a.params.spell) a.target = aimTarget(a, picks(s, pos))
 }
 function commit() {
   const a = s.aim
-  if (a && action('build', { ...a.params, ...a.pos })) {
+  const w = s.w
+  if (!a || !w) return
+  if (a.params.spell) {
+    const issue = canCast(w, a.params.spell, spellParams(a))
+    if (issue) return notify(issue)
+    if (a.params.spell === 'gate' && !a.from) {
+      a.from = { ...a.pos }
+      update()
+      return
+    }
+    if (action('cast', spellParams(a))) s.aim = undefined
+  } else if (a.params.type === 'patrol') {
+    if (action('patrol', { actor: a.params.actor, ...a.pos })) s.aim = undefined
+  } else if (action('build', { ...a.params, ...a.pos })) {
     s.aim = undefined
     if (s.speed) notify('Blueprint placed')
     update()
@@ -263,7 +297,7 @@ function choose(id: string, right = false) {
     const p = { actor: actor().id, target: id }
     if (e.kind === 'resource') return action(!e.surveyed && actor().kind === 'god' ? 'survey' : 'mine', p)
     if (e.kind === 'building' && (!e.built || e.upgrading)) return action('assist', p)
-    if (e.type === 'temple') return action('unload', p)
+    if (e.type === 'temple' || e.type === 'storehouse' || processors[e.type]) return action('unload', p)
   }
   if (s.v.follow !== id) s.v.follow = ''
   panel('inspect', id, true)
@@ -274,6 +308,37 @@ async function handle(a: string, p: any = {}) {
   switch (a) {
     case 'panel':
       panel(p.panel, p.id, false, { candidate: p.candidate, seat: p.seat })
+      break
+    case 'inspectOrder':
+      if (action(p.action, p)) panel('inspect', p.target, true)
+      break
+    case 'orderBatch': {
+      const count = document.querySelector<HTMLInputElement>('#quantity')?.valueAsNumber
+      if (action('transmute', { ...p, count })) panel('inspect', p.target, true)
+      break
+    }
+    case 'ascend':
+      if (confirm('Ascend to Age II? Your chosen gift is permanent.') && action(a, p)) panel()
+      break
+    case 'locateGate': {
+      const gate = f?.gates?.[p.index]
+      if (gate) focusAt(gate.entrance)
+      break
+    }
+    case 'dismissGate':
+      if (confirm('Dismiss this portal pair? Opening a new one costs mana.')) action(a, p)
+      break
+    case 'party': {
+      const selected = v.party || []
+      if (selected.includes(p.id)) v.party = selected.filter((id) => id !== p.id)
+      else if (selected.length < 4) v.party = [...selected, p.id]
+      break
+    }
+    case 'challenge':
+      if (action(a, p)) {
+        delete v.party
+        if (!s.speed) panel()
+      }
       break
     case 'assign':
       if (action(a, p)) {
@@ -415,7 +480,8 @@ async function handle(a: string, p: any = {}) {
     case 'aim':
       if (!w || s.readOnly) return
       panel()
-      s.aim = { params: { type: p.type }, pos: { x: v.camera.x, y: v.camera.y } }
+      s.aim = { params: p, pos: { x: v.camera.x, y: v.camera.y } }
+      aimAt(s.aim.pos)
       break
     case 'cancelAim':
       s.aim = undefined
@@ -717,6 +783,7 @@ window.addEventListener('keydown', (e) => {
   if (code === 'pause') run('pause')
   if (code === 'home' || code === 'god') run('focus', { id: code === 'home' ? f.temple : f.god })
   if (code === 'build') panel('build')
+  if (code === 'spells') panel('spells')
   if (code === 'in' || code === 'out') {
     clearPreview()
     zoom(code === 'in' ? 1.25 : 0.8)

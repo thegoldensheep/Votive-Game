@@ -1,4 +1,4 @@
-import type { Cost, Good } from './model'
+import type { Cost, Good, Raw, DotType } from './model'
 
 export const goods: Record<Good, string> = {
   O: 'Iron ore',
@@ -8,6 +8,12 @@ export const goods: Record<Good, string> = {
   X: 'Purple shards',
   Z: 'Lime shards',
   N: 'Black nanite',
+  Fe: 'Iron ingot',
+  Cu: 'Copper ingot',
+  Ice: 'Pure Ice',
+  Orange: 'Orange crystal',
+  Purple: 'Purple crystal',
+  Lime: 'Lime crystal',
 }
 export const colors: Record<Good, string> = {
   O: '#bcc7d5',
@@ -17,17 +23,74 @@ export const colors: Record<Good, string> = {
   X: '#b582ff',
   Z: '#b3f65e',
   N: '#797f91',
+  Fe: '#eef8ff',
+  Cu: '#ffb77b',
+  Ice: '#b5f5ff',
+  Orange: '#ffb13b',
+  Purple: '#d59fff',
+  Lime: '#c9ff87',
 }
-export const buildings: Record<
-  string,
-  { name: string; cost: Cost; time: number; r: number; beds: number; slots: number }
-> = {
-  temple: { name: 'Main temple', cost: {}, time: 0, r: 29, beds: 6, slots: 4 },
-  house: { name: 'House', cost: { O: 16 }, time: 8, r: 13, beds: 6, slots: 0 },
-  hall: { name: 'Science Hall', cost: { O: 48 }, time: 20, r: 20, beds: 0, slots: 2 },
-  station: { name: 'Military station', cost: { O: 24, C: 8 }, time: 14, r: 18, beds: 0, slots: 4 },
+export const products: Partial<Record<Good, Good>> = {
+  O: 'Fe',
+  C: 'Cu',
+  I: 'Ice',
+  R: 'Orange',
+  X: 'Purple',
+  Z: 'Lime',
 }
-export const upgradeCost: Cost = { O: 12, C: 6 }
+export const processors: Record<string, Raw> = {
+  ironPlant: 'O',
+  copperPlant: 'C',
+  icePlant: 'I',
+  orangePlant: 'R',
+  purplePlant: 'X',
+  limePlant: 'Z',
+}
+export const schools: Record<string, DotType> = {
+  workerSchool: 'worker',
+  university: 'scientist',
+  faithSchool: 'faith',
+}
+
+interface Building {
+  name: string
+  cost: Cost
+  time: number
+  r: number
+  beds: number
+  slots: number
+  level: number
+  tech?: string
+}
+function building(
+  name: string,
+  cost: Cost,
+  time: number,
+  r: number,
+  level: number,
+  tech?: string,
+  slots = 0,
+  beds = 0,
+): Building {
+  return { name, cost, time, r, level, tech, slots, beds }
+}
+export const buildings: Record<string, Building> = {
+  temple: building('Main temple', {}, 0, 29, 1, undefined, 4, 6),
+  ironPlant: building('Iron Processor', { O: 8 }, 6, 15, 1),
+  storehouse: building('Storehouse', { Fe: 4 }, 8, 15, 1),
+  house: building('House', { Fe: 4 }, 8, 13, 1, undefined, 0, 6),
+  hall: building('Science Hall', { Fe: 12 }, 20, 20, 1, undefined, 2),
+  copperPlant: building('Copper Processor', { C: 12 }, 12, 15, 1, 'copper'),
+  workerSchool: building('Worker Training School', { Fe: 8 }, 16, 18, 1, 'education', 1),
+  university: building('Scientist University', { Fe: 10, Cu: 4 }, 20, 18, 1, 'university', 1),
+  faithSchool: building('Faith School', { Fe: 8, Cu: 2 }, 16, 18, 1, 'revelation', 1),
+  station: building('Military station', { Fe: 6, Cu: 2 }, 14, 18, 2, 'station', 4),
+  icePlant: building('Ice Processor', { I: 12 }, 18, 16, 3, 'ice'),
+  orangePlant: building('Orange Processor', { R: 8 }, 24, 16, 3, 'orange'),
+  purplePlant: building('Purple Processor', { X: 8 }, 24, 16, 3, 'purple'),
+  limePlant: building('Lime Processor', { Z: 8 }, 24, 16, 3, 'lime'),
+}
+export const upgradeCost: Cost = { Fe: 3, Cu: 2 }
 export const upgradeTime = 8
 
 // Each array starts at the base value, followed by the three upgrade tiers.
@@ -35,10 +98,11 @@ export const workRates = [1, 1.25, 1.5, 2]
 export const carries = [4, 6, 8, 12]
 export const speeds = [1, 1.2, 1.4, 1.6]
 export const scienceRates = [1, 1.5, 2, 3]
-export const faithRates = [1, 2, 4, 8]
+export const faithRates = [1, 1.5, 2, 2.5]
+export const ponderRates = [1, 1.5, 2, 3]
 export const cooldowns = [20, 18, 15, 12]
 export const prayerSeats = [4, 6, 8, 10]
-export const spawnIron = 8,
+export const spawnIron = 2,
   spawnMana = 8,
   serviceRadius = 300
 
@@ -52,39 +116,14 @@ export const divineWork = {
   output: 2,
   speed: 125,
   capacity: 24,
-  recovery: 24,
+  recovery: 40,
 }
 export const miningTech: Partial<Record<Good, string>> = {
   C: 'copper',
   I: 'ice',
-  R: 'shards',
-  X: 'shards',
-  Z: 'shards',
-}
-export const discoveries: Record<
-  string,
-  { name: string; description: string; cost: number; requires?: string }
-> = {
-  copper: { name: 'Copper extraction', description: 'Mine surveyed copper deposits.', cost: 180 },
-  ice: { name: 'Ice extraction', description: 'Mine surveyed ice cubes.', cost: 240, requires: 'copper' },
-  shards: {
-    name: 'Shard extraction',
-    description: 'Mine orange, purple and lime shards.',
-    cost: 360,
-    requires: 'ice',
-  },
-  military: {
-    name: 'Military construction',
-    description: 'Build military stations.',
-    cost: 120,
-    requires: 'copper',
-  },
-  houses: {
-    name: 'Larger houses',
-    description: 'Upgrade a house from 6 to 12 beds.',
-    cost: 180,
-    requires: 'copper',
-  },
+  R: 'orange',
+  X: 'purple',
+  Z: 'lime',
 }
 export const numerals = ['I', 'II', 'III', 'IV']
-export const projectCosts = { research: [90, 240, 480], ponder: [60, 180, 480] }
+export const projectCosts = { research: [90, 240, 480], ponder: [180, 540, 1440] }

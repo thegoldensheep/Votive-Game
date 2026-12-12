@@ -1,5 +1,7 @@
 export type ID = string
-export type Good = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
+export type Raw = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
+export type Good = Raw | 'Fe' | 'Cu' | 'Ice' | 'Orange' | 'Purple' | 'Lime'
+export type Gift = 'gates' | 'scholar' | 'alchemy'
 export type Cost = Partial<Record<Good, number>>
 export type DotType = 'worker' | 'faith' | 'military' | 'scientist'
 export type Kind = 'god' | 'dot' | 'building' | 'resource' | 'landmark'
@@ -7,7 +9,15 @@ export interface Point {
   x: number
   y: number
 }
+export interface Gate {
+  entrance: Point
+  exit: Point
+  enabled: boolean
+  active: boolean
+}
 export interface Task {
+  source?: ID
+  good?: Good
   kind: 'mine' | 'survey' | 'move' | 'hold' | 'assist' | 'unload' | 'rekindle'
   target?: string
   x?: number
@@ -16,6 +26,15 @@ export interface Task {
   returning?: boolean
   manual?: boolean
 }
+export interface Training {
+  course: string
+  progress: number
+  post?: ID
+  seat?: number
+  override?: string
+  task?: Task
+}
+
 export interface Entity extends Point {
   id: ID
   kind: Kind
@@ -39,8 +58,36 @@ export interface Entity extends Point {
   level: number
   task?: Task
   work: number
+
+  // Education and local research assignments
+  courses?: string[]
+  training?: Training
+  branch?: 'industrial' | 'military'
+  project?: string
+  fallback?: string
+  override?: string
+
+  // Building inventory, production and upgrades
+  dedicated?: Good
+  pending?: Good
+  improvements?: Record<string, number>
+  batch?: number
+  order?: { good: Good; count: number }
+  upgrade?: string
+  materials?: Cost
   upgrading?: boolean
   upgraded?: boolean
+
+  // Effects, military expeditions and discoveries
+  fleetUntil?: number
+  hasteUntil?: number
+  hp?: number
+  defeated?: boolean
+  beacon?: boolean
+  patrol?: Point
+  patrolReturn?: boolean
+  inBattle?: boolean
+  returningHome?: boolean
   seen: boolean
   surveyed: boolean
   stock: number
@@ -48,6 +95,8 @@ export interface Entity extends Point {
   color?: string
 }
 export interface Faction {
+  age: 1 | 2
+  gift?: Gift
   id: string
   name: string
   color: string
@@ -58,12 +107,17 @@ export interface Faction {
   autoSpawn: boolean
   lastSpawn: number | null
   levels: Record<string, number>
-  research: string
+  autoIce?: boolean
+  cooldowns?: Record<string, number>
+  consecration?: Point
+  gates?: Gate[]
+  encounter?: { ruin: ID; units: ID[] }
+  loot?: Cost
   ponder: string
   progress: Record<string, number>
 }
 export interface World {
-  version: 3
+  version: 4
   seed: string
   tick: number
   serial: number

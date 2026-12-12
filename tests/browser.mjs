@@ -1,5 +1,6 @@
 // Run against the built game or Vite. Use real UI controls and elapsed game time.
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 
 const engine = process.env.WEBKIT ? webkit : chromium
@@ -14,7 +15,7 @@ async function play(width, height, phone) {
   })
   const errors = []
   page.on('pageerror', (e) => errors.push(e))
-  page.setDefaultTimeout(12000)
+  page.setDefaultTimeout(18000)
   const button = (name) => page.getByRole('button', { name, exact: typeof name === 'string' }).first()
   const press = async (name) => (phone ? button(name).tap() : button(name).click())
   const clickMap = async (x, y) => {
@@ -48,7 +49,33 @@ async function play(width, height, phone) {
     await page.getByText('Survey complete', { exact: true }).first().waitFor()
     await clickMap(98, -26)
     await press('Mine with God')
+    await page.getByText('16/24', { exact: true }).waitFor()
+    assert(await button('Spawn dot').isDisabled(), 'Raw ore cannot spawn a worker')
+    await press('Build')
+    await fits()
+    await press('Place Iron Processor')
+    await clickMap(57, 18)
+    if (phone) await press('Confirm')
+    const openProcessor = async () => {
+      await press('Menu')
+      await press('Buildings')
+      await press('Iron Processor')
+    }
+    await openProcessor()
+    await press('Help with God')
+    await openProcessor()
+    await press('Feed with God')
     await press('Spawn dot')
+    await press('Spellbook')
+    await page.getByText('One-Way Gate', { exact: true }).waitFor()
+    await fits()
+    await press('Close')
+    await press('Main temple')
+    await press('Ascension')
+    await page.getByText('Choose a permanent gift').waitFor()
+    assert(await button(/Ascend ·/).isDisabled())
+    await fits()
+    await press('Close')
     await press('Main temple')
     await press('Assign prayer · 1')
     await press('Choose Dot 01')
@@ -87,6 +114,138 @@ async function play(width, height, phone) {
     await press('Close')
     await press('God cargo')
     assert.equal(await page.getByRole('switch').getAttribute('aria-checked'), 'true')
+    await fits()
+    // Build a late Age I fixture from a real export. The separate opening
+    // simulation tests cover earning the materials and research on three seeds.
+    await press('Close')
+    await press('Menu')
+    const exported = page.waitForEvent('download')
+    await press('Export')
+    const fixture = JSON.parse(await readFile(await (await exported).path(), 'utf8'))
+    const world = fixture.world
+    const f = world.factions.p
+    f.autoSpawn = false
+    f.charge = 100
+    f.ponder = ''
+    f.progress = {}
+    Object.assign(f.levels, {
+      copper: 1,
+      industrial: 1,
+      speed: 1,
+      mastery: 1,
+      revelation: 1,
+      rite: 1,
+      gate: 1,
+    })
+    const temple = world.entities[f.temple]
+    temple.inv = { Fe: 20, Cu: 10, Ice: 2 }
+    world.entities.copper = {
+      ...temple,
+      id: 'copper',
+      type: 'copperPlant',
+      name: 'Copper Processor',
+      x: -150,
+      y: -40,
+      r: 15,
+      inv: {},
+      improvements: { speed: 1 },
+    }
+    world.entities.warehouse = {
+      ...temple,
+      id: 'warehouse',
+      type: 'storehouse',
+      name: 'Storehouse 01',
+      x: -100,
+      y: 88,
+      r: 15,
+      inv: {},
+    }
+    delete fixture.view.camera
+    const importFixture = async () => {
+      await press('Saved Worlds')
+      const imported = page.waitForEvent('filechooser')
+      await press('Import world')
+      const chooser = await imported
+      await chooser.setFiles({
+        name: 'ready.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(fixture)),
+      })
+      await press('Resume')
+    }
+    await importFixture()
+    await press('Main temple')
+    await press('Ascension')
+    page.once('dialog', (dialog) => dialog.accept())
+    await press('Ascend · Keeper of Gates')
+    await press('Spellbook')
+    const gate = page
+      .locator('.spell')
+      .filter({ hasText: /one-way gate/i })
+      .getByRole('button', { name: 'Aim spell' })
+    if (phone) await gate.tap()
+    else await gate.click()
+    await clickMap(-60, -42)
+    if (phone) await press('Set entrance')
+    await clickMap(140, 42)
+    if (phone) await press('Confirm')
+    await press('Spellbook')
+    await press('Deactivate')
+    await press('Activate')
+    await press('Pure Ice')
+    await press('Refuel · 1 Pure Ice')
+    await page.getByText('1 Pure Ice', { exact: true }).waitFor()
+    await fits()
+    await press('Close')
+    await press('Menu')
+    await press('Buildings')
+    await press('Storehouse 01')
+    await press('Dedicate storehouse')
+    await press('Iron ingot')
+    await press('Confirm permanent dedication')
+    await page.getByText('Iron Ingot Storehouse 01', { exact: true }).waitFor()
+    await fits()
+    // Exercise optional encounters through a second, independent Age II save.
+    f.age = 2
+    f.gift = 'gates'
+    Object.assign(f.levels, { military: 1, station: 1, patrol: 1, bolt: 1, purple: 1, ice: 1 })
+    temple.inv = { Purple: 2 }
+    world.entities.station = {
+      ...temple,
+      id: 'station',
+      type: 'station',
+      name: 'Military station',
+      x: -5,
+      y: -88,
+      r: 18,
+      inv: {},
+    }
+    const dot = Object.values(world.entities).find((e) => e.kind === 'dot')
+    world.entities.scout = {
+      ...dot,
+      id: 'scout',
+      name: 'Scout',
+      dotType: 'military',
+      post: 'station',
+      seated: true,
+      x: -5,
+      y: -65,
+      role: 'military',
+      status: 'On duty',
+      seat: 0,
+    }
+    await press('Close')
+    await press('Menu')
+    await importFixture()
+    await press('Focus')
+    await press('Known ruins')
+    await press('Plan a challenge')
+    await press('Send Scout')
+    await press('Confirm challenge')
+    await press(/Divine Bolt/)
+    await fits()
+    await press('Retreat')
+    await page.getByText(/Choose your expedition/).waitFor()
     await fits()
     assert.deepEqual(errors, [])
     console.log('Passed ' + width + '×' + height)

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { Entity, spawn } from '../src/model'
 import { command, createWorld, step } from '../src/sim'
-import { manaRate, projects, scienceRate, slots } from '../src/progression'
+import { manaRate, projects, scienceRate, slots, trainingFraction, trainingSeconds } from '../src/progression'
+import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { capacity } from '../src/economy'
 
 function settlement() {
   const w = createWorld()
@@ -82,120 +84,278 @@ describe('permanent specialization', () => {
 })
 
 describe('temple projects', () => {
-  it('shares pondering while mana is capped, retains progress, and upgrades only the chosen faith dot', () => {
+  it('keeps pondering separate from the mana cap and pauses when its leader leaves', () => {
     const { w, f, temple, worker, assign, release, ponder, advance } = settlement()
     const a = worker(),
       b = worker()
-    expect(assign(a, temple)).toBe('')
-    expect(assign(b, temple)).toBe('')
+    assign(a, temple)
+    assign(b, temple)
+    expect(ponder(a.id)).toBeTruthy()
+    expect(ponder('revelation')).toBe('')
     advance(2)
     f.charge = 100
-    expect(ponder('science')).toBeTruthy()
-    expect(ponder(a.id)).toBe('')
+    const before = f.progress.revelation
     advance(10)
-    expect(f.progress[a.id]).toBe(20)
+    expect(f.progress.revelation - before).toBe(20)
     expect(ponder('seats')).toBe('')
     advance(2)
     expect(f.progress.seats).toBe(4)
-    expect(ponder(a.id)).toBe('')
+    expect(ponder('revelation')).toBe('')
+    advance(80)
+    expect(f.levels.revelation).toBe(1)
+    expect(ponder('rite')).toMatch(/level II/)
+    a.level = 2
+    expect(ponder('rite')).toBe('')
     advance(20)
-    expect(a.level).toBe(2)
-    expect(b.level).toBe(1)
-    expect(f.ponder).toBe('')
-    expect(f.charge).toBe(100)
-    expect(release(a)).toBe('')
-    f.charge = 0
+    expect(f.progress.rite).toBe(50)
+    release(a)
     advance(10)
-    expect(f.charge).toBe(10)
+    expect(f.progress.rite).toBe(50)
+    expect(manaRate(w)).toBe(1)
     expect(assign(a, temple)).toBe('')
-    advance(2)
-    expect(manaRate(w)).toBe(3)
-    expect(ponder(a.id)).toBe('')
-    advance(60)
-    expect(manaRate(w)).toBe(5)
-    expect(ponder(a.id)).toBe('')
-    advance(96)
-    expect(manaRate(w)).toBe(9)
-    expect(ponder(a.id)).toBeTruthy()
+    advance(200)
+    expect(f.levels.rite).toBe(1)
+    expect(f.charge).toBe(100)
+    expect(f.ponder).toBe('')
   })
 
-  it('unlocks all prayer seats and cooldown tiers in order', () => {
-    const { w, f, temple, worker, assign, ponder, advance } = settlement()
-    assign(worker(), temple)
-    advance(2)
+  it('requires the longer prayer tiers, qualified leaders and Age II', () => {
+    const { w, f, temple, worker, assign, ponder } = settlement()
+    const d = worker()
+    assign(d, temple)
+    step(w, 40)
     for (const id of ['seats', 'spawn']) {
-      for (const [tier, seconds] of [60, 180, 480].entries()) {
+      for (const [tier, cost] of [180, 540, 1440].entries()) {
+        f.age = tier === 2 ? 2 : 1
+        d.level = tier + 1
         expect(ponder(id)).toBe('')
-        advance(seconds - 1)
+        const rate = [1, 1.5, 2][tier]
+        step(w, (20 * cost) / rate - 1)
         expect(f.levels[id] ?? 0).toBe(tier)
-        advance(1)
+        step(w)
         expect(f.levels[id]).toBe(tier + 1)
         if (id === 'seats') expect(slots(w, temple)).toBe(6 + tier * 2)
+        if (tier === 1) expect(ponder(id)).toMatch(/Age II/)
       }
       expect(ponder(id)).toBeTruthy()
     }
   })
+
+  it('spends stored crystals once, even if the blessing is switched before a tick', () => {
+    const { w, f, temple, worker, build, assign, ponder, advance } = settlement()
+    const lead = worker()
+    assign(lead, temple)
+    advance(1)
+    f.age = 2
+    f.gift = 'alchemy'
+    f.levels.revelation = 1
+    lead.level = 3
+    expect(ponder('haste')).toMatch(/Orange/)
+    f.levels.orange = 1
+    build('orangePlant').inv.Orange = 3
+    expect(ponder('haste')).toMatch(/Store/)
+    temple.inv.Orange = 3
+    expect(ponder('haste')).toBe('')
+    expect(temple.inv.Orange).toBe(0)
+    expect(ponder('gate')).toBe('')
+    expect(ponder('haste')).toBe('')
+    expect(f.progress.haste).toBe(0)
+    const copy = decodeSnapshot(encodeSnapshot(w)).world
+    step(copy, 270 * 20)
+    expect(copy.factions.p.levels.haste).toBe(1)
+    expect(ponder('renewal')).toMatch(/level IV/)
+  })
 })
 
 describe('science', () => {
-  it('enforces prerequisite technologies and keeps paused progress independent from faith', () => {
-    const { w, f, temple, worker, build, assign, release, ponder, research, advance } = settlement()
+  it('pools work across halls with fallback projects and personal assignments', () => {
+    const { w, f, temple, worker, build, assign, release, research, act, advance } = settlement()
     expect(research('copper')).toBeTruthy()
+    const hall = build('hall'),
+      other = build('hall')
     const a = worker(),
       b = worker(),
-      hall = build('hall')
-    assign(a, temple)
+      c = worker()
+    assign(worker(), temple)
+    assign(a, hall)
     assign(b, hall)
+    assign(c, other)
     advance(4)
-    expect(research('shards')).toBeTruthy()
-    expect(research('ice')).toBeTruthy()
-    expect(research('houses')).toBeTruthy()
-    expect(research('military')).toBeTruthy()
+    expect(research('ice')).toMatch(/Age II/)
     expect(research('spawn')).toBeTruthy()
+    expect(research('university')).toMatch(/Copper/)
     expect(research('copper')).toBe('')
-    expect(ponder('spawn')).toBe('')
-    advance(60)
-    expect(f.levels.spawn).toBe(1)
-    expect(f.progress.copper).toBe(60)
-    expect(release(b)).toBe('')
-    expect(scienceRate(w)).toBe(0)
-    advance(20)
-    expect(f.progress.copper).toBe(60)
-    expect(assign(b, hall)).toBe('')
-    expect(scienceRate(w)).toBe(0)
-    advance(120)
-    expect(f.levels.copper).toBeUndefined()
-    advance(4)
+    expect(act('research', { target: other.id, id: 'copper' })).toBe('')
+    advance(90)
+    expect(f.progress.copper).toBe(270)
+    release(c)
+    expect(scienceRate(w)).toBe(2)
+    advance(15)
     expect(f.levels.copper).toBe(1)
-    expect(research('copper')).toBeTruthy()
-    for (const [id, seconds] of Object.entries({ military: 120, houses: 180, ice: 240, shards: 360 })) {
-      expect(research(id)).toBe('')
-      advance(seconds)
-      expect(f.levels[id]).toBe(1)
-    }
+    expect(hall.project).toBeUndefined()
+    expect(other.project).toBeUndefined()
+    f.levels.education = f.levels.university = 1
+    a.level = 2
+    expect(research('industrial')).toBe('')
+    expect(act('research', { target: hall.id, id: 'science', slot: 'fallback' })).toBe('')
+    advance(10)
+    expect(f.progress.science).toBe(10)
+    expect(f.progress.industrial).toBe(10)
+    const override = (actor: Entity, id: string) => act('research', { target: hall.id, actor: actor.id, id })
+    expect(override(b, 'industrial')).toMatch(/level II/)
+    expect(override(c, 'science')).toBeTruthy()
+    expect(override(a, 'science')).toBe('')
+    advance(40)
+    expect(f.levels.science).toBe(1)
+    expect(hall.fallback).toBeUndefined()
+    expect(a.override).toBeUndefined()
+    advance(10)
+    expect(f.progress.industrial).toBe(25)
+    expect(projects(w, 'research').find((p) => p.id === 'industrial')?.rate).toBe(1.5)
   })
 
-  it('applies scientific methods immediately to existing and future scientists', () => {
-    const { w, f, temple, worker, build, assign, research, advance } = settlement()
-    const hall = build('hall')
+  it('retains basic projects in both branches and enforces local hall and upgrade gates', () => {
+    const { w, f, temple, worker, build, assign, research, act, advance } = settlement()
+    const hall = build('hall'),
+      other = build('hall')
     assign(worker(), temple)
-    assign(worker(), hall)
-    advance(4)
-    for (const [tier, seconds] of [90, 160, 240].entries()) {
-      expect(research('science')).toBe('')
-      advance(seconds)
-      expect(scienceRate(w)).toBe([1.5, 2, 3][tier])
+    const dot = worker()
+    assign(dot, hall)
+    dot.level = 2
+    f.levels.industrial = 1
+    expect(research('speed')).toMatch(/Industrial/)
+    hall.branch = 'industrial'
+    expect(research('mastery')).toMatch(/speed/)
+    expect(research('speed')).toBe('')
+    advance(363)
+    expect(f.levels.speed).toBe(1)
+    expect(research('speed')).toMatch(/Age II/)
+    expect(research('mastery')).toBe('')
+    expect(research('copper')).toBe('')
+    f.age = 2
+    f.levels.military = 1
+    other.branch = 'military'
+    expect(research('station')).toMatch(/Military/)
+    expect(act('research', { target: other.id, id: 'station' })).toBe('')
+    expect(act('research', { target: other.id, id: 'copper' })).toBe('')
+    expect(act('research', { target: other.id, id: 'yield' })).toMatch(/Industrial/)
+    expect(research('speed')).toMatch(/Store/)
+    temple.inv.Orange = 3
+    expect(research('speed')).toBe('')
+    expect(research('speed')).toBe('')
+    expect(temple.inv.Orange).toBe(0)
+    advance(10)
+    expect(f.progress.speed).toBe(0)
+    dot.level = 3
+    advance(10)
+    expect(f.progress.speed).toBe(10)
+    expect(projects(w, 'research', hall).find((p) => p.id === 'speed')?.level).toBe(3)
+  })
+})
+
+describe('school attendance', () => {
+  it('keeps carried goods and lets students attend class when every store is full', () => {
+    const { temple, worker, build, assign, advance } = settlement()
+    temple.inv = { Fe: 40 }
+    const d = worker()
+    d.inv = { O: 4 }
+    expect(assign(d, build('workerSchool'))).toBe('')
+    advance(95)
+    expect(d.level).toBe(2)
+    expect(d.inv).toEqual({ O: 4 })
+    expect(temple.inv).toEqual({ Fe: 40 })
+    temple.inv.Fe = 36
+    advance(5)
+    expect(temple.inv).toEqual({ Fe: 36, O: 4 })
+    expect(d.inv).toEqual({})
+  })
+
+  it('pauses worker jobs, retains partial study, upgrades timing and gates advanced levels', () => {
+    const { w, f, worker, build, assign, act, release, advance } = settlement()
+    const d = worker(),
+      school = build('workerSchool')
+    d.task = { kind: 'move', x: -100, y: 0, manual: true }
+    expect(assign(d, build('university'))).toMatch(/scientist/)
+    expect(assign(d, school)).toBe('')
+    expect(d.dotType).toBe('worker')
+    expect(d.task).toBeUndefined()
+    expect(assign(worker(), school)).toBeTruthy()
+    expect(act('move', { actor: d.id, x: 0, y: 0 })).toBeTruthy()
+    advance(30)
+    const fraction = trainingFraction(d)
+    expect(fraction).toBeGreaterThan(0.25)
+    expect(fraction).toBeLessThan(1 / 3)
+    const copy = decodeSnapshot(encodeSnapshot(w)).world
+    step(copy, 68 * 20)
+    expect(copy.entities[d.id].level).toBe(2)
+    expect(copy.entities[d.id].x).toBe(-100)
+    release(d)
+    advance(5)
+    expect(trainingFraction(d)).toBe(fraction)
+    school.improvements = { seats: 1, tuition: 2 }
+    expect(slots(w, school)).toBe(2)
+    expect(trainingSeconds(d, school)).toBe(54)
+    expect(assign(d, school)).toBe('')
+    advance(40)
+    expect(d.post).toBeUndefined()
+    expect(d.level).toBe(2)
+    expect(assign(d, school)).toMatch(/Age II/)
+    f.age = 2
+    f.gift = 'scholar'
+    school.improvements.seats = 2
+    expect(slots(w, school)).toBe(5)
+    expect(assign(d, school)).toBe('')
+    advance(150)
+    expect(d.level).toBe(3)
+    expect(assign(d, school)).toBe('')
+    advance(295)
+    expect(d.level).toBe(4)
+    expect(assign(d, school)).toMatch(/Maximum/)
+  })
+
+  it('requires course research and lets a worker complete all three courses', () => {
+    const { w, f, worker, build, act, advance } = settlement()
+    const d = worker(),
+      school = build('workerSchool')
+    for (const course of ['craft', 'mining', 'hauling']) {
+      const enroll = () => act('assign', { actor: d.id, target: school.id, course })
+      expect(enroll()).toMatch(/Research/)
+      f.levels[course] = 1
+      expect(enroll()).toBe('')
+      advance(123)
+      expect(enroll()).toMatch(/completed/)
     }
-    expect(assign(worker(), hall)).toBe('')
+    expect(d.courses).toEqual(['craft', 'mining', 'hauling'])
+    expect(capacity(w, d)).toBe(6)
+    expect(d.level).toBe(1)
+  })
+
+  it('takes scholars and priests off duty and sends graduates back to an available seat', () => {
+    const { w, f, temple, worker, build, assign, research, advance } = settlement()
+    const hall = build('hall'),
+      school = build('university'),
+      chapel = build('faithSchool')
+    const a = worker(),
+      b = worker()
+    assign(a, temple)
+    assign(b, hall)
+    expect(research('copper')).toBe('')
     advance(4)
-    expect(scienceRate(w)).toBe(6)
-    for (const id of ['movement', 'efficiency', 'logistics']) {
-      for (const seconds of [15, 40, 80]) {
-        expect(research(id)).toBe('')
-        advance(seconds)
-      }
-      expect(f.levels[id]).toBe(3)
-      expect(projects(w, 'research').find((p) => p.id === id)?.done).toBe(true)
-    }
+    const initial = f.progress.copper
+    expect(assign(a, chapel)).toBe('')
+    expect(assign(b, school)).toBe('')
+    advance(35)
+    expect(manaRate(w)).toBe(0)
+    expect(scienceRate(w)).toBe(0)
+    expect(f.progress.copper).toBe(initial)
+    expect(assign(worker(), hall, 0)).toBe('')
+    advance(62)
+    expect(b.post).toBe(hall.id)
+    expect(b.seat).toBe(1)
+    expect(b.level).toBe(2)
+    expect(a.post).toBe(temple.id)
+    expect(a.level).toBe(2)
+    expect(manaRate(w)).toBe(1.5)
+    expect(scienceRate(w)).toBe(2)
   })
 })

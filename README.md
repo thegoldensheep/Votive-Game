@@ -1,38 +1,72 @@
 # Votive
 
-A real-time, single-player settlement game. Start with one temple, one god, 100 mana and no dots. Other civilizations’ temples and ruins are landmarks.
+A real-time, single-player settlement game. Begin with one temple, one god, 100 mana and no dots. Lead your settlement through First Light and choose a permanent gift as you enter Awakening.
 
-![First Light and nearby deposits](docs/votive.png)
+![An Age II settlement with two specialized halls, three schools and a one-way gate from the military station toward a ruin](docs/votive.png)
 
-## Your first few minutes
+## First Light
 
-1. Select the iron ore beside your god and choose **Survey with God**. After the survey, select the deposit again and choose **Mine with God**. Every deposit needs its own survey.
-2. **Spawn dot** becomes available at eight iron and eight mana. The new worker mines accessible deposits and delivers cargo to First Light. Use the god to help mine and build at twice a base worker’s rate.
-3. Open **Temple**, choose a prayer seat, and confirm a worker’s permanent conversion. A seated faith dot restores mana while pondering a shared temple upgrade. If this was your only worker, mine more iron with the god to spawn another.
-4. Turn on **Auto-spawn** to keep growing as long as you have iron, mana and a free bed. The god uses cargo first and can draw from temple stock within 300 map units. The first spawn is immediate. Manual and automatic spawns share a 20-second cooldown. Switch automation off to save iron for buildings.
-5. Place a **Science Hall** for 48 iron. Workers will supply and build it. Select the site to help with the god. Assign a scientist and choose **Copper extraction**. You can survey copper while the project runs.
-6. Place a **House** for 16 iron to expand beyond the six starting beds. Each house adds six beds. Research larger houses, then upgrade each one separately for 12 iron and six copper.
+1. Select the nearby iron deposit. **Survey with God**, then select it again and **Mine with God**. Wait for 16 ore. Every deposit needs its own survey.
+2. Select **Build → Place Iron Processor**. Place it close to the mine, select the outline and choose **Help with God**. Construction uses eight raw ore.
+3. Select your completed processor and **Feed with God**. It turns four ore into one ingot every eight seconds. After two batches, choose **Spawn dot** for two iron ingots and eight mana.
+4. Assign a worker to a prayer seat at the temple and ponder **Revelation**. If you converted your only worker, mine more iron with God and feed the processor again. A second processor helps keep construction moving while you expand.
+5. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction**, survey copper and build its processor. Houses add six beds. Build a storehouse before your temple fills.
 
-If you run short of mana before creating a dot, use **Rekindle** to get home. Starter mana can only help survey and mine nearby iron and pay for the first worker.
+**Rekindle** helps a stranded god complete the opening before the first worker arrives. Its reserve cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
 
-## Dots and projects
+### Production and storage
 
-| Shape | Role | How to use it |
+Every processor is built with its own raw material. Other construction uses iron ingots and, for advanced projects, additional processed goods. Workers automatically deliver materials to sites, supply machines and collect finished goods. Research speed and extraction improvements, then install them at individual plants. Fully improved plants process two raw units in four seconds.
+
+Queue a number of copper ingots at a transmutation-equipped Iron Processor. Its normal work pauses until the queue finishes or you cancel it. The recipe starts at four iron ingots per copper ingot and improves to three, then two.
+
+The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storehouse** permanently restricts it to one exact item and raises its capacity to 240. Iron ore and iron ingots are separate choices. Workers move incompatible stock out first. Leave space elsewhere to finish the transfer.
+
+### Roles and education
+
+| Shape | Role | Advancement |
 | --- | --- | --- |
-| Circle | Worker | Spawn with the god. Workers mine, haul and build. |
-| Triangle | Faith | Assign at the temple. Ponder shorter spawn delays, additional seats or upgrades to individual faith dots. |
-| Hexagon | Scientist | Assign at a Science Hall. Research mining, buildings, worker improvements and scientist upgrades. |
-| Square | Military | Research military construction, build a station for 24 iron and eight copper, and assign a dot there. |
+| Circle | Worker | Research Worker education. Train builders at a Worker Training School and unlock courses in masonry, prospecting and portage. |
+| Triangle | Faith | Assign a worker to the temple. Cast Revelation within temple range with two dots praying, then build a Faith School on the marked ground. |
+| Hexagon | Scientist | Assign a worker at a Science Hall. Research University charter after copper and build a Scientist University. |
+| Square | Military | In Age II, research Military construction and assign a worker at a station to patrol or challenge guardians. |
 
-Release a specialist to free the seat. The dot keeps its specialization and can return to a matching post. One shared science project and one shared pondering project can advance at the same time. Switching projects preserves partial progress. Science upgrades apply to current and future dots of that type.
+Converting a worker to a specialist is permanent and starts the new role at level I. Releasing a specialist frees the seat. Students pause their jobs for one level at a time and return to their previous post if a seat is available. Classes take 90, 240 and 480 seconds before upgrades. Improve each school’s speed and capacity separately.
 
-Research unlocks copper, then ice, then orange, purple and lime shards. Black nanite is the rare black diamond. It cannot be mined. Ice and shards can be gathered and stored. Combat and further uses for these materials are outside this version.
+Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project.
+
+### Ascension
+
+Open **Temple → Ascension** to check your progress. Train a worker, a scientist and a faith dot to level II. Research and install the Industrial specialization on a Science Hall. It keeps its basic projects. Research Processing speed, upgrade a Copper Processor and complete Mastery of Metallurgy. Have a level II worshipper lead the Rite of Awakening.
+
+Offer 20 iron and 10 copper ingots and choose once. The entire settlement carries over.
+
+- **Keeper of Gates** lets you maintain a second one-way portal pair.
+- **Divine Scholar** adds a seat to every current and future school.
+- **Master Alchemist** lets an Iron Processor turn two copper ingots into a crystal of any researched color.
+
+## Awakening
+
+Train level III and IV dots. Research ice, then each shard color. Survey the deposits and construct separate processors.
+
+| Product | Uses |
+| --- | --- |
+| Pure Ice | Restore 25 mana at the temple. Enable automatic refueling below 25 mana. |
+| Orange crystals | Advanced industrial research and upgrades, Forge Haste and Earth’s Renewal |
+| Purple crystals | Divine Bolt and Radiant Burst |
+| Lime crystals | Fleetfoot, Mending Light and Circle of Renewal |
+
+Pondering continues even at full mana. A qualified worshipper leads advanced projects and junior worshippers can help. Crystal spells cost three crystals to learn, or six for advanced spells. Casting consumes mana and matching crystals from the temple and storehouses wherever God is.
+
+**One-Way Gate** uses only mana. Place the entrance and exit on clear ground near known locations. Dots use the shortcut automatically when faster. God flies normally. Each pair costs one mana per second and goes dormant when mana runs out.
+
+Build a second Science Hall and specialize it in Military science. Patrols safely reveal the map. **Spellbook → Known ruins** lets you send up to four stationed military dots to challenge a guardian. Support them with spells or retreat. Injured dots recover at the temple. Each cleared ruin grants five crystals of each color and becomes a permanent scouting beacon. Black nanite remains unmineable.
 
 ## Controls and saves
 
-Select a unit and tap open space to move. Choose a deposit or construction site to issue a work order. Right-click a target for a quick order. **Auto** returns a worker to automatic duties. Drag to pan, then scroll or pinch to zoom. On touchscreens, tap a building site and confirm. Use G for the god, H for home, B for construction, Space to pause and Escape to close or cancel. The clock shows queued orders and speed controls.
+Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Right-click a deposit or construction site for a quick order. **Auto** returns a worker to automatic duties. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Menu → Saved Worlds** includes backups, export and import. Version 3 starts a new progression system. Versions 1 and 2 remain available for export in their original form. Use a previous game build to play them.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Version 4 starts fresh. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -52,10 +86,10 @@ npx playwright install chromium
 node tests/browser.mjs
 ```
 
-Set `CHROMIUM` for an existing Chromium executable or `URL` for a different server. The production output is the static `dist/` directory.
+Set `CHROMIUM` for an existing Chromium executable or `URL` for a different server. Production output is the static `dist/` directory.
 
-- `src/sim.ts` advances the world at 20 ticks per second and handles spawning.
-- `src/data.ts` defines building prices, divine work, research requirements and upgrade tiers.
-- `src/economy.ts` handles surveys, movement, mining and construction.
-- `src/progression.ts` manages specialist assignments, prayer and research.
-- `tests/opening.test.ts` plays three fresh seeds using player commands. It tests the three-to-five-minute copper target for one scientist, then exercises the remaining material unlocks, all four roles and house expansion. The pacing target is a test scenario. Players can accelerate research with more scientists.
+The simulation advances at 20 ticks per second. Building and production values live in `src/data.ts`. Research branches and prerequisites live in `src/curriculum.ts`. The opening test plays three seeds using player commands, targeting the first copper ingot in 5–8 minutes and Ascension in 20–30 minutes with two scientists. It continues the first-light world through all four Age II processing chains and a guardian victory. To export playable checkpoints into an existing directory, run the following command.
+
+```sh
+VOTIVE_EXPORT=/tmp TIMINGS=1 npx vitest run tests/opening.test.ts --reporter verbose
+```

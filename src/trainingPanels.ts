@@ -1,0 +1,85 @@
+import { type Entity, type World } from './model'
+import { schools, numerals as ranks, faithRates, ponderRates } from './data'
+import { projects, scientistProject } from './progression'
+import { slots, courses, trainingIssue, trainingSeconds, trainingFraction } from './education'
+import { details, title, roster, meter, description, roles, locate } from './inspectorParts'
+import { btn, esc, icon, go } from './ui'
+import { improvements } from './industryPanels'
+
+export function output(w: World, d: Entity) {
+  if (!d.seated || !d.post) return d.status
+  const rank = 'Level ' + ranks[d.level - 1]
+  const post = w.entities[d.post]
+  if (schools[post.type] && d.training) {
+    const left = Math.ceil((1 - trainingFraction(d)) * trainingSeconds(d, post, d.training.course))
+    return courses[d.training.course] + ' · ' + left + 's left'
+  }
+  if (d.dotType === 'faith')
+    return rank + ' · +' + faithRates[d.level - 1] + ' mana/s · +' + ponderRates[d.level - 1] + ' pondering/s'
+  if (d.dotType === 'scientist') {
+    const id = scientistProject(w, d)
+    const name = id && projects(w, 'research', post).find((item) => item.id === id)?.name
+    return rank + ' · ' + (name || 'Waiting for an eligible project')
+  }
+  return d.status
+}
+
+export function school(w: World, b: Entity) {
+  const list = roster(w).filter((d) => d.post === b.id)
+  const seats = slots(w, b)
+  const speed = b.improvements?.tuition || 0
+  const rows = Array.from({ length: seats }, (_, seat) => {
+    const d = list.find((d) => d.seat === seat)
+    if (!d) return btn('Enroll · ' + (seat + 1), 'panel', { panel: 'enroll', id: b.id, seat }, 'open-seat')
+    return `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small>${meter(trainingFraction(d), 1)}</div>
+        ${btn('Pause training', 'release', { actor: d.id })}</div>`
+  })
+  return `<div class="catalog"><div class="inspect-grid"><section>
+    <h3>${title(schools[b.type])} education</h3>
+    <p>${description[b.type]}</p>
+    <small>${speed ? 20 * speed + '% shorter classes' : 'Standard class duration'}</small>
+    <div class="row">${locate(b)}${go('Atom', 'Research upgrades', 'research')}</div>
+    </section><section><h3>Students · ${list.length}/${seats}</h3><div class="seats">${rows.join('')}</div>
+    <small>Students stop working during class. Graduates return to their previous post if available.</small>
+    </section></div>${improvements(w, b)}</div>`
+}
+
+export function enrollment(w: World, b: Entity, candidate?: string, seat?: number) {
+  const students = roster(w).filter(
+    (d) => d.dotType === schools[b.type] && !(d.post && schools[w.entities[d.post].type]),
+  )
+  if (candidate) {
+    const d = students.find((d) => d.id === candidate)
+    if (!d) return '<p>This dot is already studying or has changed roles.</p>' + details(b)
+    const choices = d.dotType === 'worker' ? Object.keys(courses) : ['level']
+    return `<h3>${esc(d.name)} · ${title(d.dotType)} ${ranks[d.level - 1]}</h3>
+    <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
+    <div class="plans">${choices
+      .map((course) => {
+        const blocked = trainingIssue(w, d, b, course)
+        const resume = d.training?.course === course
+        const fraction = resume ? trainingFraction(d) : 0
+        const duration = Math.ceil((1 - fraction) * trainingSeconds(d, b, course))
+        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : courses[course]}</h4>
+        ${
+          blocked
+            ? `<small>${esc(blocked)}</small>`
+            : `
+        ${resume ? meter(fraction, 1) : d.training ? '<p class="warn">Starting this course clears saved progress in ' + courses[d.training.course] + '.</p>' : ''}
+        <div class="row">${btn((resume ? 'Resume' : 'Enroll') + ' · ' + duration + 's', 'assign', { actor: d.id, target: b.id, seat, course }, 'primary')}</div>`
+        }</div>`
+      })
+      .join('')}</div>`
+  }
+  return (
+    `<h3>${esc(b.name)}</h3>` +
+    (students
+      .map(
+        (d) => `<div class="card between">
+    <div><h4>${icon(roles[d.dotType])}${esc(d.name)} · ${ranks[d.level - 1]}</h4><small>${esc(output(w, d))}</small></div>
+    ${btn('Choose ' + d.name, 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}</div>`,
+      )
+      .join('') ||
+      `<p>No available ${schools[b.type]} dots. ${b.type === 'workerSchool' ? 'Spawn another worker.' : 'Convert a worker at a matching post first.'}</p>`)
+  )
+}

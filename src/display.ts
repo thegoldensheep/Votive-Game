@@ -1,14 +1,19 @@
+import { agePanel } from './ages'
+import { spellbook, icePanel, challengePanel, aimPanel } from './divineUI'
 import { neighborColor } from './regions'
 import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './ui'
 import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
-import { type World, type Point, live, dist } from './model'
+import { type World, type Point, type Good, live, dist } from './model'
 import { buildings, spawnIron, spawnMana } from './data'
+import { stored } from './production'
 import { canRekindle, placement, capacity } from './economy'
 import { manaRate, projects } from './progression'
 import {
   inspect,
+  inspectorTitles,
+  inspectorPanel,
   staffing,
   projectList,
   people,
@@ -45,6 +50,7 @@ export const keymap: Record<string, string> = {
   god: 'g',
   home: 'h',
   build: 'b',
+  spells: 's',
   pause: ' ',
   in: '+',
   out: '-',
@@ -84,7 +90,7 @@ function settings(p: Pref) {
  ${Object.entries(p.keys)
    .map(
      ([key, v]) =>
-       `<div class="between">${esc(({ god: 'Find god', home: 'Home', pause: 'Pause', in: 'Zoom in', out: 'Zoom out', build: 'Build' } as any)[key])}${btn(v === ' ' ? 'Space' : v.toUpperCase(), 'key', { key })}</div>`,
+       `<div class="between">${esc(({ god: 'Find god', home: 'Home', pause: 'Pause', in: 'Zoom in', out: 'Zoom out', build: 'Build', spells: 'Spellbook' } as any)[key])}${btn(v === ' ' ? 'Space' : v.toUpperCase(), 'key', { key })}</div>`,
    )
    .join('')}
  ${btn('Reset keys', 'resetKeys')}`
@@ -107,6 +113,7 @@ export interface View {
   hoverPoint?: Point
   expanded?: boolean
   picks?: string[]
+  party?: string[]
   candidate?: string
   seat?: number
   stack: { fields: Record<string, unknown>; scroll: number; open: boolean[] }[]
@@ -120,21 +127,40 @@ export interface Session {
   pref: Pref
   o: Setup
   speed: number
-  aim?: { params: { type: string }; pos: Point; finger?: Point }
+  aim?: {
+    params: { type: string; spell?: string; actor?: string }
+    pos: Point
+    from?: Point
+    target?: string
+    finger?: Point
+  }
 }
 
-const guide = `<h3>Light the temple</h3>
-<p>Select the iron ore near your god. Choose <strong>Survey with God</strong>, then select it again and mine. With eight iron and eight mana, spawn a worker. Dots mine surveyed iron and haul it to First Light.</p>
-<h3>Make a choice</h3>
-<p>Select your temple and assign a worker to prayer. This permanently changes the circle into a triangle. Faith dots restore mana while they ponder an upgrade together. Release a specialist to move them to another compatible post.</p>
-<h3>Grow the settlement</h3>
-<p>Use Build to place a Science Hall. Workers deliver supplies and construct it. You can also select its outline to help with God. Assign a scientist and research copper extraction. Survey each new deposit before mining it.</p>
-<p>Build houses to make room for more dots. Auto-spawn uses iron in the god's hold first, then nearby temple stock. Turn it off to save ore for construction.</p>
+const guide = `<h3>Age I · First Light</h3>
+<p>Select the iron deposit beside God. Choose <strong>Survey with God</strong>, then select the deposit again to mine. Place an Iron Processor in Build. Select its outline and help with God to supply eight raw ore and finish construction.</p>
+<p>Feed the plant another eight ore. Each batch takes eight seconds and produces one ingot from four ore. Once you have two iron ingots and eight mana, choose <strong>Spawn dot</strong>. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
+<h3>Build a community</h3>
+<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. Keep mining with God until you have another worker.</p>
+<p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity from 160 to 240. Ore and ingots are separate items.</p>
+<h3>Unlock copper</h3>
+<p>Place a Science Hall, assign a scientist and research copper extraction. Survey a copper deposit, mine it, then build a Copper Processor from raw copper. Turn off auto-spawn when saving ingots for new buildings.</p>
+<h3>Prepare for Ascension</h3>
+<p>Send dots to school for one level at a time. Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Assign junior scientists a fallback project while others study advanced topics.</p>
+<p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open the temple’s Ascension checklist to track your next milestones and choose a permanent gift.</p>
+<h3>Age II · Awakening</h3>
+<p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
+<p>Send patrols to explore. Find known ruins under Focus. Ruin guardians remain peaceful until challenged. Send up to four military dots, cast spells and retreat if needed. Injured dots recover at the temple.</p>
 <h3>Navigate</h3>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order. Use Auto to return a worker to its own tasks.</p>
-<p>G finds the god, H goes home, B opens Build and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement.</p>`
+<p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement.</p>`
 
 const titles: Record<string, string> = {
+  ...inspectorTitles,
+  spells: 'Divine spellbook',
+  ruins: 'Known ruins',
+  challenge: 'Guardian challenge',
+  ice: 'Temple reserves',
+  ages: 'Ascension',
   new: 'New Universe',
   guide: 'How to play',
   settings: 'Settings',
@@ -174,6 +200,28 @@ function content(s: Session): string {
     e = w.entities[v.selected],
     home = w.entities[f.temple]
   switch (v.panel) {
+    case 'ages':
+      return agePanel(w)
+    case 'spells':
+      return spellbook(w)
+    case 'ice':
+      return icePanel(w)
+    case 'ruins':
+      return (
+        live(w)
+          .filter((b) => b.type === 'ruin' && b.seen)
+          .sort((a, b) => dist(a, home) - dist(b, home))
+          .map(
+            (b) => `<div class="between">
+          <div><strong>${b.defeated ? 'Scouting beacon' : 'Ruined temple'}</strong>
+          <small>${Math.round(dist(b, home))} away · ${Math.round(b.x)}, ${Math.round(b.y)}</small></div>
+          <div class="row">${b.defeated ? '' : nav(f.encounter?.ruin === b.id ? 'View battle' : 'Plan a challenge', 'challenge', b.id)}
+          ${focus('Locate', b.id)}</div></div>`,
+          )
+          .join('') || '<p>Explore to find ruins.</p>'
+      )
+    case 'challenge':
+      return challengePanel(w, e, v.party || [])
     case 'inspect':
       return inspect(w, e, w.entities[v.actor])
     case 'assign':
@@ -181,7 +229,7 @@ function content(s: Session): string {
       return staffing(w, e, v.candidate, v.seat)
     case 'research':
     case 'ponder':
-      return projectList(w, v.panel)
+      return projectList(w, v.panel, v.selected, v.candidate, v.seat)
     case 'people':
       return people(w)
     case 'stock':
@@ -205,7 +253,7 @@ function content(s: Session): string {
       )
     case 'focus':
       return `<div class="grid">${action('Navigation', 'Find God', 'focus', { id: f.god })}${action('Landmark', home.name, 'focus', { id: f.temple })}
-      ${v.previousCamera ? btn('Previous view', 'backMap') : ''}${v.follow ? btn('Stop following', 'unfollow') : ''}${go('Users', 'Population', 'people')}${go('Home', 'Buildings', 'buildings')}</div>`
+      ${v.previousCamera ? btn('Previous view', 'backMap') : ''}${v.follow ? btn('Stop following', 'unfollow') : ''}${go('Users', 'Population', 'people')}${go('Home', 'Buildings', 'buildings')}${f.age === 2 ? go('Shield', 'Known ruins', 'ruins') : ''}</div>`
     case 'time':
       return `<div class="between"><strong>${clock(w.tick)}</strong><small>Simulation speed</small></div>
       <div class="row">${[0, 1, 2, 4].map((value) => btn(value ? value + '×' : 'Pause', 'speed', { value }, s.speed === value ? 'primary' : '')).join('')}</div>
@@ -223,55 +271,87 @@ function content(s: Session): string {
       )
     case 'menu':
       return `<div class="between"><strong>${esc(f.name)} · ${clock(w.tick)}</strong>${btn('Seed ' + w.seed, 'copy')}</div>
-      <div class="grid">${go('Home', 'Buildings', 'buildings')}${go('ScrollText', 'Chronicle', 'history')}${go('BookOpen', 'How to play', 'guide')}${go('Settings', 'Settings', 'settings')}
+      <div class="grid">${go('Home', 'Buildings', 'buildings')}${go('ScrollText', 'Chronicle', 'history')}${go('Star', f.age === 1 ? 'Ascension' : 'Age II', 'ages')}${go('Sparkles', 'Spellbook', 'spells')}${go('BookOpen', 'How to play', 'guide')}${go('Settings', 'Settings', 'settings')}
       ${btn(v.hints ? 'Hide hints' : 'Show hints', 'hints')}${btn('Save now', 'save', {}, '', s.readOnly)}${go('Archive', 'Saved Worlds', 'saves')}${btn('Export', 'export')}${btn('Exit to title', 'exit')}</div>`
     default:
-      return ''
+      return inspectorPanel(w, v.panel, v.selected, v.candidate, v.seat) || ''
   }
 }
 
 function hint(w: World) {
   const f = w.factions.p,
-    g = w.entities[f.god],
+    god = w.entities[f.god],
     home = w.entities[f.temple]
   const own = live(w, 'p'),
-    hall = own.find((b) => b.type === 'hall')
+    status = spawnStatus(w)
   const target = (i: Icon, label: string, id: string) => action(i, label, 'panel', { panel: 'inspect', id })
+  if (f.encounter)
+    return action('Shield', 'Return to guardian challenge', 'panel', {
+      panel: 'challenge',
+      id: f.encounter.ruin,
+    })
+  if (f.loot) return go('Boxes', 'Make room for your guardian reward', 'stock')
   if (canRekindle(w) && !f.kindling) return action('RotateCcw', 'Rekindle at the temple', 'rekindle')
-  const status = spawnStatus(w)
-  const needWorker = !own.some((d) => d.kind === 'dot' && d.dotType === 'worker')
-  if (
-    f.lastSpawn === null ||
-    (needWorker && !g.task && status.iron < spawnIron && status.dots < status.beds)
-  ) {
+  if (!own.some((d) => d.kind === 'dot' && d.dotType === 'worker')) {
+    if (status.dots >= status.beds) {
+      const site = own.find((b) => b.type === 'house' && !b.built)
+      return site
+        ? target('Hammer', 'Help build the house', site.id)
+        : go('Home', 'Build a house for more dots', 'build')
+    }
+    if (!status.blocked)
+      return target('Sparkles', status.dots ? 'Spawn a worker' : 'Spawn your first dot', god.id)
+    if (!status.near && stored(w, 'Fe') >= spawnIron)
+      return target('Landmark', 'Return to temple range to spawn', home.id)
+    if (status.iron >= spawnIron) return target('Sparkles', status.blocked, god.id)
+
     const iron = live(w)
       .filter((b) => b.seen && b.type === 'O')
       .sort((a, b) => Number(b.surveyed) - Number(a.surveyed) || dist(a, home) - dist(b, home))[0]
-    if (!iron) return ''
-    if (status.iron >= spawnIron && !status.blocked) return target('Sparkles', 'Spawn your first dot', g.id)
-    if (g.task?.kind === 'survey') return target('Eye', 'Surveying ' + w.entities[g.task.target!].name, g.id)
-    if (g.task?.kind === 'mine')
-      return target('Navigation', 'Gathering iron · ' + status.iron + ' / ' + spawnIron, g.id)
-    if (f.lastSpawn !== null && iron.surveyed)
-      return target('Hexagon', 'Mine iron for another worker', iron.id)
-    return target('Eye', iron.surveyed ? 'Mine 8 iron with God' : 'Survey the nearby iron ore', iron.id)
+    const plant =
+      own.find((b) => b.type === 'ironPlant' && b.built) || own.find((b) => b.type === 'ironPlant')
+    const carried = god.inv.O || 0
+    const ore = carried + (plant?.inv.O || 0) + stored(w, 'O')
+    if (god.task?.kind === 'survey')
+      return target('Eye', 'Surveying ' + w.entities[god.task.target!].name, god.id)
+    if (god.task?.kind === 'mine')
+      return target('Navigation', 'Gathering ore · ' + carried + ' in cargo', god.id)
+    if (!plant && ore >= 8) return go('Hammer', 'Build an Iron Processor', 'build')
+    if (plant && !plant.built && ore >= 8)
+      return target('Hammer', 'Help build the Iron Processor with God', plant.id)
+    if (plant?.built) {
+      if ((plant.inv.O || 0) >= 4)
+        return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
+      if (carried) return target('Layers', 'Feed the Iron Processor with God', plant.id)
+    }
+    if (iron)
+      return target(
+        'Eye',
+        iron.surveyed ? 'Mine ' + (plant?.built ? 8 : 16) + ' ore with God' : 'Survey the nearby iron ore',
+        iron.id,
+      )
   }
   if (!own.some((d) => d.dotType === 'faith' && d.post))
     return target('Triangle', 'Assign a dot to prayer', f.temple)
-  if (needWorker && !status.blocked) return target('Sparkles', 'Spawn a worker', g.id)
-  if (needWorker && status.dots >= status.beds) {
-    const site = own.find((b) => b.type === 'house' && !b.built)
-    return site
-      ? target('Hammer', 'Help build the house', site.id)
-      : go('Home', 'Build a house for more dots', 'build')
-  }
+  if (f.autoSpawn && status.autoBlocked) return go('Hammer', status.autoBlocked, 'buildings')
+  const hall = own.find((b) => b.type === 'hall')
   if (!hall) return go('Hammer', 'Build a Science Hall', 'build')
   if (!hall.built) return target('Hammer', 'Help build the Science Hall', hall.id)
   if (!own.some((d) => d.dotType === 'scientist' && d.post))
     return target('Hexagon', 'Assign a scientist', hall.id)
-  if (!f.research && !f.levels.copper) return go('Atom', 'Research copper extraction', 'research')
+  if (!hall.project && !f.levels.copper) return go('Atom', 'Research copper extraction', 'research')
+  if (f.levels.copper && !own.some((b) => b.type === 'copperPlant')) {
+    const copper = live(w)
+      .filter((b) => b.seen && b.type === 'C')
+      .sort((a, b) => Number(b.surveyed) - Number(a.surveyed) || dist(a, home) - dist(b, home))[0]
+    if (copper && !copper.surveyed) return target('Eye', 'Survey copper ore', copper.id)
+    return go('Hammer', 'Build a Copper Processor', 'build')
+  }
+  if (!own.some((b) => b.type === 'storehouse'))
+    return go('Boxes', 'Expand storage with a storehouse', 'build')
+  if (f.age === 1 && f.levels.mastery && f.levels.rite) return go('Star', 'Check Ascension offering', 'ages')
   for (const track of ['research', 'ponder'] as const) {
-    const project = projects(w, track).find((x) => x.id === f[track])
+    const project = projects(w, track).find((x) => x.active)
     if (project)
       return go(
         track === 'ponder' ? 'Sparkles' : 'Atom',
@@ -279,32 +359,36 @@ function hint(w: World) {
         track,
       )
   }
-  return ''
+  return f.age === 1
+    ? go('Star', 'Prepare for Ascension', 'ages')
+    : go('Sparkles', 'Open spellbook', 'spells')
 }
 
 function hud(s: Session) {
   const w = s.w!,
     { aim, v, speed } = s,
     f = w.factions.p,
-    home = w.entities[f.temple],
     unit = w.entities[v.actor]
   if (aim) {
+    if (aim.params.type === 'spell' || aim.params.type === 'patrol') return aimPanel(w, aim)
     const issue = placement(w, aim.params.type, aim.pos)
     return `<div class="aim glass"><strong>${buildings[aim.params.type].name}</strong> · ${esc(issue || 'Ready to build')}
       <small>Click to place, or tap a site and confirm.</small><div class="row">${btn('Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
   }
   const { dots, beds, blocked, remaining } = spawnStatus(w)
   const mana = Math.floor(f.charge),
-    rate = manaRate(w)
+    rate = manaRate(w) - (f.gates || []).filter((g) => g.active).length
+  const held = (Object.keys(unit.inv) as Good[]).find((g) => unit.inv[g]) || 'O'
+  const age = f.age === 1 ? 'I' : 'II'
   const hintAction = !v.panel && v.hints ? hint(w) : ''
   const top = `<header class="glass">
     <div class="strip economy">
-      <button class="town" aria-label="Main temple" ${attr('panel', { panel: 'inspect', id: f.temple })}>${icon('Landmark')}<span>${esc(f.name)}<small>${home.name}</small></span><b>✦</b></button>
-      <button class="stores" aria-label="Resources" ${attr('panel', { panel: 'stock' })}>${material('O', home.inv.O || 0)}${f.levels.copper ? material('C', home.inv.C || 0) : ''}</button>
+      <button class="town" aria-label="Main temple" ${attr('panel', { panel: 'inspect', id: f.temple })}>${icon('Landmark')}<span>${esc(f.name)}<small>Age ${age}</small></span><b>${age}</b></button>
+      <button class="stores" aria-label="Resources" ${attr('panel', { panel: 'stock' })}>${material('Fe', stored(w, 'Fe'))}${f.levels.copper ? material('Cu', stored(w, 'Cu')) : ''}</button>
       <button aria-label="Population" title="Population and beds" ${attr('panel', { panel: 'people' })}>${icon('Users', 16)}${dots}/${beds}</button>
     </div>
     <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Temple prayer">
-      ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/100</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : '+' + rate + '/s'}</small></span><i style="width:${mana}%"></i></button></div>
+      ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/100</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : (rate >= 0 ? '+' : '') + rate + '/s'}</small></span><i style="width:${mana}%"></i></button></div>
     <div class="objective">${hintAction ? '<div class="hint glass">' + hintAction + '</div>' : ''}</div>
     <div class="strip controls">${ib(speed ? 'Pause' : 'Play', speed ? 'Pause' : 'Play', 'pause')}
       <button aria-label="Time" ${attr('panel', { panel: 'time' })}><span class="secondary">${clock(w.tick)}</span>${speed}×${v.plans.length ? ' +' + v.plans.length : ''}</button>
@@ -319,18 +403,18 @@ function hud(s: Session) {
         <strong>${esc(unit.name)}</strong><small class="vitals">${god ? '2× work' : unit.dotType}</small><small>${esc(unit.status)}</small></span></button>
       ${
         god
-          ? `<button class="hold" aria-label="God cargo" ${attr('panel', { panel: 'inspect', id: unit.id })}>${material('O', unit.inv.O || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
+          ? `<button class="hold" aria-label="God cargo" ${attr('panel', { panel: 'inspect', id: unit.id })}>${material(held, unit.inv[held] || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
       <button class="primary create" aria-label="Spawn dot" title="${esc(blocked || 'Spawn dot')}" ${attr('birth', { target: unit.id })} ${blocked ? 'disabled' : ''}>
-        ${remaining ? Math.ceil(remaining / 20) + 's' : 'Spawn dot'}<small>${f.autoSpawn ? 'Auto · ' : ''}${spawnIron} iron · ${spawnMana} mana</small></button>
+        ${remaining ? Math.ceil(remaining / 20) + 's' : 'Spawn dot'}<small>${f.autoSpawn ? 'Auto · ' : ''}${spawnIron} ingots · ${spawnMana} mana</small></button>
       <button class="auto-toggle" role="switch" aria-label="Auto-spawn" title="Auto-spawn" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>${icon('RotateCcw', 16)}<span>Auto</span></button>
       ${canRekindle(w) && !f.kindling ? btn('Rekindle', 'rekindle') : ''}
       ${cargo(unit) ? ib('Home', 'Return and unload', 'unload') : ''}`
-          : (unit.dotType === 'worker' ? btn('Auto', 'auto', { actor: unit.id }) : '') +
+          : (unit.dotType === 'worker' && !unit.post ? btn('Auto', 'auto', { actor: unit.id }) : '') +
             ib('Navigation', 'Find God', 'focus', { id: f.god })
       }
     </div>
     <div class="zoom strip">${ib('Plus', 'Zoom in', 'zoom', { by: 1.3 })}${ib('Minus', 'Zoom out', 'zoom', { by: 1 / 1.3 })}${ib('Focus', 'Focus', 'panel', { panel: 'focus' })}</div>
-    <div class="strip mainbar">${v.follow ? ib('X', 'Stop following', 'unfollow') : ''}${go('Hammer', 'Build', 'build')}${action('Landmark', 'Temple', 'panel', { panel: 'inspect', id: f.temple })}${go('Atom', 'Science', 'research')}</div>
+    <div class="strip mainbar">${v.follow ? ib('X', 'Stop following', 'unfollow') : ''}${go('Hammer', 'Build', 'build')}${action('Landmark', 'Temple', 'panel', { panel: 'inspect', id: f.temple })}${go('Atom', 'Science', 'research')}${go('Sparkles', 'Spellbook', 'spells')}</div>
   </div>`
   )
 }

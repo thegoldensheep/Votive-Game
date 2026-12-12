@@ -1,0 +1,187 @@
+import type { Good } from './model'
+import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, workRates } from './data'
+
+export type Branch = 'basic' | 'industrial' | 'military' | 'faith'
+export interface Subject {
+  name: string
+  description: string | ((rank: number) => string)
+  costs: number[]
+  levels: number[]
+  branch: Branch
+  requires?: string[]
+  age?: number
+  crystal?: Good
+}
+
+// Resource knowledge always unlocks both the deposit and its processor.
+export const discoveries: Record<string, { name: string; description: string; cost: number }> = {
+  copper: {
+    name: 'Copper extraction',
+    description: 'Mine copper ore and build Copper Processors.',
+    cost: 300,
+  },
+  ice: { name: 'Ice extraction', description: 'Mine ice and refine Pure Ice to restore mana.', cost: 360 },
+  orange: {
+    name: 'Orange extraction',
+    description: 'Mine orange shards and refine orange crystals.',
+    cost: 540,
+  },
+  purple: {
+    name: 'Purple extraction',
+    description: 'Mine purple shards and refine purple crystals.',
+    cost: 540,
+  },
+  lime: { name: 'Lime extraction', description: 'Mine lime shards and refine lime crystals.', cost: 540 },
+}
+
+function extraction(id: string, level: number, requires?: string[]): Subject {
+  const { name, description, cost } = discoveries[id]
+  return { name, description, costs: [cost], levels: [level], branch: 'basic', requires }
+}
+
+function basic(
+  name: string,
+  description: string,
+  cost: number,
+  level: number,
+  ...requires: string[]
+): Subject {
+  return { name, description, costs: [cost], levels: [level], branch: 'basic', requires }
+}
+
+function industrial(name: string, description: Subject['description'], count = 2): Subject {
+  return {
+    name,
+    description,
+    costs: [360, 540, 900].slice(0, count),
+    levels: [2, 3, 4],
+    branch: 'industrial',
+    requires: ['industrial'],
+  }
+}
+
+function methods(name: string, description: Subject['description'], branch: Branch = 'industrial'): Subject {
+  return { name, description, costs: projectCosts.research, levels: [1, 2, 3], branch }
+}
+
+function military(
+  name: string,
+  description: Subject['description'],
+  requires = 'station',
+  count = 1,
+): Subject {
+  return {
+    name,
+    description,
+    costs: [360, 720].slice(0, count),
+    levels: [2, 3],
+    branch: 'military',
+    requires: [requires],
+    age: 2,
+  }
+}
+
+export const science: Record<string, Subject> = {
+  copper: extraction('copper', 1),
+  education: basic('Worker education', 'Build Worker Training Schools.', 180, 1),
+  university: basic('University charter', 'Build Scientist Universities.', 180, 1, 'copper'),
+  science: methods(
+    'Scientific methods',
+    (i) => scienceRates[i] + ' research points/s per scientist.',
+    'basic',
+  ),
+  industrial: basic(
+    'Industrial Science Hall',
+    'Permanently specialize a hall in industry.',
+    360,
+    2,
+    'university',
+    'education',
+  ),
+  military: {
+    ...basic('Military Science Hall', 'Permanently specialize a hall in military science.', 360, 2),
+    age: 2,
+  },
+  ice: extraction('ice', 3, ['copper']),
+  orange: extraction('orange', 3, ['ice']),
+  purple: extraction('purple', 3, ['ice']),
+  lime: extraction('lime', 3, ['ice']),
+  speed: industrial('Processing speed', (i) => 'Upgrade processing cycles to ' + [8, 6, 4][i] + ' seconds.'),
+  mastery: {
+    ...industrial('Mastery of Metallurgy', 'Complete the industrial milestone for Awakening.', 1),
+    requires: ['speed'],
+    costs: [540],
+  },
+  yield: industrial(
+    'Extraction efficiency',
+    (i) => 'Upgrade plants to consume ' + (4 - i) + ' raw units per product.',
+  ),
+  transmute: industrial(
+    'Transmutation',
+    (i) => 'Convert ' + (5 - i) + ' iron ingots to one copper ingot at an Iron Processor.',
+    3,
+  ),
+  houses: industrial('Larger houses', 'Upgrade a house from 6 to 12 beds.', 1),
+  schoolSeats: industrial('Class capacity', (i) => 'Expand a school to ' + 2 ** i + ' base seats.'),
+  tuition: industrial('Faster training', (i) => 'Reduce training times at a school by ' + 20 * i + '%.'),
+  craft: industrial('Masonry', 'Offer a permanent +25% construction course at Worker Training Schools.', 1),
+  mining: industrial('Prospecting', 'Offer a permanent +25% mining course at Worker Training Schools.', 1),
+  hauling: industrial(
+    'Portage',
+    'Offer a permanent +2 carrying capacity course at Worker Training Schools.',
+    1,
+  ),
+  efficiency: methods('Worker efficiency', (i) => workRates[i] + '× mining and construction speed.'),
+  logistics: methods('Worker logistics', (i) => 'Carry ' + carries[i] + ' units per trip.'),
+  movement: methods('Worker movement', (i) => speeds[i] + '× worker movement speed.'),
+  station: military('Military construction', 'Build military stations.', 'military'),
+  garrison: military(
+    'Garrison expansion',
+    (i) => 'Expand a station to ' + (4 + 2 * i) + ' seats.',
+    'station',
+    2,
+  ),
+  patrol: military('Patrols', 'Send a military dot to patrol a point from its station.'),
+  scouting: military(
+    'Far-ranging patrols',
+    'Double the distance patrolling dots can see, from 88 to 176.',
+    'patrol',
+  ),
+  tactics: military('Field tactics', (i) => 'Increase military damage by ' + 25 * i + '%.', 'station', 2),
+}
+
+function prayer(name: string, description: Subject['description']): Subject {
+  return { name, description, costs: projectCosts.ponder, levels: [1, 2, 3], branch: 'faith' }
+}
+
+function spell(level: number, crystal?: Good): Subject {
+  // Names and descriptions are provided by the spellbook when shown.
+  return {
+    name: '',
+    description: '',
+    branch: 'faith',
+    levels: [level],
+    costs: [level === 1 ? 180 : level === 4 ? 1440 : 540],
+    crystal,
+    requires: crystal ? ['revelation', crystal.toLowerCase()] : level === 1 ? [] : ['revelation'],
+  }
+}
+
+export const faith: Record<string, Subject> = {
+  revelation: spell(1),
+  rite: {
+    ...spell(2),
+    name: 'Rite of Awakening',
+    description: 'Fulfill the temple milestone for Awakening.',
+  },
+  gate: spell(2),
+  spawn: prayer('Divine creation', (i) => cooldowns[i] + 's between dot spawns.'),
+  seats: prayer('Prayer seats', (i) => prayerSeats[i] + ' seats in the temple.'),
+  fleetfoot: spell(3, 'Lime'),
+  haste: spell(3, 'Orange'),
+  bolt: spell(3, 'Purple'),
+  mend: spell(3, 'Lime'),
+  renewal: spell(4, 'Orange'),
+  burst: spell(4, 'Purple'),
+  circle: spell(4, 'Lime'),
+}
