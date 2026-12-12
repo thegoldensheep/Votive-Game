@@ -38,6 +38,18 @@ All age and colony columns are **median simulated minutes**. Each opening create
 
 These results expose a pacing gap. Even the slowest scripted opening reached Age V well before the design target of 120–210 minutes. The player mined continuously while fabricating six workers, scheduled several blueprints at once, chose compact supply legs and flew directly to the northern rift region. Study took roughly three times as long as cooling to unlock Age III, and 46% longer to reach V. Its longest command gap was 7.81 simulated minutes, compared with a median 5.44 for industry. Those gaps measure when the script chose to wait. They do not establish that a human player had nothing useful to do. Human discovery time, involuntary waiting, and preferences among these strategies remain unmeasured.
 
+## Isolating the other alternatives
+
+Three additional single-faction checks on seed `candle` used only one of the three qualifying Age II buildings until Industry was earned. The relay run also unlocked Expansion exclusively through two Age III discoveries. No signal tower, court, garden or staged manifest supplied that proof. The full manifest was staged after advancement for the expedition itself.
+
+| Command following `node scripts/playthrough.ts` | II tick | IV tick | V tick | Wall seconds |
+| --- | ---: | ---: | ---: | ---: |
+| `candle industry --solo --depot` | 1,729 | 7,660 | 20,415 | 2.69 |
+| `candle industry --solo --habitat` | 1,859 | 7,390 | 20,159 | 3.41 |
+| `candle study --solo --relay --scholar` | 1,719 | 42,714 | 55,786 | 2.65 |
+
+The relay and scholarship route took 46.49 simulated minutes. This branch deliberately held off staging until the second discovery was learned, so it shows the time cost of relying on research alone. A player who also stages goods can qualify much earlier.
+
 ## Continued play
 
 The full `candle` industry run reached V at tick 20,296. It copied a district by tick 22,534, then built all three landmarks in succession with the same civilization.
@@ -67,3 +79,11 @@ Five automated storage tests passed. They cover malformed saves, incompatible ve
 A Chromium run exercised an actual first delivery, two-tab writer handoff, audio initialization and file transfer through IndexedDB. A separate 390 × 844 emulated touch run used the live game controls to pause, save manually, restore an earlier copy, exit, reload, continue, export and import. Physical phone behavior, forced power loss and real quota exhaustion remain unverified.
 
 The civic browser check passed with an Age II staffing fixture. It exercised posting and releasing civilians, queuing research, choosing a focus, praying, buying a blessing and checking the Ages and Works panels. The tested panels fit at 320 × 568, 390 × 844, 844 × 390 and 768 × 1024 under touch emulation, and 1366 × 768 and 1920 × 1080 using mouse input.
+
+## Release checks
+
+The final headless suite passed 72 tests across eight files, including a manual ship pickup, individual ritual choices, a high-aggression recovery fixture and a concentrated battle. See [companies and recovery](docs/companies.md) for the exact fixture and [rival behavior](docs/rivals.md) for two economic simulations.
+
+After adding age-based priority to long-waiting jobs, the two-rival `candle industry --works` check again reached Constellation at tick 20,296. The third landmark finished at tick 80,601 (67.17 simulated minutes, 69.61 wall seconds). The earlier multi-seed table records the development runs before that adjustment.
+
+`node tests/browser.mjs` starts fresh browser contexts. It uses the public controls to mine, create Dot 01, see the first receipt, place a depot, inspect labor, save, export, reload, continue and follow the same worker. The script compares the worker ID and first delivery site in the two exports. Set `URL` to the server under test and optionally set `WIDTH` to a comma-separated subset of 320, 390, 768, 844, 1366 and 1920. Screenshots are written to the system temporary directory on Linux.
