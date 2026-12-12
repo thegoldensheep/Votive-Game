@@ -28,6 +28,8 @@ export interface Task {
   resumeAt?: number
   reason?: string
 }
+export type FaithCourse = 'devotion' | 'contemplation' | 'intercession' | 'rhythm' | 'grace'
+
 export interface Training {
   course: string
   reason?: string
@@ -74,6 +76,8 @@ export interface Entity extends Point {
   // Education and local research assignments
   autoAssign?: boolean
   courses?: string[]
+  faithRanks?: Partial<Record<FaithCourse, number>>
+  autoProjectAt?: number
   lastTrade?: 'mining' | 'craft' | 'hauling'
   training?: Training
   branch?: 'industrial' | 'military'
@@ -135,7 +139,7 @@ export interface Faction {
 }
 export interface World {
   version: 4
-  revision?: 1
+  revision?: 1 | 2
   seed: string
   tick: number
   serial: number

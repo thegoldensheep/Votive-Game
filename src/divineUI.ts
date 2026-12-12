@@ -1,6 +1,7 @@
 import { ready } from './encounters'
 import { unavailable } from './energy'
-import { canCast, spells } from './divine'
+import { manaCap } from './faith'
+import { canCast, spells, spellTerms } from './divine'
 import { goods, processors } from './data'
 import { stored } from './production'
 import { live, type Entity, type Point, type World } from './model'
@@ -58,12 +59,13 @@ export function divineControls(w: World, e: Entity) {
 
 export function icePanel(w: World) {
   const f = w.factions.p,
+    cap = manaCap(f),
     ice = stored(w, 'Ice', true)
   return `<div class="card"><h4>${icon('Snowflake')}${ice} Pure Ice</h4>
-    <p>Restore 25 mana for each Pure Ice. Mana above 100 is lost.</p>
-    <div class="between"><strong>${Math.floor(f.charge)} / 100 mana</strong>
-    ${btn('Refuel · 1 Pure Ice', 'ice', {}, 'primary', !ice || f.charge >= 100)}</div>
-    <span class="meter"><i style="width:${f.charge}%"></i></span></div>
+    <p>Restore 25 mana for each Pure Ice. Mana above ${cap} is lost.</p>
+    <div class="between"><strong>${Math.floor(f.charge)} / ${cap} mana</strong>
+    ${btn('Refuel · 1 Pure Ice', 'ice', {}, 'primary', !ice || f.charge >= cap)}</div>
+    <span class="meter"><i style="width:${100 * f.charge / cap}%"></i></span></div>
     <button role="switch" aria-checked="${!!f.autoIce}" ${attr('autoIce', { enabled: !f.autoIce })}>
     ${icon('RotateCcw')}Auto-refuel below 25 mana · ${f.autoIce ? 'On' : 'Off'}</button>`
 }
@@ -74,7 +76,7 @@ function castButton(w: World, id: string, target?: string) {
   const label =
     wait > 0
       ? wait + 's'
-      : spell.mana + ' mana' + (spell.crystal ? ' · ' + spell.count + ' ' + spell.crystal : '')
+      : spellTerms(w, id).mana + ' mana' + (spell.crystal ? ' · ' + spell.count + ' ' + spell.crystal : '')
   return `<button class="primary ${target ? 'quick-cast' : ''}" ${issue ? 'disabled' : ''} title="${esc(issue || spell.description)}"
       ${target ? attr('cast', { id, target }) : attr('aim', { type: 'spell', spell: id })}>
       ${target ? esc(spell.name) + '<small>' + label + '</small>' : 'Aim spell'}</button>`
@@ -91,13 +93,14 @@ export function spellbook(w: World) {
       ${btn('Dismiss', 'dismissGate', { index }, 'danger')}</div></div>`,
     )
     .join('')
-  return `<div class="between"><div class="row">${icon('Droplet')}<strong>${Math.floor(f.charge)} mana</strong>
+  return `<div class="between"><div class="row">${icon('Droplet')}<strong>${Math.floor(f.charge)} / ${manaCap(f)} mana</strong>
     ${f.age === 2 ? (['Orange', 'Purple', 'Lime'] as const).map((g) => `<span class="gem ${g}">${stored(w, g, true)} ${g}</span>`).join('') : ''}</div>
     <div class="row">${go('Triangle', 'Ponder blessings', 'ponder')}${f.age === 2 ? go('Shield', 'Known ruins', 'ruins') : ''}${f.age === 2 ? go('Snowflake', 'Pure Ice', 'ice') : ''}</div></div>
     ${f.encounter ? nav('Return to battle', 'challenge', f.encounter.ruin) : ''}
     ${gates ? '<h3>One-way routes · 1 mana/s each</h3>' + gates : ''}
     <div class="projects spells">${Object.entries(spells)
       .map(([id, s]) => {
+        const { mana, cooldown } = spellTerms(w, id)
         const ready = !!f.levels[id]
         const target = s.aim === 'guardian' ? f.encounter?.ruin : undefined
         const issue = !ready
@@ -107,7 +110,7 @@ export function spellbook(w: World) {
             : canCast(w, id, target ? { target } : undefined)
         const cost = s.crystal ? ` · ${s.count ?? 1} ${goods[s.crystal]}` : ''
         return `<div class="card spell ${ready ? 'learned' : ''}"><h4>${icon(spellGlyph[id])}${esc(s.name)}</h4>
-        <small>${s.mana} mana${cost} · ${s.cooldown}s cooldown</small>
+        <small>${mana} mana${cost} · ${cooldown}s cooldown</small>
         <p>${esc(s.description)}</p>
         ${id === 'revelation' && f.consecration ? btn('Place Faith School', 'aim', { type: 'faithSchool' }) : ''}
         ${issue ? '<small>' + esc(issue) + '</small>' : castButton(w, id, target)}</div>`

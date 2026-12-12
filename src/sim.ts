@@ -25,7 +25,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 1,
+    revision: 2,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,

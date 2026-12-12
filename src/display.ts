@@ -11,7 +11,8 @@ import { type World, type Point, type Good, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
-import { manaRate, projects } from './progression'
+import { manaCap } from './faith'
+import { manaFlow, projects } from './progression'
 import { faithCandidate } from './faithPrompt'
 import {
   inspect,
@@ -153,7 +154,10 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Choose Place Once or Place Multiple in Build. Workers add their building speeds together. God builds as fast as four base workers.</p>
 <h3>Work and rest</h3>
 <p>New specialists train for 30 seconds at their posts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
-<p>All roles can study Energy reserves and Efficient sleep at a Worker Training School. In Age II, complete both tracks to unlock Infinite energy.</p>
+<p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks to qualify for Infinite Energy.</p>
+<h3>Temple teachings</h3>
+<p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Ponder each teaching, then enroll individual faith dots to learn it.</p>
+<p>After a project finishes, choose a replacement within 30 game seconds. Idle researchers and worshippers then start the cheapest eligible project automatically. They never spend crystals.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
 <p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
@@ -394,7 +398,8 @@ function hud(s: Session) {
   }
   const { dots, beds, blocked, remaining } = spawnStatus(w)
   const mana = Math.floor(f.charge),
-    rate = manaRate(w) - (f.gates || []).filter((g) => g.active).length
+    cap = manaCap(f),
+    { generated, work, gates, net: rate } = manaFlow(w)
   const held = (Object.keys(unit.inv) as Good[]).find((g) => unit.inv[g]) || 'O'
   const age = f.age === 1 ? 'I' : 'II'
   const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
@@ -405,8 +410,8 @@ function hud(s: Session) {
       <button class="stores" aria-label="Resources" ${attr('panel', { panel: 'stock' })}>${material('Fe', stored(w, 'Fe'))}${f.levels.copper ? material('Cu', stored(w, 'Cu')) : ''}</button>
       <button aria-label="Population" title="Population and beds" ${attr('panel', { panel: 'people' })}>${icon('Users', 16)}${dots}/${beds}</button>
     </div>
-    <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Temple prayer">
-      ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/100</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : (rate >= 0 ? '+' : '') + rate + '/s'}</small></span><i style="width:${mana}%"></i></button></div>
+    <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Prayer +${generated}/s · Work −${work}/s · Gates −${gates}/s">
+      ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/${cap}</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : (rate >= 0 ? '+' : '') + rate + '/s'}</small></span><i style="width:${100 * f.charge / cap}%"></i></button></div>
     ${goalsButton(w)}
     <div class="objective">${hintAction ? '<div class="hint glass">' + hintAction + '</div>' : ''}</div>
     <div class="strip controls">${ib(speed ? 'Pause' : 'Play', speed ? 'Pause' : 'Play', 'pause')}

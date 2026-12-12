@@ -16,7 +16,8 @@ import {
 } from './data'
 import { availableWorker, capacity, canRekindle, canSurvey, canMine } from './economy'
 import { canAttend, canEnroll, specialistType, slots, courses } from './education'
-import { manaRate } from './progression'
+import { manaFlow } from './progression'
+import { faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
 import { godReason } from './focus'
 import { spawnStatus } from './sim'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
@@ -82,13 +83,34 @@ function deposit(w: World, e: Entity, actor: Entity) {
     ${
       !mining
         ? `<div class="row">${action('Navigation', 'Mine with God', 'mine', { target }, 'primary')}${worker ? btn('Mine with ' + actor.name, 'mine', { actor: actor.id, target }) : ''}</div>
-      <p>God and workers can mine automatically. God mines two units per second for one mana each.</p>`
+      <p>God and workers can mine automatically. God mines ${divineWork.miningRate} units per second for ${divineWork.miningPerUnit} mana each.</p>`
         : locked
           ? '<p>Requires ' + unlock + ' extraction.</p>' + go('Atom', 'View research', 'research')
           : ''
     }
     </section></div>`
 }
+
+function manaStatus(w: World) {
+  const f = w.factions.p
+  const cap = manaCap(f)
+  const { generated, work, gates, net } = manaFlow(w)
+  const { mana, cooldown } = prayerDiscounts(w)
+  return `<strong>${Math.floor(f.charge)} / ${cap} mana · ${net > 0 ? '+' : ''}${net}/s net</strong>
+    ${meter(f.charge, cap)}
+    <small>Prayer +${generated}/s · Work ${work ? '−' + work : 0}/s${gates ? ' · Gates −' + gates + '/s' : ''}</small>
+    ${mana ? '<small class="good">Intercession · ' + mana + '% less mana per spell</small>' : ''}
+    ${cooldown ? '<small class="good">Sacred Rhythm · ' + cooldown + '% shorter spell cooldowns</small>' : ''}`
+}
+
+function learnedCourses(d: Entity) {
+  if (d.dotType !== 'faith') return (d.courses ?? []).map((c) => '<small>' + courses[c] + '</small>').join('')
+  return faithCourses.map((course) => {
+    const rank = d.faithRanks?.[course]
+    return rank ? '<small class="good">' + esc(faithClassName(course, rank)) + '</small>' : ''
+  }).join('')
+}
+
 function unit(w: World, e: Entity) {
   const f = w.factions.p,
     god = e.kind === 'god',
@@ -102,7 +124,7 @@ function unit(w: World, e: Entity) {
     ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${divineControls(w, e)}
-    ${(e.courses || []).map((c) => '<small>' + courses[c] + '</small>').join('')}
+    ${learnedCourses(e)}
     <div class="row">${locate(e)}${action('Star', 'Follow', 'follow', { id: e.id })}
     ${god && (e.task?.kind !== 'hold' || e.task.resumeAt) ? btn('Stop', 'hold', { actor }, '', returning) : ''}
     ${(god ? e.task?.manual : availableWorker(e)) ? btn('Auto', 'auto', { actor }, '', returning) : ''}</div>
@@ -120,7 +142,11 @@ function unit(w: World, e: Entity) {
     <div class="row">${btn('Spawn dot', 'birth', { target: e.id }, 'primary', !!blocked)}
     <button role="switch" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>Auto-spawn · ${f.autoSpawn ? 'On' : 'Off'}</button></div>
     <small>${esc(blocked || (f.autoSpawn && autoBlocked) || 'Ready to spawn')}</small></section>
-    <section><h3>Mana</h3><strong>${Math.floor(f.charge)} / 100 · +${manaRate(w)}/s</strong>${meter(f.charge, 100)}
+    <section><h3>Mana</h3>${manaStatus(w)}
+    <h4>Work costs</h4>
+    <small>Flight ${divineWork.flightPerSecond}/s · Building ${divineWork.constructionPerSecond}/s</small>
+    <small>Mining ${divineWork.miningPerUnit * divineWork.miningRate}/s · Surveying ${divineWork.survey / divineWork.surveySeconds}/s</small>
+    <small>${divineWork.transfer} mana per pickup or delivery</small>
     ${f.kindling ? '<p>' + Math.ceil(f.kindling) + ' starter mana for nearby iron and your first dot.</p>' : ''}
     <div class="row">${nav('Temple prayer', 'inspect', f.temple)}${canRekindle(w) ? btn('Rekindle', 'rekindle') : ''}</div>
     <div class="row">${go('Boxes', 'Find resources', 'stock')}${go('Sparkles', 'Spellbook', 'spells')}</div></section></div>`
@@ -175,7 +201,7 @@ function institution(w: World, e: Entity) {
         )
   })
   return `<div class="catalog"><div class="inspect-grid"><section><h3>${prayer ? 'Main temple' : esc(e.name)}</h3>
-    ${prayer ? `<strong>${Math.floor(w.factions.p.charge)} mana · +${manaRate(w)}/s</strong>` : ''}
+    ${prayer ? manaStatus(w) : ''}
     ${prayer ? divineControls(w, e) : '<p>' + description[e.type] + '</p>'}
     <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}</div></section>
     <section><h3>${prayer ? 'Prayer seats' : 'Staff'} · ${list.length}/${count}</h3><div class="seats">${seats.join('')}</div></section>

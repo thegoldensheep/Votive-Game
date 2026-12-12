@@ -11,7 +11,9 @@ A real-time, single-player settlement game. Begin with one temple, an Iron Proce
 3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
 4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 
-**Rekindle** helps a stranded god complete the opening before the first worker arrives. It restores a starter reserve of up to 65 mana that cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
+**Rekindle** helps a stranded god complete the opening before the first worker arrives. It restores a starter reserve of up to 80 mana that cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
+
+God spends mana during every working tick. Flying costs 1 mana/s, building and upgrading cost 1.5/s, surveying costs 2/s for two seconds, and mining costs 2.5/s for two units. Hauling costs flight mana plus 1.5 mana per pickup or delivery. Holding position, waiting for supplies and the emergency return to Rekindle are free. Open God or the temple to see generation, current work costs and gate upkeep. The HUD shows their net rate. Transfers, births and spells are separate one-time charges.
 
 When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels and trade courses. Energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
 
@@ -38,13 +40,39 @@ The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storeho
 | Hexagon | Scientist | Assign a worker at a Science Hall. Research University charter after copper and build a Scientist University. |
 | Square | Military | In Age II, research Military construction and assign a worker at a station to patrol or challenge guardians. |
 
-Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one level at a time and return to their previous post if a seat is available. Classes take 90, 240 and 480 seconds before upgrades. Improve each school’s speed and capacity separately.
+Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one level at a time and return to their previous post if a seat is available. Classes take 90, 240 and 480 seconds before upgrades. Use industrial research to upgrade each Worker Training School and Scientist University separately. Temple blessings improve all Faith Schools together.
 
 **Auto-assign students** starts on at each new school. Existing schools in older saves stay manual until you enable it. Schools prioritize stalled projects and requirements for Ascension, favoring shorter trips when students can help equally. Spare seats go to available dots for role training, then unlocked worker courses. Pause a class to preserve progress until you explicitly resume or bump that student.
 
 Use **Bump in school queue** beside a dot to claim the next available automatic seat for its role, even before a school is built. Dots keep working until their turn. Bumps are served in order and can be undone. A bump can send the last worker or worshipper to class. Otherwise, a school can only take the last worshipper when training would unblock progress and you have at least 25 mana.
 
-Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project. **All halls** changes the main project at every compatible hall, preserving junior projects, individual assignments and previous progress. Crystal fees apply once per project rank. Bars above halls and the temple show current progress. A pause symbol means the building has no active contributor. Inspect the building for percentages and estimated completion times. Science and temple projects now require 35% more points.
+Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project. **All halls** changes the main project at every compatible hall, preserving junior projects, individual assignments and previous progress. Crystal fees apply once per project rank. Bars above halls and the temple show current progress. A pause symbol means the building has no active contributor. Inspect the building for percentages and estimated completion times.
+
+After a project finishes, the Temple or affected Science Hall gives you **30 game seconds** to choose the next project. At 4× speed that takes 7½ real seconds. Pausing or hiding the game freezes the countdown. If staff are idle, they start the eligible tier with the lowest listed point cost. A tie follows curriculum order. Automatic starts never spend crystals, but may resume a project you already paid for. If nothing qualifies, the building checks again every five game seconds. Look for the notification or open **Menu → Chronicle** to see what started. You can switch immediately and keep partial progress.
+
+### Temple teachings and the Faith School
+
+Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately under **Blessings & spells**. After Revelation, choose **Faith School** to unlock school improvements and classes. You can also go directly there from a school. Every standard tier needs a worshipper of the corresponding level to lead prayer. Tier III requires Age II.
+
+| Blessing | Base | I | II | III |
+| --- | ---: | ---: | ---: | ---: |
+| Divine Reservoir · maximum mana | 100 | 125 | 150 | 200 |
+| Sacred Halls · seats per Faith School | 1 | 2 | 4 | 6 |
+| Sacred Instruction · shorter classes | 0% | 15% | 30% | 45% |
+
+These blessings cost 243, 729 and 1,944 pondering points. Each takes effect immediately. Divine Reservoir increases capacity without refilling mana. Divine Scholar adds one more seat per school.
+
+**For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 60, 120 or 240 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
+
+| Class | I | II | III |
+| --- | ---: | ---: | ---: |
+| Devotion · extra mana/s while praying | +0.5 | +1 | +1.5 |
+| Contemplation · extra pondering points/s while praying | +0.5 | +1 | +1.5 |
+| Intercession · spell mana discount | 10% | 20% | 30% |
+| Sacred Rhythm · shorter spell cooldowns | 10% | 20% | 30% |
+| Pilgrim’s Grace · faster movement | 20% | 40% | 60% |
+
+Each column gives the full benefit at that tier. Devotion and Contemplation add together across praying dots. Spells use the best active Intercession and Sacred Rhythm tiers at the moment of casting. Mana costs round up to whole points. Pilgrim’s Grace also helps worshippers travel to class and home to rest.
 
 ### Energy and sleep
 
@@ -52,7 +80,7 @@ Every dot has a bed. The first six live at the temple, then new arrivals fill co
 
 At zero energy a dot returns home, sleeps for 60 seconds and resumes its duties. Travel time is separate. The dot keeps its cargo and reserved seat while away. An exhausted soldier leaves a challenge immediately. If everyone withdraws, the challenge ends.
 
-All roles can take individual courses at a **Worker Training School**. Choose a student manually or leave automatic enrollment on to fill spare seats after regular classes. Energy reserves and Efficient sleep can be studied independently.
+Faith dots study energy and sleep at a **Faith School**. Ponder each tier at the Temple for 162 and 405 points. Ponder Infinite Energy for 1,944 points after unlocking both second tiers. Other roles study at a **Worker Training School**. Choose a student manually or leave automatic enrollment on to fill spare seats after regular classes. Energy reserves and Efficient sleep can be studied independently.
 
 | Course | Age I | Age II |
 | --- | --- | --- |
@@ -96,7 +124,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research and construction. Existing dots start with full energy and receive beds in birth order. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research and construction. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 

@@ -1,5 +1,7 @@
 import { Entity, Faction, World, live, log } from './model'
-import { numerals, faithRates, ponderRates, scienceRates, goods } from './data'
+import { faithMana, faithPonder, manaCap } from './faith'
+import { godDrain } from './economy'
+import { numerals, scienceRates, goods } from './data'
 import { schoolOrder, staff, tickStaff } from './education'
 import { tickSchools } from './admissions'
 import { faith, science, type Subject, type Branch } from './curriculum'
@@ -42,7 +44,7 @@ const accepts = (hall: Entity, branch: Branch) => branch === 'basic' || branch =
 function requirement(f: Faction, id: string, def: Subject) {
   const rank = Math.min(f.levels[id] ?? 0, def.costs.length - 1)
   const level = def.levels[rank]
-  const age = def.age ?? (level > 2 ? 2 : 1)
+  const age = def.ages?.[rank] ?? def.age ?? (level > 2 ? 2 : 1)
   return { rank, level, age, cost: def.costs[rank] }
 }
 
@@ -50,7 +52,10 @@ function prerequisite(f: Faction, id: string, def: Subject, age: number) {
   if ((f.levels[id] ?? 0) >= def.costs.length) return 'Complete'
   if (f.age < age) return 'Reach Age ' + numerals[age - 1]
   const missing = def.requires?.find((key) => !f.levels[key])
-  return missing ? 'Requires ' + label(missing) : ''
+  if (missing) return 'Requires ' + label(missing)
+  if (id === 'faithInfinite' && (f.levels.faithEnergy !== 2 || f.levels.faithSleep !== 2))
+    return 'Requires Energy Reserves II and Efficient Sleep II'
+  return ''
 }
 
 export function scientistProject(w: World, dot: Entity, skill = dot.level) {
@@ -77,8 +82,8 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
     if (dot.kind !== 'dot' || dot.owner !== f.id || !dot.seated || !dot.post) continue
     if (dot.dotType === 'faith' && dot.post === f.temple) {
       onWork?.(dot, f.ponder)
-      mana += faithRates[dot.level - 1]
-      ponder += ponderRates[dot.level - 1]
+      mana += faithMana(dot)
+      ponder += faithPonder(dot)
       leader = Math.max(leader, dot.level)
     }
     if (dot.dotType === 'scientist') {
@@ -118,6 +123,12 @@ export function researchBars(w: World, own: Entity[]) {
 }
 
 export const manaRate = (w: World) => rates(w, live(w, 'p')).mana
+export function manaFlow(w: World) {
+  const generated = manaRate(w)
+  const work = godDrain(w)
+  const gates = w.factions.p.gates?.filter((g) => g.active).length ?? 0
+  return { generated, work, gates, net: generated - work - gates }
+}
 export const ponderRate = (w: World) => rates(w, live(w, 'p')).ponder
 export const scienceRate = (w: World) =>
   Array.from(rates(w, live(w, 'p')).research.values()).reduce((sum, n) => sum + n, 0)
@@ -213,8 +224,11 @@ function researchOrder(w: World, p: any) {
     if (!item) return 'Unknown project'
     if (item.blocked) return item.blocked
     if (!payUnlock(w, item)) return 'Store crystals first'
-    for (const hall of live(w, 'p'))
-      if (isHall(hall) && accepts(hall, item.branch)) hall.project = item.id
+    for (const hall of live(w, 'p')) {
+      if (!isHall(hall) || !accepts(hall, item.branch)) continue
+      hall.project = item.id
+      delete hall.autoProjectAt
+    }
     return ''
   }
   const hall = p.target === undefined ? live(w, 'p').find(isHall) : w.entities[p.target]
@@ -241,6 +255,7 @@ function researchOrder(w: World, p: any) {
   if (dot) dot.override = p.id
   else if (p.slot === 'fallback') hall.fallback = p.id
   else hall.project = p.id
+  delete hall.autoProjectAt
   return ''
 }
 
@@ -256,8 +271,50 @@ export function cmdProgression(w: World, f: Faction, a: string, p: any): string 
       if (!payUnlock(w, item)) return 'Store crystals first'
     }
     f.ponder = p.id
+    delete w.entities[f.temple].autoProjectAt
     return ''
   }
+}
+
+// Undefined means that another assignment already covers the vacancy. Zero
+// means there is space, but nobody is seated and ready to start yet.
+function autoLevel(w: World, own: Entity[], post: Entity) {
+  const staff = own.filter((dot) => dot.kind === 'dot' && dot.post === post.id)
+  if (post.id === w.factions.p.temple) {
+    if (w.factions.p.ponder) return
+    return Math.max(0, ...staff.filter((d) => d.seated).map((d) => d.level))
+  }
+  if (!isHall(post) || (post.project && post.fallback)) return
+  const idle = staff.filter((d) => !scientistProject(w, d))
+  if (staff.length && !idle.length) return
+  // Inserting a main project would supersede an existing junior assignment.
+  if (post.fallback && staff.some((d) => !d.override && scientistProject(w, d))) return
+  return Math.max(0, ...idle.filter((d) => d.seated).map((d) => d.level))
+}
+
+function autoProject(w: World, own: Entity[], post: Entity) {
+  const level = autoLevel(w, own, post)
+  if (level === undefined) {
+    delete post.autoProjectAt
+    return
+  }
+  // A successful order clears the timer. Otherwise try again in five seconds.
+  post.autoProjectAt = w.tick + 5 * 20
+  if (!level) return
+  const prayer = post.id === w.factions.p.temple
+  const track = prayer ? 'ponder' : 'research'
+  // Stable sort keeps curriculum order on ties. Only a player may spend
+  // crystals, but previously paid unlocks can resume automatically.
+  const next = projects(w, track, prayer ? undefined : post)
+    .filter((p) => !p.blocked && p.level <= level && !price(w, p.id, p.level))
+    .sort((a, b) => a.cost - b.cost)[0]
+  if (!next) return
+  const slot = post.project ? 'fallback' : 'primary'
+  const order = prayer ? { id: next.id } : { id: next.id, target: post.id, slot }
+  // Use the normal assignment checks without recording a player focus order.
+  if (cmdProgression(w, w.factions.p, track, order)) return
+  const place = prayer ? 'Temple' : 'Science Hall ' + (own.filter(isHall).indexOf(post) + 1)
+  log(w, place + ' automatically started ' + next.name, post.id, 'autoProject')
 }
 
 const accrue = (value: number, rate: number) => (Math.round(value * 40) + rate * 2) / 40
@@ -273,14 +330,23 @@ function contribute(w: World, own: Entity[], id: string, rate: number) {
   f.levels[id] = rank + 1
   delete f.progress[id]
   const prayer = def.branch === 'faith'
-  if (prayer) f.ponder = ''
-  else
+  const affected = new Set<Entity>()
+  if (prayer) {
+    f.ponder = ''
+    affected.add(w.entities[f.temple])
+  } else {
     for (const e of own) {
+      if (e.project === id || e.fallback === id) affected.add(e)
+      if (e.override === id && e.post) affected.add(w.entities[e.post])
+      if (e.training?.override === id && e.training.post) affected.add(w.entities[e.training.post])
       if (e.project === id) delete e.project
       if (e.fallback === id) delete e.fallback
       if (e.override === id) delete e.override
       if (e.training?.override === id) delete e.training.override
     }
+  }
+  for (const post of affected)
+    if (autoLevel(w, own, post) !== undefined) post.autoProjectAt = w.tick + 30 * 20
   const name = label(id) + (def.costs.length > 1 ? ' ' + numerals[rank] : '')
   log(w, name + ' complete', prayer ? f.temple : undefined, prayer ? 'ponder' : 'research')
 }
@@ -291,7 +357,9 @@ export function tickProgression(w: World) {
   tickStaff(w, own)
   tickSchools(w, own, scientistProject)
   const { mana, research, ponder } = rates(w, own, useEnergy)
-  if (mana) f.charge = Math.min(100, accrue(f.charge, mana))
+  if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
   contribute(w, own, f.ponder, ponder)
   for (const [id, rate] of research) contribute(w, own, id, rate)
+  for (const post of own)
+    if (post.autoProjectAt !== undefined && post.autoProjectAt <= w.tick) autoProject(w, own, post)
 }

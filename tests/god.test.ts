@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { constructionCrew, godDrain } from '../src/economy'
 import { live, spawn } from '../src/model'
 import { command, createWorld, population, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
@@ -30,6 +31,104 @@ it('surveys, builds, feeds the starting processor and spawns without any orders'
   expect(w.factions.p.charge).toBeLessThan(75)
   step(w, 16 * 20)
   expect(population(w).dots).toBe(1)
+  expect(w.factions.p.charge).toBeGreaterThan(8)
+  expect(w.factions.p.charge).toBeLessThan(25)
+})
+
+it('only advances surveys and mining on paid ticks and resumes partial work across a save', () => {
+  const { w, god, iron } = setup()
+  const f = w.factions.p
+  god.x = iron.x
+  god.y = iron.y
+  f.charge = 2
+  expect(command(w, 'survey', { target: iron.id })).toBe('')
+  step(w, 20)
+  expect(f.charge).toBe(0)
+  expect(godDrain(w)).toBe(2)
+  step(w, 40)
+  expect(god.task?.progress).toBeCloseTo(1)
+  expect(iron.surveyed).toBe(false)
+  expect(godDrain(w)).toBe(0)
+  f.charge = 2.625
+  step(w, 20)
+  expect(iron.surveyed).toBe(true)
+  expect(command(w, 'mine', { target: iron.id })).toBe('')
+  step(w, 5)
+  expect(f.charge).toBe(0)
+  expect(godDrain(w)).toBe(2.5)
+  step(w, 10)
+  expect(godDrain(w)).toBe(0)
+  expect(god.task?.progress).toBeCloseTo(0.5)
+  expect(god.inv).toEqual({})
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  for (const game of [w, copy]) {
+    game.factions.p.charge = 0.625
+    step(game, 5)
+    expect(game.entities[god.id].inv.O).toBe(1)
+    expect(game.factions.p.charge).toBe(0)
+  }
+  expect(copy).toEqual(w)
+})
+
+it('charges the final flight and pauses an unaffordable transfer without losing the load', () => {
+  const { w, god, plant } = setup()
+  const f = w.factions.p
+  god.inv.O = 8
+  god.x = plant.x - god.r - plant.r - 3
+  god.y = plant.y
+  f.charge = 1.525
+  expect(command(w, 'assist', { target: plant.id })).toBe('')
+  step(w)
+  expect(godDrain(w)).toBe(1)
+  step(w, 5)
+  expect(godDrain(w)).toBe(0)
+  expect(f.charge).toBe(1.475)
+  expect(god.inv.O).toBe(8)
+  expect(plant.inv).toEqual({})
+  f.charge = 1.575
+  step(w)
+  expect(godDrain(w)).toBe(0)
+  expect(f.charge).toBe(0.075)
+  expect(plant.inv.O).toBe(8)
+  expect(constructionCrew(w, plant).divine).toBe(true)
+  step(w)
+  expect(godDrain(w)).toBe(1.5)
+  expect(f.charge).toBe(0)
+  step(w, 10)
+  expect(plant.work).toBeCloseTo(0.2)
+  expect(godDrain(w)).toBe(0)
+})
+
+it('reports actual movement and work together on arrival, then no drain while holding', () => {
+  const { w, god, iron } = setup()
+  iron.surveyed = true
+  god.x = iron.x - god.r - iron.r - 3
+  god.y = iron.y
+  expect(command(w, 'mine', { target: iron.id })).toBe('')
+  step(w)
+  expect(godDrain(w)).toBe(3.5)
+  expect(w.factions.p.charge).toBe(99.825)
+  expect(command(w, 'hold')).toBe('')
+  step(w, 20)
+  expect(godDrain(w)).toBe(0)
+  expect(w.factions.p.charge).toBe(99.825)
+})
+
+it('pauses travel at exhaustion and immediately clears the warning when flight resumes', () => {
+  const { w, god } = setup()
+  const f = w.factions.p
+  const x = god.x
+  f.charge = 0.05
+  expect(command(w, 'move', { x: x + 100, y: god.y })).toBe('')
+  step(w, 20)
+  expect(god.x).toBe(x + 6.25)
+  expect(god.status).toMatch(/Low mana/)
+  expect(godDrain(w)).toBe(0)
+  f.charge = 1
+  step(w)
+  expect(god.x).toBe(x + 12.5)
+  expect(god.status).toBe('Moving')
+  expect(godDrain(w)).toBe(1)
 })
 
 it('interrupts automatic mining for a site but honors a manual order on the same deposit', () => {
@@ -133,4 +232,22 @@ it.each(['first-light', 'candle', 'votive'])('rekindles a cold opening from zero
   step(w, 60 * 20)
   expect(population(w).dots).toBe(1)
   expect(w.factions.p.kindling).toBe(0)
+})
+
+it('keeps partially paid automatic mining through low-mana replanning with workers present', () => {
+  const { w, god, iron } = setup()
+  const f = w.factions.p
+  spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0, task: { kind: 'hold', manual: true } })
+  iron.surveyed = true
+  god.x = iron.x
+  god.y = iron.y
+  god.task = { kind: 'mine', target: iron.id }
+  f.charge = 0.5
+  step(w, 20)
+  expect(god.task?.progress).toBeCloseTo(0.4)
+  expect(f.charge).toBe(0)
+  f.charge = 0.75
+  step(w, 6)
+  expect(god.inv.O).toBe(1)
+  expect(f.charge).toBe(0)
 })

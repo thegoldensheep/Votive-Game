@@ -1,3 +1,4 @@
+import { manaCap, prayerDiscounts } from './faith'
 import { goods, serviceRadius } from './data'
 import { cmdEncounter, damageGuardian, engaged, isSoldier, tickEncounters } from './encounters'
 import { gateUpkeep } from './gates'
@@ -118,6 +119,17 @@ function affected(w: World, id: string, p: Point) {
   )
 }
 
+// Snapshot the current prayer bonuses at cast time. Existing cooldowns keep
+// their original deadline when a worshipper goes to class or falls asleep.
+export function spellTerms(w: World, id: string) {
+  const base = spells[id]
+  const discount = prayerDiscounts(w)
+  return {
+    mana: Math.ceil(base.mana * (100 - discount.mana) / 100),
+    cooldown: base.cooldown * (100 - discount.cooldown) / 100,
+  }
+}
+
 // Without a target, report spellbook readiness. A single gate endpoint is a
 // preview only. The command handler always requires both points before paying.
 export function canCast(w: World, id: string, p?: Record<string, any>): string {
@@ -131,7 +143,8 @@ export function canCast(w: World, id: string, p?: Record<string, any>): string {
     return 'Dismiss a gate pair to make space'
   const wait = (f.cooldowns?.[id] ?? 0) - w.tick
   if (wait > 0) return 'Ready in ' + Math.ceil(wait / 20) + 's'
-  if (f.charge < s.mana) return 'Need ' + s.mana + ' mana'
+  const { mana } = spellTerms(w, id)
+  if (f.charge < mana) return 'Need ' + mana + ' mana'
   if (s.crystal && stored(w, s.crystal, true) < s.count!)
     return 'Store ' + s.count + ' × ' + goods[s.crystal] + ' in the temple or a storehouse'
   if (!p) return ''
@@ -172,9 +185,10 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
   if (id === 'gate' && !p.exit) return 'Choose both gate endpoints'
   const s = spells[id]
   if (s.crystal && !spendStock(w, { [s.crystal]: s.count }, true)) return 'Insufficient crystals'
-  f.charge = Math.round((f.charge - s.mana) * 40) / 40
+  const { mana, cooldown } = spellTerms(w, id)
+  f.charge = Math.round((f.charge - mana) * 40) / 40
   f.cooldowns ??= {}
-  f.cooldowns[id] = w.tick + 20 * s.cooldown
+  f.cooldowns[id] = w.tick + Math.round(20 * cooldown)
   const point = { x: p.x, y: p.y }
   const target = w.entities[p.target]
   let message = s.name
@@ -218,9 +232,9 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
 }
 
 function refuel(w: World, f: Faction) {
-  if (f.charge >= 100) return 'Mana already full'
+  if (f.charge >= manaCap(f)) return 'Mana already full'
   if (!spendStock(w, { Ice: 1 }, true)) return 'Store Pure Ice in the temple or a storehouse'
-  f.charge = Math.min(100, f.charge + 25)
+  f.charge = Math.min(manaCap(f), f.charge + 25)
   return ''
 }
 

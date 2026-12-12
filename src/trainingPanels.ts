@@ -1,11 +1,14 @@
 import { type Entity, type World } from './model'
-import { schools, numerals as ranks, faithRates, ponderRates } from './data'
+import { schools, numerals as ranks } from './data'
+import { faithMana, faithPonder, faithTeaching, isFaithCourse, schoolReduction } from './faith'
+import { faith as teachings } from './curriculum'
 import { projects, queueInfo, scientistProject } from './progression'
 import {
-  canAttend, canEnroll, courseName, courses, energyCourses, slots, trainingIssue, trainingSeconds, trainingFraction,
+  canAttend, canEnroll, courseName, energyCourses, faithSchoolCourses, slots, trainingIssue, trainingSeconds,
+  trainingFraction, workerCourses,
 } from './education'
 import { details, title, roster, meter, description, roles, locate } from './inspectorParts'
-import { attr, btn, esc, icon, go } from './ui'
+import { action, attr, btn, esc, icon, go } from './ui'
 import { improvements } from './industryPanels'
 
 export function queueControl(w: World, dot: Entity) {
@@ -29,11 +32,11 @@ export function output(w: World, d: Entity) {
   const rank = 'Level ' + ranks[d.level - 1]
   const post = w.entities[d.post]
   if (schools[post.type] && d.training) {
-    const left = Math.ceil((1 - trainingFraction(d)) * trainingSeconds(d, post, d.training.course))
+    const left = Math.ceil((1 - trainingFraction(d)) * trainingSeconds(d, post, d.training.course, w))
     return courseName(d, d.training.course) + ' · ' + left + 's left'
   }
   if (d.dotType === 'faith')
-    return rank + ' · +' + faithRates[d.level - 1] + ' mana/s · +' + ponderRates[d.level - 1] + ' pondering/s'
+    return rank + ' · +' + faithMana(d) + ' mana/s · +' + faithPonder(d) + ' pondering/s'
   if (d.dotType === 'scientist') {
     const id = scientistProject(w, d)
     const name = id && projects(w, 'research', post).find((item) => item.id === id)?.name
@@ -42,10 +45,27 @@ export function output(w: World, d: Entity) {
   return d.status
 }
 
+const ponderUpgrades = () => action('Sparkles', 'Ponder upgrades', 'panel', { panel: 'ponder', candidate: 'faithSchool' })
+
+function schoolBlessings(w: World) {
+  const { levels } = w.factions.p
+  const unlocked = (id: string) => {
+    const tier = levels[id]
+    if (!tier) return ''
+    return teachings[id].name + (teachings[id].costs.length > 1 ? ' ' + ranks[tier - 1] : '')
+  }
+  const blessings = ['sacredHalls', 'instruction'].map(unlocked).filter(Boolean)
+  const classes = faithSchoolCourses.filter((course) => course !== 'level')
+    .map((course) => unlocked(faithTeaching(course))).filter(Boolean)
+  return `${blessings.length ? '<small class="good">' + blessings.join(' · ') + '</small>' : ''}
+    <small>${classes.length ? 'Unlocked classes · ' + classes.join(', ') : 'Only role training is available.'}</small>`
+}
+
 export function school(w: World, b: Entity) {
   const list = roster(w).filter((d) => d.post === b.id)
   const seats = slots(w, b)
-  const speed = b.improvements?.tuition || 0
+  const speed = schoolReduction(w, b)
+  const faith = b.type === 'faithSchool'
   const rows = Array.from({ length: seats }, (_, seat) => {
     const d = list.find((d) => d.seat === seat)
     if (!d) return btn('Enroll · ' + (seat + 1), 'panel', { panel: 'enroll', id: b.id, seat }, 'open-seat')
@@ -57,13 +77,14 @@ export function school(w: World, b: Entity) {
   return `<div class="catalog"><div class="inspect-grid"><section>
     <h3>${title(schools[b.type])} education</h3>
     <p>${description[b.type]}</p>
+    ${faith ? schoolBlessings(w) : ''}
     ${b.type === 'workerSchool' ? '<small>Master both skills to unlock infinite energy.</small>' : ''}
-    <small>${speed ? 20 * speed + '% shorter classes' : 'Standard class duration'}</small>
-    <div class="row">${schoolSwitch(b)}${locate(b)}${go('Atom', 'Research upgrades', 'research')}</div>
+    <small>${speed ? speed + '% shorter classes' : 'Standard class duration'}</small>
+    <div class="row">${schoolSwitch(b)}${locate(b)}${faith ? ponderUpgrades() : go('Atom', 'Research upgrades', 'research')}</div>
     <small>${b.autoAssign ? 'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' + (b.type === 'workerSchool' ? ' Spare seats offer energy and sleep training.' : '') : 'Enroll dots manually in open seats.'}</small>
     </section><section><h3>Students · ${list.length}/${seats}</h3><div class="seats">${rows.join('')}</div>
     <small>Students stop working during class. Graduates return to their previous post if available.</small>
-    </section></div>${improvements(w, b)}</div>`
+    </section></div>${faith ? '' : improvements(w, b)}</div>`
 }
 
 export function enrollment(w: World, b: Entity, candidate?: string, seat?: number) {
@@ -73,22 +94,29 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
   if (candidate) {
     const d = students.find((d) => d.id === candidate)
     if (!d) return '<p>This dot is unavailable for study.</p>' + details(b)
-    const choices = b.type !== 'workerSchool' ? ['level'] :
-      d.dotType === 'worker' ? Object.keys(courses) : energyCourses
+    const faith = b.type === 'faithSchool'
+    const choices = faith ? faithSchoolCourses : b.type !== 'workerSchool' ? ['level'] :
+      d.dotType === 'worker' ? workerCourses : energyCourses
     return `<h3>${esc(d.name)} · ${title(d.dotType)} ${ranks[d.level - 1]}</h3>
     <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
+    ${faith ? `<div class="row">${ponderUpgrades()}<small>Unlock each tier at the Temple, then train each worshipper here.</small></div>` : ''}
     <div class="plans">${choices
       .map((course) => {
         const blocked = trainingIssue(w, d, b, course)
         const resume = d.training?.course === course
         const fraction = resume ? trainingFraction(d) : 0
-        const duration = Math.ceil((1 - fraction) * trainingSeconds(d, b, course))
-        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : courseName(d, course)}</h4>
+        const duration = Math.ceil((1 - fraction) * trainingSeconds(d, b, course, w))
+        const learned = isFaithCourse(course) ? d.faithRanks?.[course]
+          : course === 'energy' ? d.energyRank : course === 'sleep' ? d.sleepRank : undefined
+        const futureClass = faith && course !== 'level' && (course === 'infinite'
+          ? !d.infinite : (learned ?? 0) < teachings[faithTeaching(course)].costs.length)
+        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : esc(courseName(d, course))}</h4>
+        ${learned ? '<small class="good">Learned tier ' + ranks[learned - 1] + '</small>' : ''}
         ${
           blocked
-            ? `<small>${esc(blocked)}</small>`
+            ? `<small>${esc(blocked)}</small>${futureClass ? '<small>' + duration + 's of training</small>' : ''}`
             : `
-        ${resume ? meter(fraction, 1) : d.training ? '<p class="warn">Starting this course clears saved progress in ' + courses[d.training.course] + '.</p>' : ''}
+        ${resume ? meter(fraction, 1) : d.training ? '<p class="warn">Starting this course clears saved progress in ' + esc(courseName(d, d.training.course)) + '.</p>' : ''}
         <div class="row">${btn((resume ? 'Resume' : 'Enroll') + ' · ' + duration + 's', 'assign', { actor: d.id, target: b.id, seat, course }, 'primary')}</div>`
         }</div>`
       })

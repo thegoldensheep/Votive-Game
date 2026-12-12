@@ -1,5 +1,6 @@
 import { type Entity, type World, live } from './model'
 import { numerals as ranks } from './data'
+import { faithCourses } from './faith'
 import { projects, type Project } from './progression'
 import { action, btn, esc, go, icon, type Icon } from './ui'
 import { details, meter, roster, title } from './inspectorParts'
@@ -7,6 +8,7 @@ import { queueControl } from './trainingPanels'
 
 type Track = 'research' | 'ponder'
 const paths: Record<string, string> = {
+  reservoir: 'Divine Power',
   spawn: 'Divine creation',
   seats: 'Worship',
   revelation: 'Revelation',
@@ -20,7 +22,19 @@ const paths: Record<string, string> = {
   mend: 'Restoration',
   circle: 'Restoration',
 }
+const schoolPaths: Record<string, string> = {
+  sacredHalls: 'Faith School',
+  instruction: 'Faith School',
+  ...Object.fromEntries(faithCourses.map((id) => [id, 'Faith classes'])),
+  faithEnergy: 'Energy & sleep',
+  faithSleep: 'Energy & sleep',
+  faithInfinite: 'Energy & sleep',
+}
 const glyphs: Record<string, Icon> = {
+  'Faith classes': 'BookOpen',
+  'Energy & sleep': 'Clock',
+  'Divine Power': 'Droplet',
+  'Faith School': 'Triangle',
   'Divine creation': 'Sparkles',
   Worship: 'Triangle',
   Revelation: 'Eye',
@@ -31,6 +45,21 @@ const glyphs: Record<string, Icon> = {
   Basic: 'Atom',
   Industrial: 'Hammer',
   Military: 'Shield',
+}
+
+export function projectNotice(w: World) {
+  const starts: string[] = []
+  for (const event of w.events) {
+    if (event.tick !== w.tick) break
+    if (event.kind === 'autoProject') starts.push(event.text)
+  }
+  return starts.reverse().join(' · ')
+}
+
+function countdown(w: World, post?: Entity) {
+  if (post?.autoProjectAt === undefined) return ''
+  const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
+  return `<small>Checking for the cheapest eligible project in ${seconds}s. Auto-start never spends crystals.</small>`
 }
 
 function progress(w: World, p: Project) {
@@ -51,6 +80,7 @@ export function projectSummary(w: World, post: Entity) {
     `<strong>${prefix}${esc(p.name)}</strong>${progress(w, p)}${p.rate && !p.contributing ? '<small>Other halls are contributing.</small>' : ''}`
   const personal = list.filter((p) => p.contributing && p !== item && p !== junior)
   return `<h3>${faith ? 'Pondering' : 'Main project'}</h3>
+    ${countdown(w, post)}
     ${item ? summary(item) : '<p>Choose a project. Switching preserves progress.</p>'}
     ${junior && junior !== item ? summary(junior, 'Junior · ') : ''}
     ${personal.map((p) => summary(p, 'Individual · ')).join('')}
@@ -65,6 +95,7 @@ export function projectSummary(w: World, post: Entity) {
 export function projectList(w: World, track: Track, id?: string, candidate?: string, seat?: number) {
   const faith = track === 'ponder',
     f = w.factions.p
+  const school = faith && candidate === 'faithSchool'
   const halls = live(w, 'p').filter((b) => b.type === 'hall' && b.built)
   const post = faith ? w.entities[f.temple] : (halls.find((b) => b.id === id) ?? halls[0])
   const list = projects(w, track, faith ? undefined : post)
@@ -81,7 +112,11 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     ? action('Hammer', 'Build a Science Hall', 'panel', { panel: 'build', blueprint: 'hall' })
     : faith
       ? `<div class="row">${details(post)}${go('Sparkles', 'Spellbook', 'spells')}</div>
-     <small>Higher blessings require a trained worshipper to lead the temple.</small>`
+     <div class="row">
+       ${btn('Blessings & spells', 'panel', { panel: 'ponder' }, school ? '' : 'selected')}
+       ${btn('Faith School', 'panel', { panel: 'ponder', candidate: 'faithSchool' }, school ? 'selected' : '')}
+     </div>
+     <small>${school ? 'School upgrades apply immediately. Train each worshipper in the classes you unlock.' : 'Higher blessings require a trained worshipper to lead the temple.'}</small>`
       : `<div class="row">${details(post)}
       ${halls.length > 1 ? halls.map((h, i) => btn(h.name + ' ' + (i + 1), 'panel', { panel: 'research', id: h.id }, post === h ? 'selected' : '')).join('') : ''}</div>
     <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
@@ -118,12 +153,14 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
 
   const groups = new Map<string, Project[]>()
   for (const item of list) {
-    const path = faith ? (paths[item.id] ?? 'Worship') : title(item.branch)
+    if (faith && school !== Object.hasOwn(schoolPaths, item.id)) continue
+    const path = faith ? (schoolPaths[item.id] ?? paths[item.id] ?? 'Worship') : title(item.branch)
     if (!groups.has(path)) groups.set(path, [])
     groups.get(path)!.push(item)
   }
   return `<div class="inspect-grid"><section>
     <h3>${faith ? 'Pondering' : dot ? esc(dot.name) : junior ? 'Junior project' : 'Main project'}</h3>
+    ${countdown(w, post)}
     ${
       selected
         ? `<strong>${esc(selected.name)}</strong>${progress(w, selected)}
@@ -134,7 +171,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     <div class="branches">${Array.from(
       groups,
       ([key, items]) => `<section class="branch">
-      <h3>${icon(glyphs[key] || 'Atom')}${key}<small>${items.filter((p) => p.done).length}/${items.length}</small></h3>
+      <h3>${icon(glyphs[key] || 'Atom')}${esc(key)}<small>${items.filter((p) => p.done).length}/${items.length}</small></h3>
       <ol>${items.map(node).join('')}</ol></section>`,
     ).join('')}</div>`
 }

@@ -39,7 +39,7 @@ it('requires a god survey per deposit and the material unlock, including automat
   expect(copper.surveyed).toBe(false)
   step(w)
   expect(copper.surveyed).toBe(true)
-  expect(f.charge).toBe(97)
+  expect(f.charge).toBe(96)
   expect(order('survey', copper)).toBeTruthy()
   expect(order('mine', copper)).toMatch(/Copper/)
   step(w, 20)
@@ -48,7 +48,7 @@ it('requires a god survey per deposit and the material unlock, including automat
   expect(order('mine', copper)).toBe('')
   step(w, 20)
   expect(god.inv.C).toBe(2)
-  expect(f.charge).toBe(95)
+  expect(f.charge).toBe(93.5)
   expect(dot.task?.target).toBe(copper.id)
   for (const e of resources) {
     if (e !== copper) expect(canMine(w, e)).toBeTruthy()
@@ -103,7 +103,7 @@ it('charges only actual flight and cargo transfer and supports redirecting a wor
   expect(command(w, 'move', { x: 300, y: -10 })).toBe('')
   step(w, 20)
   expect(god.x).toBe(175)
-  expect(f.charge).toBe(99.5)
+  expect(f.charge).toBe(99)
   god.inv.O = 4
   expect(order('unload', home)).toBe('')
   step(w, 5)
@@ -112,7 +112,7 @@ it('charges only actual flight and cargo transfer and supports redirecting a wor
   for (let i = 0; i < 30 && god.task; i++) step(w)
   expect(god.inv).toEqual({})
   expect(home.inv.O).toBe(4)
-  expect(f.charge).toBeCloseTo(98.5 - 22 * 0.025)
+  expect(f.charge).toBeCloseTo(97.5 - 22 * 0.05)
   const dot = worker()
   ore.surveyed = true
   expect(order('mine', ore, dot)).toBe('')
@@ -157,19 +157,19 @@ it('supports a god-only supply run and 4× building, without double-charging the
   expect(order('assist', site)).toBe('')
   step(w)
   expect(god.inv.Fe).toBe(4)
-  expect(f.charge).toBe(99)
+  expect(f.charge).toBe(98.5)
   expect(home.inv.Fe).toBe(0)
   expect(site.inv.Fe).toBeUndefined()
   god.x = site.x
   god.y = site.y
   step(w)
-  expect(f.charge).toBe(98)
+  expect(f.charge).toBe(97)
   expect(site.inv.Fe).toBe(4)
   step(w, 15 * 20 - 1)
   expect(site.built).toBe(false)
   step(w)
   expect(site.built).toBe(true)
-  expect(f.charge).toBe(83)
+  expect(f.charge).toBe(74.5)
   expect(site.inv).toEqual({})
   expect(population(w).beds).toBe(12)
   expect(order('upgrade', site)).toMatch(/Larger houses/)
@@ -232,7 +232,7 @@ it('counts divine help as exactly four base workers alongside several builders a
     u.y = house.y
     expect(order('assist', house, u)).toBe('')
   }
-  f.charge = 1
+  f.charge = 1.5
   step(w, 20)
   expect(house.work).toBeCloseTo(6)
   expect(f.charge).toBe(0)

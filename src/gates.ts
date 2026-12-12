@@ -1,3 +1,4 @@
+import { pilgrimSpeed } from './faith'
 import { dist, move, type Entity, type Faction, type Gate, type Point, type World } from './model'
 
 export function gateUpkeep(f: Faction) {
@@ -40,12 +41,14 @@ const fleetfoot = 1.4
 export function walkingSeconds(w: World, u: Entity, destination: Point) {
   const { distance } = walkingRoute(w, u, destination)
   const boosted = Math.max(0, ((u.fleetUntil ?? 0) - w.tick) / 20)
-  const fast = Math.min(boosted, distance / (walkSpeed * fleetfoot))
-  return fast + Math.max(0, distance / walkSpeed - fast * fleetfoot)
+  const speed = walkSpeed * pilgrimSpeed(u)
+  const fast = Math.min(boosted, distance / (speed * fleetfoot))
+  return fast + Math.max(0, distance / speed - fast * fleetfoot)
 }
 
 export function travelUnit(w: World, u: Entity, destination: Point, speed = walkSpeed, range = 0) {
   if (u.kind !== 'dot' || u.owner !== 'p') return move(u, destination, speed, range)
+  speed *= pilgrimSpeed(u)
   if (u.fleetUntil && u.fleetUntil >= w.tick) speed *= fleetfoot
   if (w.factions.p.gates?.length) {
     const { best } = walkingRoute(w, u, destination, range)

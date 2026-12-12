@@ -5,13 +5,14 @@ import { upgradedCopper } from './ascension'
 import { activeSite, ready, siteLevel } from './construction'
 import { walkingSeconds } from './gates'
 import {
-  canEnroll, courses, isEnergyCourse, nextCourse, nextEnergyCourse, queueRole, slots, staff,
+  canEnroll, courses, faithLessonOrder, isEnergyCourse, nextCourse, nextEnergyCourse, nextFaithLesson,
+  queueRole, slots, staff,
 } from './education'
 import { unavailable } from './energy'
 import type { scientistProject } from './progression'
 
 type Project = typeof scientistProject
-type Need = { priority: number; reason: string; gap?: number }
+type Need = { priority: number; reason: string; gap?: number; elective?: string }
 
 // Recalculate after each admission. A student already training to cover a
 // shortage counts towards that need, but cannot keep a project running now.
@@ -86,20 +87,31 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
       if (last && f.charge < 25) return
       const needed = f.ponder ? faith[f.ponder].levels[f.levels[f.ponder] ?? 0] : 0
       if (needed && dot.level >= needed && !praying.some((d) => d !== dot && d.level >= needed)) return
-      if (!energy && needed > best && dot.level === best)
+      if (course === 'level' && needed > best && dot.level === best)
         return { priority: 0, reason: 'Level ' + numerals[needed - 1] + ' needed to lead prayer' }
-      if (!energy && awakening && !f.levels.rite)
+      if (course === 'level' && awakening && !f.levels.rite)
         return { priority: 2, reason: 'Prepare for the Rite of Awakening' }
       if (last) return
     }
     if (role === 'military' && dot.post && !team.some((d) => d !== dot && d.post === dot.post && d.seated))
       return
+    // After essential levels, teach the lowest unlocked faith class before
+    // investing in another optional profession level.
+    if (role === 'faith') {
+      const elective = course === 'level' ? nextFaithLesson(f, dot) : course
+      if (elective) return {
+        priority: 3,
+        gap: faithLessonOrder(dot, elective),
+        reason: 'Learn ' + courses[elective].split(' · ')[0],
+        elective,
+      }
+    }
     if (course !== 'level') {
       const tier = energy ? 1 + Math.min(dot.energyRank ?? 0, dot.sleepRank ?? 0) : 0
       return { priority: 5 + tier, reason: 'Learn ' + courses[course].split(' · ')[0] }
     }
     return idle
-      ? { priority: 3, reason: 'Available for role training' }
+      ? { priority: role === 'faith' ? 4 : 3, reason: 'Available for role training' }
       : { priority: 4, reason: 'Advance to level ' + numerals[dot.level] }
   }
 }
@@ -118,10 +130,10 @@ function choose(w: World, own: Entity[], school: Entity, project: Project, spare
   const candidates = []
   for (const dot of own) {
     if (dot.kind !== 'dot' || !canEnroll(dot)) continue
-    if (spare && (dot.training || queue.includes(dot.id))) continue
+    if (spare && (dot.dotType === 'faith' || dot.training || queue.includes(dot.id))) continue
     if (!spare && dot.dotType !== role) continue
     const course = spare ? nextEnergyCourse(w.factions.p, dot) : nextCourse(w, dot)
-    if (!course || isEnergyCourse(course) !== spare) continue
+    if (!course || (!spare && role !== 'faith' && isEnergyCourse(course))) continue
     let need = needs.get(dot.dotType)
     if (!need) {
       need = assess(w, own, dot.dotType, project)
@@ -130,7 +142,7 @@ function choose(w: World, own: Entity[], school: Entity, project: Project, spare
     const priority = need(dot, course)
     if (!priority) continue
     const travel = walkingSeconds(w, dot, school)
-    candidates.push({ dot, course, travel, ...priority })
+    candidates.push({ dot, course: priority.elective ?? course, travel, ...priority })
   }
   return candidates.sort((a, b) =>
     a.priority - b.priority || (a.gap ?? a.dot.level) - (b.gap ?? b.dot.level) || a.travel - b.travel,

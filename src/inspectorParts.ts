@@ -69,9 +69,9 @@ export const description: Record<string, string> = {
   hall: 'Two scientists can collaborate on one project or pursue separate discoveries.',
   station: 'Train military dots for patrols and expeditions to ruins.',
   storehouse: 'Holds 160 items. Dedicate it to one resource for 240 slots.',
-  workerSchool: 'Train builders and tradespeople. All roles can study energy and sleep here.',
+  workerSchool: 'Train builders and tradespeople. Workers, scientists and military dots can study energy and sleep here.',
   university: 'Train scientists to lead higher-level research.',
-  faithSchool: 'Train worshippers to restore more mana and lead advanced blessings.',
+  faithSchool: 'Train worshippers to lead advanced blessings. Ponder at the Temple to unlock classes, including energy and sleep, and improve every Faith School.',
 }
 
 export function energyMeter(d: Entity) {

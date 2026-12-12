@@ -78,6 +78,12 @@ async function play(width, height, phone) {
     await press('Undo')
     await button('Bump in school queue').waitFor()
     await press('Ponder upgrades')
+    await page.getByText('Divine Reservoir I', { exact: true }).waitFor()
+    await press('Faith School')
+    await page.getByText('Devotion I', { exact: true }).waitFor()
+    await page.getByText('Sacred Halls I', { exact: true }).waitFor()
+    await fits()
+    await press('Blessings & spells')
     await press('Ponder')
     await press('Close')
     await press('God cargo')
@@ -178,7 +184,11 @@ async function play(width, height, phone) {
       })
       await press('Resume')
     }
+    // Resume the final second of the Temple's automatic project countdown.
+    temple.autoProjectAt = world.tick + 20
     await importFixture()
+    delete temple.autoProjectAt
+    await page.locator('#notice').filter({ hasText: 'Temple automatically started Devotion I' }).waitFor()
     await press('Science')
     const allHalls = button('All halls · 2')
     await allHalls.click()
@@ -301,6 +311,9 @@ async function play(width, height, phone) {
     assert.equal(await toggle.getAttribute('aria-checked'), 'true')
     await toggle.click()
     assert.equal(await toggle.getAttribute('aria-checked'), 'false')
+    await press('Ponder upgrades')
+    await page.getByText('Sacred Instruction I', { exact: true }).waitFor()
+    assert.equal(await button('Research upgrades').count(), 0)
     await fits()
     await press('Close')
     await press('Population')

@@ -10,6 +10,7 @@ import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
 import { adjacentBlueprint } from './industryPanels'
+import { projectNotice } from './projectPanels'
 import { createWorld, command, step } from './sim'
 import {
   initArchive,
@@ -55,10 +56,14 @@ let mapping = '',
   previousSpeed = 1
 const note = document.getElementById('notice')!,
   app = document.getElementById('app')!
-function notify(text: string) {
+function notify(text: string, automatic = false) {
+  note.classList.toggle('auto-project', automatic)
   clearTimeout(timeout)
   note.textContent = text
-  timeout = window.setTimeout(() => (note.textContent = ''), 3200)
+  timeout = window.setTimeout(() => {
+    note.textContent = ''
+    note.classList.remove('auto-project')
+  }, 3200)
 }
 function update() {
   const html = markup(s)
@@ -879,8 +884,11 @@ function advance(w: World) {
   const event = w.events[0]
   if (event && event.id !== latest) {
     latest = event.id
-    cue(event.kind)
-    notify(event.text)
+    const automatic = projectNotice(w)
+    cue(automatic ? 'alert' : event.kind)
+    // At fast speeds a routine event can follow in the same rendered frame.
+    if (automatic || !note.classList.contains('auto-project'))
+      notify(automatic || event.text, !!automatic)
   }
 }
 let frameTime = 0,

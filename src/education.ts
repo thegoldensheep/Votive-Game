@@ -3,6 +3,9 @@ import { buildings, numerals, prayerSeats, schools } from './data'
 import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
 import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
+import {
+  faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
+} from './faith'
 
 export const courses: Record<string, string> = {
   level: 'Role training',
@@ -12,14 +15,18 @@ export const courses: Record<string, string> = {
   energy: 'Energy reserves',
   sleep: 'Efficient sleep',
   infinite: 'Infinite energy · no sleep needed',
+  ...faithNames,
 }
 
 export const energyCourses = ['energy', 'sleep', 'infinite']
+export const workerCourses = Object.keys(courses).filter((course) => !isFaithCourse(course))
+export const faithSchoolCourses = ['level', ...faithCourses, ...energyCourses]
 export const isEnergyCourse = (course: string) => energyCourses.includes(course)
 export const canAttend = (dot: Entity, school: Entity) =>
-  school.type === 'workerSchool' || schools[school.type] === dot.dotType
+  (school.type === 'workerSchool' && dot.dotType !== 'faith') || schools[school.type] === dot.dotType
 
 export function courseName(dot: Entity, course: string) {
+  if (isFaithCourse(course)) return faithClassName(course, Math.min(3, (dot.faithRanks?.[course] ?? 0) + 1))
   if (course === 'energy' || course === 'sleep') {
     const energy = course === 'energy'
     const rank = Math.min(2, ((energy ? dot.energyRank : dot.sleepRank) ?? 0) + 1)
@@ -39,7 +46,7 @@ export function specialistType(e: Entity): DotType | undefined {
 
 export function slots(w: World, e: Entity) {
   if (!specialistType(e) || e.dead || e.owner !== 'p' || !e.built) return 0
-  if (schools[e.type]) return [1, 2, 4][e.improvements?.seats ?? 0] + Number(w.factions.p.gift === 'scholar')
+  if (schools[e.type]) return schoolSeats(w, e)
   if (e.type === 'temple') return prayerSeats[w.factions.p.levels.seats ?? 0]
   if (e.type === 'station') return buildings.station.slots + 2 * (e.improvements?.garrison ?? 0)
   return buildings[e.type].slots
@@ -48,7 +55,9 @@ export function slots(w: World, e: Entity) {
 export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'level') {
   if (!schools[school.type] || !slots(w, school)) return 'Choose a completed school'
   if (isEnergyCourse(course)) {
-    if (school.type !== 'workerSchool') return 'Choose a Worker Training School'
+    if (dot.dotType === 'faith') {
+      if (school.type !== 'faithSchool') return 'Choose a Faith School'
+    } else if (school.type !== 'workerSchool') return 'Choose a Worker Training School'
   } else if (dot.dotType !== schools[school.type]) return 'Only ' + schools[school.type] + ' dots can take this course'
   if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
   if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
@@ -56,15 +65,29 @@ export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'l
   return courseIssue(w.factions.p, dot, course)
 }
 
+function teachingIssue(f: Faction, dot: Entity, course: string, rank: number) {
+  if (dot.dotType !== 'faith' || (f.levels[faithTeaching(course)] ?? 0) > rank) return ''
+  const tier = course === 'infinite' ? '' : ' ' + numerals[rank]
+  return 'Ponder ' + courses[course].split(' · ')[0] + tier + ' at the Temple first'
+}
+
 export function courseIssue(f: Faction, dot: Entity, course: string) {
+  if (isFaithCourse(course)) {
+    if (dot.dotType !== 'faith') return 'Only faith dots can take this course'
+    const rank = dot.faithRanks?.[course] ?? 0
+    if (rank >= 3) return 'Maximum tier reached'
+    if (rank === 2 && f.age < 2) return 'Reach Age II for tier III'
+    return teachingIssue(f, dot, course, rank)
+  }
   if (course === 'energy' || course === 'sleep') {
     const rank = (course === 'energy' ? dot.energyRank : dot.sleepRank) ?? 0
     if (rank >= 2) return 'Maximum tier reached'
-    return rank >= f.age ? 'Reach Age II for tier II' : ''
+    return rank >= f.age ? 'Reach Age II for tier II' : teachingIssue(f, dot, course, rank)
   }
   if (course === 'infinite') {
     if (dot.infinite) return 'Course completed'
-    return dot.energyRank === 2 && dot.sleepRank === 2 ? '' : 'Complete Energy reserves II and Efficient sleep II'
+    if (dot.energyRank !== 2 || dot.sleepRank !== 2) return 'Complete Energy reserves II and Efficient sleep II'
+    return teachingIssue(f, dot, course, 0)
   }
   if (course === 'level') {
     if (dot.dotType === 'military') return 'No military role course'
@@ -82,6 +105,23 @@ export function nextEnergyCourse(f: Faction, dot: Entity) {
   return energyCourses.find((course) => !courseIssue(f, dot, course))
 }
 
+// Compare all available first tiers before any second tier, then follow
+// the Faith School's course order. Infinite energy is a final-tier course.
+export function faithLessonOrder(dot: Entity, course: string) {
+  const rank = isFaithCourse(course) ? dot.faithRanks?.[course] :
+    course === 'energy' ? dot.energyRank : course === 'sleep' ? dot.sleepRank : 2
+  return (rank ?? 0) * faithSchoolCourses.length + faithSchoolCourses.indexOf(course)
+}
+
+export function nextFaithLesson(f: Faction, dot: Entity) {
+  let best: string | undefined
+  for (const course of faithSchoolCourses) {
+    if (course === 'level' || courseIssue(f, dot, course)) continue
+    if (!best || faithLessonOrder(dot, course) < faithLessonOrder(dot, best)) best = course
+  }
+  return best
+}
+
 // A bump can be placed before the first school exists. Never discard a
 // paused course when picking a lesson for an explicitly queued student.
 export function nextCourse(w: World, dot: Entity) {
@@ -90,6 +130,7 @@ export function nextCourse(w: World, dot: Entity) {
   if (dot.post && schools[w.entities[dot.post].type]) return
   if (dot.training) return dot.training.course
   if (!courseIssue(f, dot, 'level')) return 'level'
+  if (dot.dotType === 'faith') return nextFaithLesson(f, dot)
   if (dot.dotType === 'worker') {
     const trade = workerTrade(dot.task) ?? dot.lastTrade ?? 'hauling'
     const lesson = [trade, 'craft', 'mining', 'hauling'].find((course) => !courseIssue(f, dot, course))
@@ -99,7 +140,7 @@ export function nextCourse(w: World, dot: Entity) {
 }
 
 export function queueRole(dot: Entity, course?: string) {
-  if (course) return isEnergyCourse(course) ? 'worker' : dot.dotType
+  if (course) return isEnergyCourse(course) && dot.dotType !== 'faith' ? 'worker' : dot.dotType
 }
 
 export const canEnroll = (dot: Entity) => !unavailable(dot) && !dot.inBattle && !dot.patrol && !dot.returningHome
@@ -138,17 +179,17 @@ export function schoolOrder(w: World, f: Faction, action: string, p: any) {
 }
 
 function baseSeconds(dot: Entity, course: string) {
+  if (isFaithCourse(course)) return [60, 120, 240][dot.faithRanks?.[course] ?? 0] ?? 0
   if (course === 'energy') return dot.energyRank ? 240 : 120
   if (course === 'sleep') return dot.sleepRank ? 240 : 120
   if (course === 'infinite') return 480
   return course === 'level' ? ([90, 240, 480][dot.level - 1] ?? 0) : 120
 }
 
-// Twelve progress units per tick represents 100%, 80% and 60% durations exactly.
-// A school upgrade applies to remaining study only, even mid-course.
+// Keep the original twelve units per tick so an upgrade affects only remaining study.
 export const trainingTicks = (dot: Entity, course = 'level') => baseSeconds(dot, course) * 20 * 12
-export const trainingSeconds = (dot: Entity, school: Entity, course = 'level') =>
-  baseSeconds(dot, course) * [1, 0.8, 0.6][school.improvements?.tuition ?? 0]
+export const trainingSeconds = (dot: Entity, school: Entity, course = 'level', w?: World) =>
+  baseSeconds(dot, course) * (100 - (w ? schoolReduction(w, school) : 20 * (school.improvements?.tuition ?? 0))) / 100
 export const trainingFraction = (dot: Entity) =>
   dot.training ? dot.training.progress / trainingTicks(dot, dot.training.course) : 0
 
@@ -247,12 +288,17 @@ export function staff(w: World, f: Faction, action: string, p: any) {
 
 function study(w: World, dot: Entity, school: Entity) {
   const lesson = dot.training!
-  lesson.progress += [12, 15, 20][school.improvements?.tuition ?? 0]
-  if (lesson.progress < trainingTicks(dot, lesson.course)) return
+  lesson.progress += 1200 / (100 - schoolReduction(w, school))
+  // Pondered speed bonuses yield fractional units. Avoid a rounding-only extra tick.
+  if (lesson.progress + 1e-6 < trainingTicks(dot, lesson.course)) return
   let result: string
   if (lesson.course === 'level') {
     dot.level++
     result = 'Reached ' + dot.dotType + ' level ' + numerals[dot.level - 1]
+  } else if (isFaithCourse(lesson.course)) {
+    result = 'Completed ' + courseName(dot, lesson.course)
+    dot.faithRanks ??= {}
+    dot.faithRanks[lesson.course] = (dot.faithRanks[lesson.course] ?? 0) + 1
   } else if (isEnergyCourse(lesson.course)) {
     result = 'Completed ' + courseName(dot, lesson.course)
     if (lesson.course === 'energy') {

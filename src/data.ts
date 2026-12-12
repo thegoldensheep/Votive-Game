@@ -107,17 +107,17 @@ export const spawnIron = 2,
   serviceRadius = 300
 
 export const divineWork = {
-  flightPerSecond: 0.5,
-  constructionPerSecond: 1,
-  miningPerUnit: 1,
-  transfer: 1,
-  survey: 3,
+  flightPerSecond: 1,
+  constructionPerSecond: 1.5,
+  miningPerUnit: 1.25,
+  transfer: 1.5,
+  survey: 4,
   surveySeconds: 2,
   miningRate: 2,
   constructionRate: 4,
   speed: 125,
   capacity: 24,
-  recovery: 65,
+  recovery: 80,
   moveHoldSeconds: 15,
 }
 export const miningTech: Partial<Record<Good, string>> = {

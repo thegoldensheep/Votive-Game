@@ -15,6 +15,7 @@ export function options(b: Entity) {
   if (b.type === 'house') return ['houses']
   if (b.type === 'station') return ['garrison']
   if (b.type === 'hall') return ['industrial', 'military']
+  if (b.type === 'faithSchool') return []
   if (Object.hasOwn(schools, b.type)) return ['seats', 'tuition']
   if (isPlant(b)) return b.type === 'ironPlant' ? ['speed', 'yield', 'transmute'] : ['speed', 'yield']
   return []

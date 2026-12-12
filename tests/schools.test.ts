@@ -73,6 +73,7 @@ it('keeps FIFO bumps per role before construction, without displacing existing s
 
 it('removes bumps only on successful admission or conversion, and rejects invalid candidates', () => {
   const { w, f, temple, dot, building, bump } = settlement()
+  f.levels.faithEnergy = 1
   const a = dot(), b = dot()
   for (const d of [dot('military'), Object.assign(dot('faith'), { level: 2 })]) {
     expect(bump(d)).toBe('')

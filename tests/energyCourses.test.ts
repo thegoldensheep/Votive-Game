@@ -88,16 +88,23 @@ it.each(['faith', 'scientist', 'military'] as const)('teaches %s dots without gr
   const { w, f, build, dot, school, enroll } = settlement()
   const post = role === 'faith' ? w.entities[f.temple] : build(role === 'scientist' ? 'hall' : 'station')
   const d = dot(role, post)
+  const academy = role === 'faith' ? build('faithSchool') : school
+  const studySleep = () => command(w, 'assign', { actor: d.id, target: academy.id, course: 'sleep' })
+  if (role === 'faith') {
+    expect(enroll(d, 'sleep')).toMatch(/Faith School/)
+    expect(studySleep()).toMatch(/Ponder/)
+    f.levels.faithSleep = 1
+  }
   if (role === 'scientist') d.override = 'copper'
-  expect(enrollment(w, school, d.id)).toContain('Efficient sleep I')
+  expect(enrollment(w, academy, d.id)).toContain('Efficient sleep I')
   expect(enroll(d, 'level')).toBeTruthy()
-  expect(enroll(d, 'sleep')).toBe('')
+  expect(studySleep()).toBe('')
   d.seated = true
   tickProgression(w)
   expect(manaRate(w) + scienceRate(w)).toBe(0)
   expect(ready(w, d)).toBeFalsy()
   expect(command(w, 'release', { actor: d.id })).toBe('')
-  expect(enroll(d, 'sleep')).toBe('')
+  expect(studySleep()).toBe('')
   expect(d.training?.progress).toBe(12)
   d.seated = true
   d.training!.progress = trainingTicks(d, 'sleep') - 12

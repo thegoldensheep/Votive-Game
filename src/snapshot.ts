@@ -1,5 +1,6 @@
 import type { Entity, World, Cost, Point, Task } from './model'
 import { buildings, goods, divineWork, products, processors, schools, studyCost } from './data'
+import { faithTeaching, isFaithCourse, manaCap } from './faith'
 import { science, faith, type Subject } from './curriculum'
 import {
   nextCourse, slots, specialistType, courses, courseIssue, isEnergyCourse, trainingTicks,
@@ -113,7 +114,8 @@ function checkBuilding(e: Entity) {
     e.branch === undefined || (e.type === 'hall' && ['industrial', 'military'].includes(e.branch)),
     'hall branch',
   )
-  const allowed = options(e)
+  // Legacy Faith Schools can retain and finish purchased local improvements.
+  const allowed = e.type === 'faithSchool' ? ['seats', 'tuition'] : options(e)
   if (e.improvements !== undefined)
     requireValid(
       e.built &&
@@ -288,7 +290,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     requireValid(['foreign', 'ruin'].includes(e.type), 'landmark')
   } else {
     requireValid(
-      e.owner === 'p' && (e.home === f.temple || (e.kind === 'dot' && w.revision === 1)),
+      e.owner === 'p' && (e.home === f.temple || (e.kind === 'dot' && w.revision !== undefined)),
       'home reference',
     )
     if (e.kind === 'god') requireValid(key === f.god && !e.dead, 'god')
@@ -310,6 +312,20 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
         natural(e.completedAt) && bounded(e.completedAt, e.born, w.tick),
       'house completion time',
     )
+  if (e.autoProjectAt !== undefined)
+    requireValid(
+      e.kind === 'building' && e.built && (e.type === 'hall' || key === f.temple) &&
+        natural(e.autoProjectAt) && e.autoProjectAt > w.tick && e.autoProjectAt <= w.tick + 600,
+      'automatic project timer',
+    )
+  if (e.faithRanks !== undefined)
+    requireValid(
+      w.revision === 2 && e.kind === 'dot' && e.dotType === 'faith' && record(e.faithRanks) &&
+        Object.entries(e.faithRanks).every(([course, n]) =>
+          isFaithCourse(course) && natural(n) && n > 0 && n <= (f.levels[course] ?? 0) &&
+          (n < 3 || f.age === 2)),
+      'faith training',
+    )
   if (e.autoAssign !== undefined)
     requireValid(e.kind === 'building' && schools[e.type] && optionalFlag(e.autoAssign), 'school automation')
   requireValid(optionalFlag(e.seated), 'seat status')
@@ -318,7 +334,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     requireValid(
       e.kind === 'dot' && id(e.post) && post &&
         (e.training && isEnergyCourse(e.training.course) && schools[post.type]
-          ? post.type === 'workerSchool'
+          ? post.type === (e.dotType === 'faith' && w.revision === 2 ? 'faithSchool' : 'workerSchool')
           : specialistType(post) === e.dotType),
       'post',
     )
@@ -340,7 +356,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
       e.kind === 'dot' &&
         e.dotType === 'worker' &&
         strings(e.courses) &&
-        e.courses.every((name) => Object.hasOwn(courses, name) && name !== 'level' && f.levels[name]) &&
+        e.courses.every((name) => Object.hasOwn(courses, name) && name !== 'level' && !isFaithCourse(name) && f.levels[name]) &&
         new Set(e.courses).size === e.courses.length,
       'completed courses',
     )
@@ -352,13 +368,15 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
         record(tr) &&
         string(tr.course) &&
         Object.hasOwn(courses, tr.course) &&
-        (!isEnergyCourse(tr.course) || w.revision === 1),
+        (!isEnergyCourse(tr.course) || w.revision !== undefined),
       'course',
     )
+    // Before revision 2 all energy classes followed the worker curriculum.
+    const legacyEnergy = w.revision === 1 && e.dotType === 'faith' && isEnergyCourse(tr.course)
     requireValid(
-      natural(tr.progress) &&
+      (e.dotType === 'faith' && w.revision === 2 ? Number.isFinite(tr.progress) && tr.progress >= 0 : natural(tr.progress)) &&
         tr.progress < trainingTicks(e, tr.course) &&
-        !courseIssue(f, e, tr.course),
+        !courseIssue(f, legacyEnergy ? { ...e, dotType: 'worker' } : e, tr.course),
       'course progress',
     )
     if (tr.reason !== undefined)
@@ -458,6 +476,28 @@ function migrateWork(w: World) {
   w.revision = 1
 }
 
+// Retain completed perks. An interrupted energy lesson gets its unlock and
+// keeps its exact progress, ready to resume at a Faith School.
+function migrateFaith(w: World) {
+  const f = w.factions.p
+  for (const d of Object.values(w.entities)) {
+    if (d.kind !== 'dot' || d.dotType !== 'faith' || !d.training || !isEnergyCourse(d.training.course)) continue
+    const course = d.training.course
+    const id = faithTeaching(course)
+    const rank = course === 'energy' ? d.energyRank : course === 'sleep' ? d.sleepRank : 0
+    f.levels[id] = Math.max(f.levels[id] ?? 0, (rank ?? 0) + 1)
+    if (d.post && w.entities[d.post].type === 'workerSchool') {
+      delete d.post
+      delete d.seat
+      d.seated = false
+      d.role = 'idle'
+      d.status = 'Resume training at a Faith School'
+    }
+  }
+  if (f.schoolQueue) f.schoolQueue = f.schoolQueue.filter((key) => nextCourse(w, w.entities[key]))
+  w.revision = 2
+}
+
 function checkHomes(w: World) {
   const occupants = new Map<string, number>()
   for (const e of Object.values(w.entities)) {
@@ -475,7 +515,7 @@ function checkHomes(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || w.revision === 1, 'unsupported world revision')
+  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2, 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -491,7 +531,6 @@ function checkWorld(w: World) {
       w.entities[f.god]?.kind === 'god',
     'temple or god',
   )
-  requireValid(bounded(f.charge, 0, 100) && bounded(f.kindling, 0, divineWork.recovery), 'mana')
   requireValid(
     typeof f.autoSpawn === 'boolean' &&
       (f.lastSpawn === null || (natural(f.lastSpawn) && f.lastSpawn <= w.tick)),
@@ -508,6 +547,7 @@ function checkWorld(w: World) {
     f.age === 1 ? f.gift === undefined : f.age === 2 && ['gates', 'scholar', 'alchemy'].includes(f.gift!),
     'age and divine gift',
   )
+  requireValid(bounded(f.charge, 0, manaCap(f)) && bounded(f.kindling, 0, divineWork.recovery), 'mana')
   checkDivine(w)
   const reserved = new Set<string>()
   const ids = new Set<string>()
@@ -520,7 +560,12 @@ function checkWorld(w: World) {
     requireValid(
       Array.isArray(f.schoolQueue) &&
         new Set(f.schoolQueue).size === f.schoolQueue.length &&
-        f.schoolQueue.every((key) => id(key) && w.entities[key] && nextCourse(w, w.entities[key])),
+        f.schoolQueue.every((key) => {
+          const d = w.entities[key]
+          return id(key) && d && (nextCourse(w, d) ||
+            (w.revision === 1 && d.kind === 'dot' && d.dotType === 'faith' && !d.dead &&
+              !(d.post && schools[w.entities[d.post].type]) && !d.infinite))
+        }),
       'school queue',
     )
   if (f.focus !== undefined)
@@ -582,6 +627,7 @@ function checkWorld(w: World) {
   for (const key of ids)
     if (/^e\d+$/.test(key)) requireValid(Number(key.slice(1)) <= w.serial, 'identifier sequence')
   if (w.revision === undefined) migrateWork(w)
+  if (w.revision === 1) migrateFaith(w)
   checkHomes(w)
 }
 

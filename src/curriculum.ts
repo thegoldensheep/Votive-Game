@@ -1,3 +1,4 @@
+import { faithCourses, faithEffect, faithNames, instruction, reservoirs, sacredHalls } from './faith'
 import type { Good } from './model'
 import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, workRates } from './data'
 
@@ -10,6 +11,7 @@ export interface Subject {
   branch: Branch
   requires?: string[]
   age?: number
+  ages?: number[]
   crystal?: Good
 }
 
@@ -122,8 +124,8 @@ export const science: Record<string, Subject> = {
     3,
   ),
   houses: industrial('Larger houses', 'Upgrade a house from 6 to 12 beds.', 1),
-  schoolSeats: industrial('Class capacity', (i) => 'Expand a school to ' + 2 ** i + ' base seats.'),
-  tuition: industrial('Faster training', (i) => 'Reduce training times at a school by ' + 20 * i + '%.'),
+  schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School or Scientist University to ' + 2 ** i + ' base seats.'),
+  tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + 20 * i + '%.'),
   craft: industrial('Masonry', 'Offer a permanent +25% construction course at Worker Training Schools.', 1),
   mining: industrial('Prospecting', 'Offer a permanent +25% mining course at Worker Training Schools.', 1),
   hauling: industrial(
@@ -167,6 +169,18 @@ function spell(level: number, crystal?: Good): Subject {
   }
 }
 
+function teaching(name: string, effect: (rank: number) => string, energy = false): Subject {
+  return {
+    name,
+    description: (rank) => 'Teach at the Faith School · ' + effect(rank) + '.',
+    branch: 'faith',
+    requires: ['revelation'],
+    costs: (energy ? [120, 300] : [120, 300, 720]).map(studyCost),
+    levels: energy ? [1, 2] : [1, 2, 3],
+    ages: energy ? [1, 2] : undefined,
+  }
+}
+
 export const faith: Record<string, Subject> = {
   revelation: spell(1),
   rite: {
@@ -177,6 +191,26 @@ export const faith: Record<string, Subject> = {
   gate: spell(2),
   spawn: prayer('Divine creation', (i) => cooldowns[i] + 's between dot spawns.'),
   seats: prayer('Prayer seats', (i) => prayerSeats[i] + ' seats in the temple.'),
+  reservoir: prayer('Divine Reservoir', (i) => 'Raise God’s maximum mana to ' + reservoirs[i] + '.'),
+  sacredHalls: {
+    ...prayer('Sacred Halls', (i) => sacredHalls[i] + ' base seats in every Faith School.'),
+    requires: ['revelation'],
+  },
+  instruction: {
+    ...prayer('Sacred Instruction', (i) => instruction[i] + '% shorter classes at every Faith School.'),
+    requires: ['revelation'],
+  },
+  ...Object.fromEntries(faithCourses.map((id) => [id, teaching(faithNames[id], (i) => faithEffect(id, i))])),
+  faithEnergy: teaching('Energy Reserves', (i) => [450, 600][i - 1] + 's of activity', true),
+  faithSleep: teaching('Efficient Sleep', (i) => [45, 30][i - 1] + 's of sleep', true),
+  faithInfinite: {
+    name: 'Infinite Energy',
+    description: 'Teach faith dots to work without sleep after mastering both energy classes.',
+    branch: 'faith',
+    requires: ['revelation'],
+    costs: [studyCost(1440)],
+    levels: [3],
+  },
   fleetfoot: spell(3, 'Lime'),
   haste: spell(3, 'Orange'),
   bolt: spell(3, 'Purple'),

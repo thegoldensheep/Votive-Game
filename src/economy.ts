@@ -255,18 +255,34 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
   return ''
 }
 
+// HUD only. Sum the continuous costs paid this tick, including work begun on arrival.
+const drain = new WeakMap<World, number>()
+export function godDrain(w: World): number {
+  return drain.get(w) ?? 0
+}
+
+function payRate(w: World, u: Entity, perSecond: number, starter: boolean) {
+  if (!isGod(u)) return true
+  if (!pay(w, u, perSecond / 20, starter)) return false
+  drain.set(w, godDrain(w) + perSecond)
+  return true
+}
+
 // Recovery covers the first iron processor and birth, but cannot fund unrelated jobs.
 function pay(w: World, u: Entity, amount: number, starter = false) {
   if (!isGod(u)) return true
   const f = w.factions.p
-  if (f.charge + (starter ? f.kindling : 0) < amount) {
+  // Keep mixed payments and the last affordable work tick exact.
+  const charge = Math.round(f.charge * 40)
+  const reserve = Math.round(f.kindling * 40)
+  const cost = Math.round(amount * 40)
+  if (charge + (starter ? reserve : 0) < cost) {
     u.status = canRekindle(w) ? 'Low mana · rekindle at the temple' : 'Low mana · assign a dot to prayer'
     return false
   }
-  // As in prayer accrual, all costs align to exact fortieths of a mana point.
-  const fromCharge = Math.min(f.charge, amount)
-  f.charge = Math.round((f.charge - fromCharge) * 40) / 40
-  f.kindling = Math.round((f.kindling - (amount - fromCharge)) * 40) / 40
+  const fromCharge = Math.min(charge, cost)
+  f.charge = (charge - fromCharge) / 40
+  f.kindling = (reserve - (cost - fromCharge)) / 40
   return true
 }
 
@@ -275,7 +291,7 @@ function travel(w: World, u: Entity, target: Point, range: number, starter = fal
   // Waiting for stock, holding position and unloading before school are free.
   if (!isGod(u) && u.task) useEnergy(u)
   if (dist(u, target) <= range + 0.0001) return true
-  if (!pay(w, u, divineWork.flightPerSecond * seconds, starter)) return false
+  if (!payRate(w, u, divineWork.flightPerSecond, starter)) return false
   const speed = isGod(u) ? divineWork.speed : 55 * speeds[w.factions.p.levels.movement ?? 0]
   return isGod(u) ? move(u, target, speed, range) : travelUnit(w, u, target, speed, range)
 }
@@ -366,10 +382,12 @@ export function unload(w: World, u: Entity, b = delivery(w, u)): boolean {
 function survey(w: World, u: Entity, e: Entity, t: Task) {
   if (!isGod(u) || canSurvey(w, e)) return finish(u)
   const starter = starterOre(w, u, e)
+  u.status = 'Approaching ' + e.name
   if (!travel(w, u, e, e.r + 30, starter)) return
+  if (!payRate(w, u, divineWork.survey / divineWork.surveySeconds, starter)) return
   t.progress = Math.min(divineWork.surveySeconds, (t.progress ?? 0) + seconds)
   u.status = 'Surveying ' + e.name
-  if (t.progress < divineWork.surveySeconds || !pay(w, u, divineWork.survey, starter)) return
+  if (t.progress < divineWork.surveySeconds) return
   e.surveyed = true
   log(w, e.name + ' surveyed', e.id, 'discover')
   finish(u, 'Survey complete')
@@ -397,12 +415,12 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   const starter = starterOre(w, u, e)
   u.status = 'Mining ' + goods[g]
   if (!dock(w, u, e, starter)) return
+  if (!payRate(w, u, divineWork.miningPerUnit * divineWork.miningRate, starter)) return
   const progress = (t.progress ?? 0) + seconds * workRate(w, u, 'mining')
   if (progress < 1 - 1e-9) {
     t.progress = progress
     return
   }
-  if (!pay(w, u, divineWork.miningPerUnit, starter)) return
   t.progress = Math.max(0, progress - 1)
   e.stock--
   u.inv[g] = (u.inv[g] ?? 0) + 1
@@ -424,6 +442,7 @@ function drive(w: World, u: Entity, t: Task) {
       break
     }
     case 'move':
+      u.status = 'Moving'
       if (travel(w, u, { x: t.x!, y: t.y! }, 0)) {
         const hold: Task = { kind: 'hold', manual: true }
         if (isGod(u)) hold.resumeAt = w.tick + divineWork.moveHoldSeconds * 20
@@ -446,6 +465,7 @@ function drive(w: World, u: Entity, t: Task) {
 }
 
 export function tickEconomy(w: World) {
+  drain.set(w, 0)
   const own = live(w, 'p')
   const places = own.filter(operational)
   tickProduction(w, places)
@@ -511,7 +531,7 @@ export function constructionCrew(w: World, b: Entity) {
   const god = w.entities[f.god]
   const mana = f.charge + (b.type === 'ironPlant' && !b.built && opening(w, god) ? f.kindling : 0)
   const divine =
-    (level === 1 || workers.length > 0) && assistingAt(god, b) && mana >= divineWork.constructionPerSecond * seconds
+    (level === 1 || workers.length > 0) && assistingAt(god, b) && mana >= divineWork.constructionPerSecond / 20
   const rate = workers.reduce((n, u) => n + workRate(w, u, 'craft'), divine ? divineWork.constructionRate : 0)
   return { count: workers.length, divine, rate, eta: rate ? Math.ceil((siteTime(b) - b.work) / rate - 1e-9) : null }
 }
@@ -529,7 +549,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
       u.status = 'Waiting for a level ' + level + ' worker'
       return
     }
-    if (!pay(w, u, divineWork.constructionPerSecond * seconds, starter)) return
+    if (!payRate(w, u, divineWork.constructionPerSecond, starter)) return
     b.status = 'Under construction'
     const duration = siteTime(b)
     if (!isGod(u)) u.lastTrade = 'craft'
@@ -599,6 +619,9 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   const free = capacity(w, u) - total(u.inv)
   const solo = crew.length === 1
   const starter = opening(w, u)
+  // Don't discard a partially paid unit when the automatic planner sees
+  // a depleted mana bar. Resume it before deciding on the next load.
+  if (u.task?.kind === 'mine' && u.task.progress && f.charge < spawnMana) return
   // Avoid claiming a delivery a worker can finish for free when mana runs low.
   if (!solo && f.charge < spawnMana) {
     if (u.task) finish(u)
@@ -676,7 +699,8 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
     if (free && source)
       return assign(u, { kind: 'unload', target: b.id, source: source.id, good: input, reason }, 'Fetching ' + goods[input])
     const firstBirth = starter && input === 'O' && (b.inv.O ?? 0) + ratio * (b.inv.Fe ?? 0) < load
-    const cost = (load - held) * divineWork.miningPerUnit + divineWork.transfer
+    const mined = u.task?.kind === 'mine' && w.entities[u.task.target!]?.type === input ? u.task.progress ?? 0 : 0
+    const cost = (load - held - mined) * divineWork.miningPerUnit + divineWork.transfer
     if ((firstBirth || f.charge >= cost + spawnMana) && gather(input, reason)) return
   }
   // Pre-blueprint saves may still need ore while the player places a site.
