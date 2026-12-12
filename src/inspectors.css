@@ -99,6 +99,21 @@
   color: var(--tone);
   border-color: var(--tone);
 }
+.school-queue {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.school-queue small {
+  color: var(--tone);
+  font-weight: 600;
+}
+.seat + .seat,
+.dock[data-panel='people'] .between + .between {
+  border-top: 1px solid var(--rule);
+  padding-top: 0.5rem;
+}
 .dock .plans {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));

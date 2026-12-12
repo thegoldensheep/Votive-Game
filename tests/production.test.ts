@@ -3,11 +3,12 @@ import { buildings } from '../src/data'
 import { siteCost, siteLevel, stored, spendStock, capacity } from '../src/economy'
 import { live, spawn, type Cost } from '../src/model'
 import { storageCapacity, recipe, room } from '../src/production'
-import { command, createWorld, step } from '../src/sim'
+import { command, step } from '../src/sim'
+import { worldWithoutConstruction } from './fixtures'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 
 function setup() {
-  const w = createWorld()
+  const w = worldWithoutConstruction()
   const f = w.factions.p
   f.autoSpawn = false // Keep output and cargo available for inventory assertions.
   command(w, 'hold')

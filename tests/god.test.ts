@@ -7,16 +7,20 @@ function setup() {
   const w = createWorld()
   const god = w.entities[w.factions.p.god]
   const iron = live(w).find((e) => e.type === 'O')!
-  const place = () => {
-    expect(command(w, 'build', { type: 'ironPlant', x: 57, y: 13 })).toBe('')
-    return live(w, 'p').find((e) => e.type === 'ironPlant')!
-  }
-  return { w, god, iron, place }
+  const plant = live(w, 'p').find((e) => e.type === 'ironPlant')!
+  return { w, god, iron, plant }
 }
 
-it('needs only a placed processor to survey, build, resume mining, feed and spawn', () => {
-  const { w, god, iron, place } = setup()
-  const plant = place()
+// Stop on the exact tick the first construction load is mined.
+function collectFirstLoad(w: ReturnType<typeof createWorld>) {
+  const god = w.entities[w.factions.p.god]
+  for (let i = 0; i < 140 && god.inv.O !== 8; i++) step(w)
+  expect(god.inv.O).toBe(8)
+}
+
+it('surveys, builds, feeds the starting processor and spawns without any orders', () => {
+  const { w, god, iron, plant } = setup()
+  expect(plant).toMatchObject({ built: false, x: 57, y: 13, inv: {}, work: 0 })
   step(w, 11 * 20)
   expect(iron.surveyed).toBe(true)
   expect(plant.built).toBe(true)
@@ -30,11 +34,9 @@ it('needs only a placed processor to survey, build, resume mining, feed and spaw
 
 it('interrupts automatic mining for a site but honors a manual order on the same deposit', () => {
   for (const manual of [false, true]) {
-    const { w, god, iron, place } = setup()
-    step(w, 7 * 20)
-    expect(god.inv.O).toBeGreaterThanOrEqual(8)
+    const { w, god, iron, plant } = setup()
+    collectFirstLoad(w)
     if (manual) expect(command(w, 'mine', { target: iron.id })).toBe('')
-    const plant = place()
     step(w, 20)
     if (manual) {
       expect(god.task).toMatchObject({ kind: 'mine', manual: true })
@@ -49,9 +51,8 @@ it('interrupts automatic mining for a site but honors a manual order on the same
 })
 
 it('waits 15 seconds from arrival, including across a save, then resumes on the exact tick', () => {
-  const { w, god, place } = setup()
-  step(w, 7 * 20)
-  const site = place()
+  const { w, god, plant: site } = setup()
+  collectFirstLoad(w)
   expect(command(w, 'move', { x: -100, y: 50 })).toBe('')
   for (let i = 0; i < 60 && god.task?.kind === 'move'; i++) step(w)
   expect(god).toMatchObject({ x: -100, y: 50, task: { kind: 'hold' } })
@@ -104,8 +105,7 @@ it('does not build an advanced site alone or time out a worker’s move', () => 
 })
 
 it('keeps the next birth funded when the only worker goes to prayer and a hall is marked', () => {
-  const { w, place } = setup()
-  place()
+  const { w } = setup()
   step(w, 32 * 20)
   const dot = live(w, 'p').find((e) => e.kind === 'dot')!
   expect(command(w, 'assign', { actor: dot.id, target: w.factions.p.temple, confirm: true })).toBe('')
@@ -115,11 +115,10 @@ it('keeps the next birth funded when the only worker goes to prayer and a hall i
 })
 
 it('uses rekindled mana to start production from stored ore and spawn automatically', () => {
-  const { w, place } = setup()
+  const { w } = setup()
   const f = w.factions.p
   f.charge = 0
   w.entities[f.temple].inv.O = 16
-  place()
   expect(command(w, 'rekindle')).toBe('')
   step(w, 25 * 20)
   expect(population(w).dots).toBe(1)

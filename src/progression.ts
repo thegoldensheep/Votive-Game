@@ -1,6 +1,7 @@
 import { Entity, Faction, World, live, log } from './model'
 import { numerals, faithRates, ponderRates, scienceRates, goods } from './data'
-import { staff, tickStaff } from './education'
+import { schoolOrder, staff, tickStaff } from './education'
+import { tickSchools } from './admissions'
 import { faith, science, type Subject, type Branch } from './curriculum'
 import { spells } from './divine'
 import { spendStock, stored } from './production'
@@ -48,7 +49,7 @@ function prerequisite(f: Faction, id: string, def: Subject, age: number) {
   return missing ? 'Requires ' + label(missing) : ''
 }
 
-export function scientistProject(w: World, dot: Entity) {
+export function scientistProject(w: World, dot: Entity, skill = dot.level) {
   if (dot.dotType !== 'scientist' || !dot.post) return ''
   const hall = w.entities[dot.post]
   if (!isHall(hall)) return ''
@@ -57,7 +58,7 @@ export function scientistProject(w: World, dot: Entity) {
     if (!id || !Object.hasOwn(science, id)) continue
     const def = science[id]
     const { level, age } = requirement(f, id, def)
-    if (dot.level >= level && accepts(hall, def.branch) && !prerequisite(f, id, def, age)) return id
+    if (skill >= level && accepts(hall, def.branch) && !prerequisite(f, id, def, age)) return id
   }
   return ''
 }
@@ -188,6 +189,7 @@ function researchOrder(w: World, p: any) {
 }
 
 export function cmdProgression(w: World, f: Faction, a: string, p: any): string | undefined {
+  if (a === 'schoolAuto' || a === 'schoolQueue') return schoolOrder(w, f, a, p)
   if (a === 'assign' || a === 'release') return staff(w, f, a, p)
   if (a === 'research') return researchOrder(w, p)
   if (a === 'ponder') {
@@ -231,6 +233,7 @@ export function tickProgression(w: World) {
   const f = w.factions.p
   const own = live(w, f.id)
   tickStaff(w, own)
+  tickSchools(w, own, scientistProject)
   const { mana, research, ponder } = rates(w, own)
   if (mana) f.charge = Math.min(100, accrue(f.charge, mana))
   contribute(w, own, f.ponder, ponder)

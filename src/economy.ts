@@ -5,6 +5,7 @@ import {
   products,
   carries,
   goods,
+  schools,
   serviceRadius,
   spawnIron,
   spawnMana,
@@ -13,6 +14,7 @@ import {
 } from './data'
 import { travelUnit, consecrationRadius } from './divine'
 import { science } from './curriculum'
+import { godPriorities } from './focus'
 import { dist, live, log, move, spawn } from './model'
 import type { Entity, Faction, Good, Point, Task, World } from './model'
 import {
@@ -115,7 +117,15 @@ export function canRekindle(w: World) {
   )
 }
 
+export function workerTrade(task?: Task): Entity['lastTrade'] {
+  if (task?.kind === 'mine') return 'mining'
+  if (task?.kind === 'assist') return task.good || task.source ? 'hauling' : 'craft'
+  if (task?.kind === 'unload') return 'hauling'
+}
+
 function assign(u: Entity, task: Task, status: string) {
+  // Retain the worker's duty across idle time and level training.
+  if (u.kind === 'dot') u.lastTrade = workerTrade(task) ?? u.lastTrade
   u.task = task
   u.status = status
 }
@@ -146,6 +156,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       owner: f.id,
       status: 'Waiting for materials',
     })
+    if (schools[p.type]) site.autoAssign = true
     if (p.type === 'faithSchool') delete f.consecration
     if (p.type === 'storehouse') {
       const index = live(w, f.id).filter((b) => b.type === 'storehouse').length
@@ -195,16 +206,20 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       if (!isGod(u)) return 'Only God can survey'
       const issue = canSurvey(w, target)
       if (issue) return issue
-      if (u.task?.kind === 'survey' && u.task.target === target.id) u.task.manual = true
-      else assign(u, { kind: 'survey', target: target.id, manual: true }, 'Approaching ' + target.name)
+      if (u.task?.kind === 'survey' && u.task.target === target.id) {
+        u.task.manual = true
+        delete u.task.reason
+      } else assign(u, { kind: 'survey', target: target.id, manual: true }, 'Approaching ' + target.name)
       break
     }
     case 'mine': {
       const issue = canMine(w, target)
       if (issue) return issue
       if (isGod(u) && total(u.inv) >= capacity(w, u)) return 'Hold full · deliver your cargo'
-      if (u.task?.kind === 'mine' && u.task.target === target.id) u.task.manual = true
-      else assign(u, { kind: 'mine', target: target.id, manual: true }, 'Mining ' + target.name)
+      if (u.task?.kind === 'mine' && u.task.target === target.id) {
+        u.task.manual = true
+        delete u.task.reason
+      } else assign(u, { kind: 'mine', target: target.id, manual: true }, 'Mining ' + target.name)
       break
     }
     case 'assist':
@@ -488,6 +503,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     if (!pay(w, u, divineWork.constructionPerSecond * seconds, starter)) return
     b.status = 'Under construction'
     const duration = siteTime(b)
+    if (!isGod(u)) u.lastTrade = 'craft'
     b.work += seconds * workRate(w, u, 'craft')
     if (b.work < duration - 1e-9) return
     b.work = duration
@@ -557,7 +573,7 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
     return
   }
 
-  const gather = (g: Good) => {
+  const gather = (g: Good, reason = '') => {
     if (!free || !products[g]) return false
     const tech = miningTech[g]
     if (tech && !f.levels[tech]) return false
@@ -568,57 +584,73 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
     const e = deposits[0]
     if (!e) return false
     if (u.task?.target !== e.id)
-      assign(u, { kind: e.surveyed ? 'mine' : 'survey', target: e.id }, 'Approaching ' + e.name)
+      assign(u, { kind: e.surveyed ? 'mine' : 'survey', target: e.id, reason }, 'Approaching ' + e.name)
+    else u.task.reason = reason
     return true
   }
 
-  const build = sites.find((b) => ready(b) && (siteLevel(b) === 1 || hasBuilder(crew, b)))
-  if (build) return assign(u, { kind: 'assist', target: build.id }, 'Building ' + build.name)
-
-  // Use cargo and stock before mining. Collect a load for the site instead of
-  // flying back for every single unit, and respect incoming worker deliveries.
-  for (const b of sites) {
-    for (const g of contents(siteCost(b))) {
-      const need = needs(b, g)
-      if (!need || crew.some((d) => d !== u && d.task?.target === b.id && d.task.good === g)) continue
-      // Leave the first two ingots for a worker, including after the only
-      // worker takes a permanent post. A full settlement still needs housing.
-      if (solo && f.autoSpawn && g === 'Fe') {
-        const { dots, beds } = population(w)
-        if (dots < beds) continue
-      }
-      const held = u.inv[g] ?? 0
-      const source = places.find((s) => available(s, g))
-      if (held && (held >= need || !free || source || !products[g]))
-        return assign(u, { kind: 'assist', target: b.id, good: g }, 'Supplying ' + b.name)
-      if (free && source)
-        return assign(u, { kind: 'assist', target: b.id, source: source.id, good: g }, 'Fetching ' + goods[g])
-      if (gather(g)) return
-    }
-  }
-
-  // Bootstrap the settlement even if the first dot goes straight to prayer.
-  // Once workers are available they can keep the processors fed without mana.
   const plants = places.filter(isPlant)
-  if (starter && !plants.some((b) => b.type === 'ironPlant')) {
-    const ore = (u.inv.O ?? 0) + (temple(w).inv.O ?? 0)
-    if (ore < buildings.ironPlant.cost.O! + 4 * spawnIron && gather('O')) return
-  }
-  for (const b of plants) {
+  const { dots, beds } = population(w)
+  const needBirth = solo && f.autoSpawn && dots < beds
+  const claimed = (b: Entity, g: Good) =>
+    crew.some((d) => d !== u && d.task?.target === b.id && d.task.good === g)
+  const sourceFor = (g: Good) =>
+    places.find((s) => available(s, g) && !crew.some((d) => d.task?.source === s.id && d.task.good === g))
+
+  for (const goal of godPriorities(w, sites, plants, starter, needBirth)) {
+    const { building: b, reason } = goal
+    if (!goal.feed) {
+      if (ready(b)) {
+        if (siteLevel(b) === 1 || hasBuilder(crew, b))
+          return assign(u, { kind: 'assist', target: b.id, reason }, 'Building ' + b.name)
+        continue
+      }
+      // Use cargo and stock before mining. Leave iron for a replacement
+      // worker if the only available worker has taken a permanent post.
+      for (const g of contents(siteCost(b))) {
+        const need = needs(b, g)
+        if (!need || claimed(b, g) || (needBirth && g === 'Fe')) continue
+        const held = u.inv[g] ?? 0
+        const source = sourceFor(g)
+        if (held && (held >= need || !free || source || !products[g]))
+          return assign(u, { kind: 'assist', target: b.id, good: g, reason }, 'Supplying ' + b.name)
+        if (free && source)
+          return assign(u, { kind: 'assist', target: b.id, source: source.id, good: g, reason }, 'Fetching ' + goods[g])
+        if (gather(g, reason)) return
+      }
+      continue
+    }
+
     const { input, output, ratio } = recipe(b)
     const space = room(b, input)
-    if (!space || !products[input] || (b.inv[output] ?? 0) >= outputLimit) continue
+    if (!space || (b.inv[output] ?? 0) >= outputLimit || claimed(b, input)) continue
     const held = u.inv[input] ?? 0
     const load = ratio * spawnIron
-    if (held && (!solo || !free || held >= Math.min(space, load) || !u.task))
-      return assign(u, { kind: 'unload', target: b.id, good: input }, 'Delivering to ' + b.name)
-    if (!solo || space < load) continue
-    const source = places.find((s) => available(s, input))
+    if (held && (!free || held >= Math.min(space, load) || !u.task || (!solo && !reason)))
+      return assign(u, { kind: 'unload', target: b.id, good: input, reason }, 'Delivering to ' + b.name)
+    // With workers available, only intervene for a priority shortage. One
+    // batch in the machine or on its way is enough to let the crew handle it.
+    if (!solo) {
+      if (!reason) continue
+      const incoming = crew.reduce((sum, d) => {
+        if (isGod(d)) return sum
+        if (d.task?.kind === 'mine' && w.entities[d.task.target!]?.type === input)
+          return sum + capacity(w, d)
+        return d.task ? sum : sum + (d.inv[input] ?? 0)
+      }, 0)
+      if ((b.inv[input] ?? 0) + incoming >= ratio) continue
+    } else if (space < load) continue
+    const source = sourceFor(input)
     if (free && source)
-      return assign(u, { kind: 'unload', target: b.id, source: source.id, good: input }, 'Fetching ' + goods[input])
+      return assign(u, { kind: 'unload', target: b.id, source: source.id, good: input, reason }, 'Fetching ' + goods[input])
     const firstBirth = starter && input === 'O' && (b.inv.O ?? 0) + ratio * (b.inv.Fe ?? 0) < load
     const cost = (load - held) * divineWork.miningPerUnit + divineWork.transfer
-    if ((firstBirth || f.charge >= cost + spawnMana) && gather(input)) return
+    if ((firstBirth || f.charge >= cost + spawnMana) && gather(input, reason)) return
+  }
+  // Pre-blueprint saves may still need ore while the player places a site.
+  if (starter && !plants.some((b) => b.type === 'ironPlant') && !sites.some((b) => b.type === 'ironPlant')) {
+    const ore = (u.inv.O ?? 0) + (temple(w).inv.O ?? 0)
+    if (ore < buildings.ironPlant.cost.O! + 4 * spawnIron && gather('O')) return
   }
   if (u.task) finish(u)
   if (!free && sites.length) {

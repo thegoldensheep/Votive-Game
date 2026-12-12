@@ -26,9 +26,11 @@ export interface Task {
   returning?: boolean
   manual?: boolean
   resumeAt?: number
+  reason?: string
 }
 export interface Training {
   course: string
+  reason?: string
   progress: number
   post?: ID
   seat?: number
@@ -61,7 +63,9 @@ export interface Entity extends Point {
   work: number
 
   // Education and local research assignments
+  autoAssign?: boolean
   courses?: string[]
+  lastTrade?: 'mining' | 'craft' | 'hauling'
   training?: Training
   branch?: 'industrial' | 'military'
   project?: string
@@ -106,6 +110,9 @@ export interface Faction {
   charge: number
   kindling: number
   autoSpawn: boolean
+  schoolQueue?: ID[]
+  faithPromptDone?: boolean
+  focus?: { key: string; tick: number }[]
   lastSpawn: number | null
   levels: Record<string, number>
   autoIce?: boolean

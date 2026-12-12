@@ -10,6 +10,7 @@ import { buildings, spawnIron, spawnMana } from './data'
 import { stored } from './production'
 import { canRekindle, placement, capacity } from './economy'
 import { manaRate, projects } from './progression'
+import { faithCandidate } from './faithPrompt'
 import {
   inspect,
   inspectorTitles,
@@ -115,6 +116,7 @@ export interface View {
   picks?: string[]
   party?: string[]
   candidate?: string
+  faithOffer?: string
   seat?: number
   stack: { fields: Record<string, unknown>; scroll: number; open: boolean[] }[]
   plans: { type: string; p: Record<string, any> }[]
@@ -137,22 +139,23 @@ export interface Session {
 }
 
 const guide = `<h3>Age I · First Light</h3>
-<p>Choose <strong>Build → Place Iron Processor</strong> and put it near the iron deposit. God surveys and mines nearby iron, builds the processor with eight ore, then returns to mining and feeds the plant.</p>
+<p>You start with an <strong>Iron Processor</strong> blueprint near the temple. God automatically surveys the iron deposit, mines eight ore, builds the processor and returns to mining to supply it.</p>
 <p>The processor turns four ore into one ingot every eight seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
 <h3>Build a community</h3>
-<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. God helps build new sites as you place them.</p>
+<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If you run out of mana without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity from 160 to 240. Ore and ingots are separate items.</p>
 <h3>Unlock copper</h3>
 <p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
 <h3>Prepare for Ascension</h3>
-<p>Send dots to school for one level at a time. Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Assign junior scientists a fallback project while others study advanced topics.</p>
+<p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
+<p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Assign junior scientists a fallback project while others study advanced topics.</p>
 <p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open the temple’s Ascension checklist to track your next milestones and choose a permanent gift.</p>
 <h3>Age II · Awakening</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
 <p>Send patrols to explore. Find known ruins under Focus. Ruin guardians remain peaceful until challenged. Send up to four military dots, cast spells and retreat if needed. Injured dots recover at the temple.</p>
 <h3>Navigate</h3>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
-<p>God follows your orders first, then resumes automatic work. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
+<p>God follows your orders first, then helps with your recent projects and work needed for Ascension. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
 <p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement.</p>`
 
 const titles: Record<string, string> = {
@@ -317,6 +320,8 @@ function hint(w: World) {
   }
   if (!own.some((d) => d.dotType === 'faith' && d.post))
     return target('Triangle', 'Assign a dot to prayer', f.temple)
+  if (f.autoSpawn && status.autoBlocked === 'Iron reserved for Ascension')
+    return go('Star', status.autoBlocked, 'ages')
   if (f.autoSpawn && status.autoBlocked) return go('Hammer', status.autoBlocked, 'buildings')
   const hall = own.find((b) => b.type === 'hall')
   if (!hall) return go('Hammer', 'Build a Science Hall', 'build')
@@ -343,6 +348,27 @@ function hint(w: World) {
     : go('Sparkles', 'Open spellbook', 'spells')
 }
 
+function prayerOffer(w: World, v: View) {
+  if (v.plans.some(({ type, p }) =>
+    type === 'faithPrompt' || type === 'dismissFaithPrompt' || (type === 'assign' && p.target === w.factions.p.temple)
+  )) return ''
+  const dot = faithCandidate(w, v.faithOffer)
+  v.faithOffer = dot?.id
+  if (!dot) return ''
+  const convert = dot.dotType === 'worker'
+  return `<section class="faith-prompt glass" id="prayer-${esc(dot.id)}" aria-labelledby="prayer-title">
+    <div role="status">
+      <h3 id="prayer-title">${icon('Droplet', 17)}God is out of mana</h3>
+      Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
+      ${convert ? '<small>This permanently converts the worker to Faith I and clears all worker training.</small>' : ''}
+    </div>
+    <div class="row">
+      ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert }, 'primary')}
+      ${btn('Dismiss', 'dismissFaithPrompt')}
+    </div>
+  </section>`
+}
+
 function hud(s: Session) {
   const w = s.w!,
     { aim, v, speed } = s,
@@ -359,7 +385,8 @@ function hud(s: Session) {
     rate = manaRate(w) - (f.gates || []).filter((g) => g.active).length
   const held = (Object.keys(unit.inv) as Good[]).find((g) => unit.inv[g]) || 'O'
   const age = f.age === 1 ? 'I' : 'II'
-  const hintAction = !v.panel && v.hints ? hint(w) : ''
+  const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
+  const hintAction = !v.panel && !offer && v.hints ? hint(w) : ''
   const top = `<header class="glass">
     <div class="strip economy">
       <button class="town" aria-label="Main temple" ${attr('panel', { panel: 'inspect', id: f.temple })}>${icon('Landmark')}<span>${esc(f.name)}<small>Age ${age}</small></span><b>${age}</b></button>
@@ -376,6 +403,7 @@ function hud(s: Session) {
   const god = unit.kind === 'god'
   return (
     top +
+    offer +
     `<div class="orders glass">
     <div class="strip unit">
       <button class="subject" ${attr('panel', { panel: 'inspect', id: unit.id })}>${icon(glyph(unit), 21)}<span>

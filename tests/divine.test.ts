@@ -7,6 +7,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 
 function settlement(age: 1 | 2 = 2) {
   const w = createWorld()
+  command(w, 'hold') // Isolate spell costs from automatic construction and mining.
   const f = w.factions.p
   f.age = age
   if (age === 2) f.gift = 'gates'

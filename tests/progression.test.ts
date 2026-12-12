@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { Entity, spawn } from '../src/model'
-import { command, createWorld, step } from '../src/sim'
+import { command, step } from '../src/sim'
+import { worldWithoutConstruction } from './fixtures'
 import { manaRate, projects, scienceRate, slots, trainingFraction, trainingSeconds } from '../src/progression'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { capacity } from '../src/economy'
 
 function settlement() {
-  const w = createWorld()
+  const w = worldWithoutConstruction()
   const f = w.factions.p
   f.charge = 0
   const base = { owner: 'p', home: f.temple, x: 0, y: 0 }

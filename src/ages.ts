@@ -24,7 +24,7 @@ export function agePanel(w: World) {
     'Survey copper, build its processor, then have a level II worker install an upgrade.',
     'Train a scientist at the university. Specialize a hall in industry and research Processing speed.',
     'Learn Revelation. Cast it near the temple with two dots praying, then build a Faith School and train a worshipper.',
-    'Keep these ingots available until you ascend. Pause auto-spawn to save iron.',
+    'Auto-spawn saves iron for the offering once the other three milestones are complete.',
   ]
   return `<div class="between"><h3>Age I · First Light</h3><strong>${complete} / ${list.length} milestones</strong></div>
     <p>Ascend to unlock ice, crystals, military science and two more levels of training. Your settlement carries over.</p>

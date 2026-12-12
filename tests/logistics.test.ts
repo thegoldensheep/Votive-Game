@@ -1,10 +1,11 @@
 import { expect, it } from 'vitest'
 import { canMine, capacity, placement } from '../src/economy'
 import { dist, live, spawn, type Entity } from '../src/model'
-import { command, createWorld, population, step } from '../src/sim'
+import { command, population, step } from '../src/sim'
+import { worldWithoutConstruction } from './fixtures'
 
 function setup() {
-  const w = createWorld({ seed: 'candle' })
+  const w = worldWithoutConstruction('candle')
   const f = w.factions.p,
     home = w.entities[f.temple],
     god = w.entities[f.god]

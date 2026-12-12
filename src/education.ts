@@ -1,7 +1,7 @@
 import { Entity, Faction, World, DotType, live, log } from './model'
 import { buildings, numerals, prayerSeats, schools } from './data'
 import { travelUnit } from './gates'
-import { delivery, unload } from './economy'
+import { delivery, unload, workerTrade } from './economy'
 
 export const courses: Record<string, string> = {
   level: 'Role training',
@@ -30,14 +30,62 @@ export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'l
   if (!schools[school.type] || !slots(w, school)) return 'Choose a completed school'
   if (dot.dotType !== schools[school.type]) return 'Only ' + schools[school.type] + ' dots can attend'
   if (dot.post && schools[w.entities[dot.post].type]) return 'Release this student first'
+  return courseIssue(w.factions.p, dot, course)
+}
+
+function courseIssue(f: Faction, dot: Entity, course: string) {
   if (course === 'level') {
     if (dot.level >= 4) return 'Maximum role level'
-    if (dot.level >= 2 && w.factions.p.age < 2) return 'Reach Age II for advanced training'
+    if (dot.level >= 2 && f.age < 2) return 'Reach Age II for advanced training'
     return ''
   }
   if (dot.dotType !== 'worker' || !Object.hasOwn(courses, course)) return 'Unknown course'
   if (dot.courses?.includes(course)) return 'Course completed'
-  return w.factions.p.levels[course] ? '' : 'Research ' + courses[course].split(' · ')[0] + ' first'
+  return f.levels[course] ? '' : 'Research ' + courses[course].split(' · ')[0] + ' first'
+}
+
+// A bump can be placed before the first school exists. Never discard a
+// paused course when picking a lesson for an explicitly queued student.
+export function nextCourse(w: World, dot: Entity) {
+  const f = w.factions.p
+  if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id || dot.dotType === 'military') return
+  if (dot.post && schools[w.entities[dot.post].type]) return
+  if (dot.training) return dot.training.course
+  if (!courseIssue(f, dot, 'level')) return 'level'
+  if (dot.dotType !== 'worker') return
+  const trade = workerTrade(dot.task) ?? dot.lastTrade ?? 'hauling'
+  return [trade, 'craft', 'mining', 'hauling'].find((course) => !courseIssue(f, dot, course))
+}
+
+export function queueInfo(w: World, dot: Entity) {
+  const queue = w.factions.p.schoolQueue ?? []
+  const position = queue.filter((id) => w.entities[id]?.dotType === dot.dotType).indexOf(dot.id) + 1
+  return { eligible: !!nextCourse(w, dot), position }
+}
+
+function dequeue(f: Faction, id: string) {
+  const index = f.schoolQueue?.indexOf(id) ?? -1
+  if (index >= 0) f.schoolQueue!.splice(index, 1)
+}
+
+export function schoolOrder(w: World, f: Faction, action: string, p: any) {
+  if (typeof p.enabled !== 'boolean') return 'Choose a school setting'
+  if (action === 'schoolAuto') {
+    const b = typeof p.target === 'string' && w.entities[p.target]
+    if (!b || b.kind !== 'building' || !schools[b.type] || b.dead || b.owner !== f.id)
+      return 'Choose one of your schools'
+    b.autoAssign = p.enabled
+    return ''
+  }
+  const dot = typeof p.actor === 'string' && w.entities[p.actor]
+  if (!dot || dot.kind !== 'dot' || dot.dead || dot.owner !== f.id) return 'Choose one of your dots'
+  if (!p.enabled) dequeue(f, dot.id)
+  else {
+    if (!nextCourse(w, dot)) return 'No eligible course for this dot'
+    f.schoolQueue ??= []
+    if (!f.schoolQueue.includes(dot.id)) f.schoolQueue.push(dot.id)
+  }
+  return ''
 }
 
 function baseSeconds(dot: Entity, course: string) {
@@ -84,6 +132,20 @@ function release(dot: Entity) {
   dot.status = 'Unassigned'
 }
 
+export function conversionIssue(w: World, dot: Entity, role: DotType) {
+  const own = live(w, 'p')
+  const dots = own.filter((d) => d.kind === 'dot')
+  if (role !== 'faith' && !dots.some((d) => d !== dot && (d.dotType === 'worker' || d.dotType === 'faith')))
+    return 'Keep one worker or faith dot to restore mana'
+  const beds = own.reduce(
+    (n, b) => (b.kind === 'building' && b.built ? n + buildings[b.type].beds * (b.upgraded ? 2 : 1) : n),
+    0,
+  )
+  if (dots.length >= beds && !dots.some((d) => d !== dot && d.dotType === 'worker'))
+    return 'Build another house before converting the last worker'
+  return ''
+}
+
 export function staff(w: World, f: Faction, action: string, p: any) {
   const dot = w.entities[p.actor]
   if (!dot || dot.dead || dot.kind !== 'dot' || dot.owner !== f.id) return 'Choose one of your dots'
@@ -105,6 +167,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     if (typeof course !== 'string') return 'Unknown course'
     const issue = trainingIssue(w, dot, post, course)
     if (issue) return issue
+    dequeue(f, dot.id)
     const previous = dot.training
     dot.training = {
       course,
@@ -116,20 +179,14 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     }
   } else if (dot.dotType === 'worker') {
     if (p.confirm !== true) return 'Confirm permanent conversion to ' + role
-    const own = live(w, 'p')
-    const dots = own.filter((d) => d.kind === 'dot')
-    if (role !== 'faith' && !dots.some((d) => d !== dot && (d.dotType === 'worker' || d.dotType === 'faith')))
-      return 'Keep one worker or faith dot to restore mana'
-    const beds = own.reduce(
-      (n, b) => (b.kind === 'building' && b.built ? n + buildings[b.type].beds * (b.upgraded ? 2 : 1) : n),
-      0,
-    )
-    if (dots.length >= beds && !dots.some((d) => d !== dot && d.dotType === 'worker'))
-      return 'Build another house before converting the last worker'
+    const issue = conversionIssue(w, dot, role)
+    if (issue) return issue
+    dequeue(f, dot.id)
     dot.dotType = role
     dot.level = 1
     delete dot.training
     delete dot.courses
+    delete dot.lastTrade
     dot.history.push('Became a ' + role + ' dot at ' + post.name)
   } else if (dot.dotType !== role) return 'This dot cannot change specialization'
   send(dot, post, seat)

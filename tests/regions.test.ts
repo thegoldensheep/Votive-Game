@@ -24,7 +24,10 @@ describe('Seeded map', () => {
       visible.some((e) => e.type === 'O' && e.stock >= 16 && dist(e, w.entities[w.factions.p.temple]) <= 115),
     ).toBe(true)
     expect(visible.find((e) => e.type === 'N')?.cap).toBe(0)
-    expect(live(w).filter((e) => e.kind === 'building')).toHaveLength(1)
+    const buildings = live(w).filter((e) => e.kind === 'building')
+    expect(buildings).toMatchObject([{ type: 'temple', built: true }, { type: 'ironPlant', built: false }])
+    const [home, plant] = buildings
+    for (const e of [home, ...map]) expect(dist(e, plant)).toBeGreaterThanOrEqual(e.r + plant.r + 9)
     expect(live(w).filter((e) => e.kind === 'god')).toHaveLength(1)
     for (const a of map) for (const b of map) if (a !== b) expect(dist(a, b)).toBeGreaterThan(a.r + b.r + 10)
   })

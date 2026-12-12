@@ -12,9 +12,9 @@ function setup() {
   return { w, f, god, home }
 }
 
-it('starts with only the god and temple and only the god can pay for a birth', () => {
+it('starts with God, temple and blueprint and only God can pay for a birth', () => {
   const { w, f, god, home } = setup()
-  expect(live(w, 'p')).toEqual([home, god])
+  expect(live(w, 'p')).toEqual([home, god, expect.objectContaining({ type: 'ironPlant', built: false })])
   expect(population(w)).toEqual({ dots: 0, beds: 6 })
   expect(f.charge).toBe(100)
   expect(f.autoSpawn).toBe(true)
@@ -146,4 +146,34 @@ it('auto-spawns from surplus stock without consuming an incoming construction de
   expect(population(w).dots).toBe(2)
   expect(home.inv.Fe).toBe(0)
   expect(god.inv.Fe).toBe(4)
+})
+
+it('reserves the offering only after the final milestones, while allowing surplus and manual births', () => {
+  const { w, god, f, home } = setup()
+  command(w, 'hold')
+  const plant = spawn(w, { kind: 'building', owner: 'p', home: home.id, type: 'copperPlant', x: -60, y: 0 })
+  home.inv = { Fe: 20, Cu: 9 }
+  f.levels.mastery = 1
+  expect(spawnStatus(w).protectedIron).toBe(0)
+  plant.improvements = { speed: 1 }
+  expect(spawnStatus(w).protectedIron).toBe(0)
+  f.levels.rite = 1
+  expect(spawnStatus(w).autoBlocked).toMatch(/Ascension/)
+  step(w)
+  expect(population(w).dots).toBe(0)
+  home.inv.Fe = 21
+  step(w)
+  expect(population(w).dots).toBe(0)
+  god.inv.Fe = 1
+  step(w)
+  expect(population(w).dots).toBe(1)
+  expect(home.inv).toEqual({ Fe: 20, Cu: 9 })
+  expect(god.inv.Fe).toBe(0)
+  step(w, 400)
+  expect(population(w).dots).toBe(1)
+  expect(command(w, 'birth')).toBe('')
+  expect(home.inv.Fe).toBe(18)
+  home.inv = { Fe: 20, Cu: 10 }
+  expect(command(w, 'ascend', { gift: 'scholar', confirm: true })).toBe('')
+  expect(spawnStatus(w).protectedIron).toBe(0)
 })

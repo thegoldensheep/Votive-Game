@@ -16,6 +16,7 @@ import {
 import { capacity, canRekindle, canSurvey, canMine } from './economy'
 import { specialistType, slots, courses } from './education'
 import { manaRate } from './progression'
+import { godReason } from './focus'
 import { spawnStatus } from './sim'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
 import { divineControls } from './divineUI'
@@ -32,7 +33,7 @@ import {
   title,
 } from './inspectorParts'
 import { projectSummary } from './projectPanels'
-import { school, enrollment, output } from './trainingPanels'
+import { school, schoolSwitch, enrollment, output, queueControl } from './trainingPanels'
 import { batch, construction, dedication, improvements, processor, storehouse } from './industryPanels'
 export { glyph, cargo, material } from './inspectorParts'
 export { projectList } from './projectPanels'
@@ -95,7 +96,7 @@ function unit(w: World, e: Entity) {
   const returning = e.task?.kind === 'rekindle'
   const status = `<section><h3>${god ? 'Divine work' : title(e.dotType) + ' · Level ' + ranks[e.level - 1]}</h3>
     <strong>${esc(output(w, e))}</strong>
-    ${god ? '<p>God helps build marked sites automatically. Your orders take priority.</p><small>2× base mining and construction speed</small>' : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
+    ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>2× base mining and construction speed</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
     ${divineControls(w, e)}
     ${(e.courses || []).map((c) => '<small>' + courses[c] + '</small>').join('')}
     <div class="row">${locate(e)}${action('Star', 'Follow', 'follow', { id: e.id })}
@@ -124,6 +125,8 @@ function unit(w: World, e: Entity) {
   )
   const training = e.post && schools[w.entities[e.post].type]
   const academies = live(w, 'p').filter((b) => b.built && schools[b.type] === e.dotType)
+  const queue = queueControl(w, e)
+  const trainingOptions = academies.map((b) => btn(b.name, 'panel', { panel: 'courses', id: b.id, candidate: e.id })).join('')
   return `<div class="inspect-grid">${status}
     <section><h3>${e.post ? 'Current post' : 'Available posts'}</h3>
       <div class="row">${
@@ -140,7 +143,8 @@ function unit(w: World, e: Entity) {
             '<p>No compatible posts.</p>'
       }</div>
       <small>${training ? 'Pausing training preserves progress in the current course.' : worker ? 'Choosing a specialist role is permanent.' : 'This dot keeps its specialization when released.'}</small>
-      ${!training && academies.length ? '<h3>Training</h3><div class="row">' + academies.map((b) => btn(b.name, 'panel', { panel: 'courses', id: b.id, candidate: e.id })).join('') + '</div>' : ''}
+      ${!training && (queue || trainingOptions) ? '<h3>Training</h3><div class="row">' + queue + trainingOptions + '</div>' : ''}
+      ${queue ? '<small>Bumped dots keep working until an automatic seat opens, even if their school hasn’t been built yet.</small>' : ''}
     </section>
     <section><h3>Record</h3>
       <div class="slider"><input id="rename" aria-label="Dot name" value="${esc(e.name)}" maxlength="36">${btn('Rename', 'rename', { target: e.id })}</div>
@@ -155,7 +159,10 @@ function institution(w: World, e: Entity) {
   const seats = Array.from({ length: count }, (_, seat) => {
     const d = list.find((x) => x.seat === seat)
     return d
-      ? `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small></div><div class="row">${role === 'scientist' ? btn(d.override ? 'Override' : 'Project', 'panel', { panel: 'research', id: e.id, seat }) : ''}${btn('Release', 'release', { actor: d.id }, '', !!(d.patrol || d.returningHome || d.inBattle))}</div></div>`
+      ? `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small></div>
+        <div class="row">${queueControl(w, d)}
+        ${role === 'scientist' ? btn(d.override ? 'Override' : 'Project', 'panel', { panel: 'research', id: e.id, seat }) : ''}
+        ${btn('Release', 'release', { actor: d.id }, '', !!(d.patrol || d.returningHome || d.inBattle))}</div></div>`
       : btn(
           'Assign ' + (prayer ? 'prayer' : role) + ' · ' + (seat + 1),
           'panel',
@@ -196,7 +203,7 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
           .map(
             (d) => `<div class="card between">
     <div><h4>${icon(roles[d.dotType])}${esc(d.name)} · ${title(d.dotType)}</h4><small>${esc(d.status)}</small></div>
-    ${btn('Choose ' + d.name, 'panel', { panel: 'convert', id: b.id, candidate: d.id, seat })}</div>`,
+    <div class="row">${btn('Choose ' + d.name, 'panel', { panel: 'convert', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
           )
           .join('')
       : '<p>Spawn a new worker or release a compatible specialist first.</p>' +
@@ -209,7 +216,7 @@ export function inspect(w: World, e: Entity, actor: Entity) {
   if (e.kind === 'god' || e.kind === 'dot') return unit(w, e)
   if (e.kind === 'landmark')
     return `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}`
-  if (!e.built) return construction(w, e, actor)
+  if (!e.built) return construction(w, e, actor) + (schools[e.type] ? schoolSwitch(e) : '')
   let body = ''
   if (processors[e.type]) body = processor(w, e, actor)
   else if (schools[e.type]) body = school(w, e)
@@ -226,7 +233,9 @@ export function people(w: World) {
     .map((role) => {
       const group = all.filter((d) => d.dotType === role)
       return `<div class="card"><h4>${icon(roles[role])}${title(role)} · ${group.length}</h4>
-      ${group.map((d) => `<div class="between">${details(d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small>${focus('Locate', d.id)}</div>`).join('')}</div>`
+      ${group.map((d) => `<div class="between">
+        <div>${details(d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small></div>
+        <div class="row">${queueControl(w, d)}${focus('Locate', d.id)}</div></div>`).join('')}</div>`
     })
     .join('')
 }

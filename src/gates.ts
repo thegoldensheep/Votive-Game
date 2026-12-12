@@ -13,32 +13,47 @@ export function gateUpkeep(f: Faction) {
 
 // Plan over the direct path and at most two one-way gates. Re-evaluate each
 // tick so dismissing a gate mid-trip never invalidates a task or its cargo.
-export function travelUnit(w: World, u: Entity, destination: Point, speed = 55, range = 0) {
-  if (u.kind !== 'dot' || u.owner !== 'p') return move(u, destination, speed, range)
-  if (u.fleetUntil && u.fleetUntil >= w.tick) speed *= 1.4
-  const gates = w.factions.p.gates
-  if (gates?.length) {
-    const remaining = (p: Point) => Math.max(0, dist(p, destination) - range)
-    let distance = remaining(u)
-    let best: Gate | undefined
-    for (const gate of gates) {
-      if (!gate.active) continue
-      let onward = remaining(gate.exit)
-      for (const second of gates) {
-        if (second !== gate && second.active)
-          onward = Math.min(onward, dist(gate.exit, second.entrance) + remaining(second.exit))
-      }
-      const via = dist(u, gate.entrance) + onward
-      if (via + 0.0001 < distance) {
-        best = gate
-        distance = via
-      }
+function walkingRoute(w: World, u: Point, destination: Point, range = 0) {
+  const gates = w.factions.p.gates ?? []
+  const remaining = (p: Point) => Math.max(0, dist(p, destination) - range)
+  let distance = remaining(u)
+  let best: Gate | undefined
+  for (const gate of gates) {
+    if (!gate.active) continue
+    let onward = remaining(gate.exit)
+    for (const second of gates) {
+      if (second !== gate && second.active)
+        onward = Math.min(onward, dist(gate.exit, second.entrance) + remaining(second.exit))
     }
+    const via = dist(u, gate.entrance) + onward
+    if (via + 0.0001 < distance) {
+      best = gate
+      distance = via
+    }
+  }
+  return { distance, best }
+}
+
+const walkSpeed = 55
+const fleetfoot = 1.4
+
+export function walkingSeconds(w: World, u: Entity, destination: Point) {
+  const { distance } = walkingRoute(w, u, destination)
+  const boosted = Math.max(0, ((u.fleetUntil ?? 0) - w.tick) / 20)
+  const fast = Math.min(boosted, distance / (walkSpeed * fleetfoot))
+  return fast + Math.max(0, distance / walkSpeed - fast * fleetfoot)
+}
+
+export function travelUnit(w: World, u: Entity, destination: Point, speed = walkSpeed, range = 0) {
+  if (u.kind !== 'dot' || u.owner !== 'p') return move(u, destination, speed, range)
+  if (u.fleetUntil && u.fleetUntil >= w.tick) speed *= fleetfoot
+  if (w.factions.p.gates?.length) {
+    const { best } = walkingRoute(w, u, destination, range)
     if (best) {
       if (!move(u, best.entrance, speed)) return false
       u.x = best.exit.x
       u.y = best.exit.y
-      return remaining(u) <= 0.0001
+      return dist(u, destination) <= range + 0.0001
     }
   }
   return move(u, destination, speed, range)

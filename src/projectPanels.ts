@@ -3,6 +3,7 @@ import { numerals as ranks } from './data'
 import { projects, type Project } from './progression'
 import { btn, esc, go, icon, type Icon } from './ui'
 import { details, meter, roster, title } from './inspectorParts'
+import { queueControl } from './trainingPanels'
 
 type Track = 'research' | 'ponder'
 const paths: Record<string, string> = {
@@ -76,8 +77,8 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
      <small>Higher blessings require a trained worshipper to lead the temple.</small>`
       : `<div class="row">${details(post)}
       ${halls.length > 1 ? halls.map((h, i) => btn(h.name + ' ' + (i + 1), 'panel', { panel: 'research', id: h.id }, post === h ? 'selected' : '')).join('') : ''}</div>
-    <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}
-      ${scientists.map((d) => switchTo(d.name + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat)).join('')}</div>
+    <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
+    ${scientists.map((d) => `<div class="row">${switchTo(d.name + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat)}${queueControl(w, d)}</div>`).join('')}
     <small>Junior work is for scientists below the main project’s required level. A dot’s own project takes priority.</small>`
 
   function node(item: Project) {

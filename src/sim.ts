@@ -3,7 +3,9 @@ import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './dat
 import { populate, discover } from './regions'
 import { activeSite, needs, reserved } from './construction'
 import { cmdEconomy, tickEconomy, spendStock, stored, population } from './economy'
-import { ascend } from './ascension'
+import { ascend, offering, savingOffering } from './ascension'
+import { cmdFaithPrompt } from './faithPrompt'
+import { recordFocus } from './focus'
 import { cmdDivine, tickDivine } from './divine'
 import { cmdProgression, tickProgression } from './progression'
 
@@ -69,6 +71,9 @@ export function createWorld(o: Options = {}): World {
   })
   populate(w)
   discover(w)
+  // This site fits between the temple and the starter deposit across all seed jitter.
+  const error = cmdEconomy(w, w.factions.p, 'build', { type: 'ironPlant', x: 57, y: 13 })
+  if (error) throw new Error(error)
   return w
 }
 
@@ -101,11 +106,14 @@ export function spawnStatus(w: World) {
   const site = g.task?.kind === 'assist' && g.task.target && w.entities[g.task.target]
   const inTransit = hasWorker && site && activeSite(site) ? Math.min(cargo, needs(site, 'Fe')) : 0
   const autoCargo = cargo - inTransit
-  const protectedIron = near && hasWorker ? reserved(w, 'Fe') : inTransit
-  const autoBlocked =
-    iron >= spawnIron && iron - protectedIron < spawnIron && autoCargo < spawnIron
-      ? 'Iron reserved for construction'
-      : ''
+  const construction = near && hasWorker ? reserved(w, 'Fe') : inTransit
+  // Ascension spends settlement stock. Carried ingots that aren't already
+  // promised to a site can still fund a birth without touching the offering.
+  const reserve = near && savingOffering(w) ? offering.Fe : 0
+  const protectedIron = construction + reserve
+  let autoBlocked = ''
+  if (iron >= spawnIron && iron - protectedIron < spawnIron && autoCargo < spawnIron)
+    autoBlocked = iron - construction < spawnIron ? 'Iron reserved for construction' : 'Iron reserved for Ascension'
   return {
     autoBlocked,
     autoCargo,
@@ -172,9 +180,14 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     }
     return ''
   }
-  return (
-    cmdProgression(w, f, type, p) ?? cmdDivine(w, f, type, p) ?? cmdEconomy(w, f, type, p) ?? 'Unknown order'
-  )
+  const error =
+    cmdFaithPrompt(w, type, p) ??
+    cmdProgression(w, f, type, p) ??
+    cmdDivine(w, f, type, p) ??
+    cmdEconomy(w, f, type, p) ??
+    'Unknown order'
+  if (!error) recordFocus(w, type, p)
+  return error
 }
 
 export function step(w: World, ticks = 1) {

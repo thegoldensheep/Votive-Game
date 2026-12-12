@@ -1,10 +1,23 @@
 import { type Entity, type World } from './model'
 import { schools, numerals as ranks, faithRates, ponderRates } from './data'
-import { projects, scientistProject } from './progression'
+import { projects, queueInfo, scientistProject } from './progression'
 import { slots, courses, trainingIssue, trainingSeconds, trainingFraction } from './education'
 import { details, title, roster, meter, description, roles, locate } from './inspectorParts'
-import { btn, esc, icon, go } from './ui'
+import { attr, btn, esc, icon, go } from './ui'
 import { improvements } from './industryPanels'
+
+export function queueControl(w: World, dot: Entity) {
+  const { eligible, position } = queueInfo(w, dot)
+  if (!position && !eligible) return ''
+  return `<span class="school-queue" role="group" aria-label="Training for ${esc(dot.name)}">
+    ${position ? '<small>School queue · #' + position + '</small>' : ''}
+    ${btn(position ? 'Undo' : 'Bump in school queue', 'schoolQueue', { actor: dot.id, enabled: !position })}
+  </span>`
+}
+
+export function schoolSwitch(b: Entity) {
+  return `<button role="switch" aria-checked="${!!b.autoAssign}" ${attr('schoolAuto', { target: b.id, enabled: !b.autoAssign })}>Auto-assign students · ${b.autoAssign ? 'On' : 'Off'}</button>`
+}
 
 export function output(w: World, d: Entity) {
   if (!d.seated || !d.post) return d.status
@@ -31,14 +44,17 @@ export function school(w: World, b: Entity) {
   const rows = Array.from({ length: seats }, (_, seat) => {
     const d = list.find((d) => d.seat === seat)
     if (!d) return btn('Enroll · ' + (seat + 1), 'panel', { panel: 'enroll', id: b.id, seat }, 'open-seat')
-    return `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small>${meter(trainingFraction(d), 1)}</div>
+    return `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small>
+        ${d.training?.reason ? '<small class="good">' + esc(d.training.reason) + '</small>' : ''}
+        ${meter(trainingFraction(d), 1)}</div>
         ${btn('Pause training', 'release', { actor: d.id })}</div>`
   })
   return `<div class="catalog"><div class="inspect-grid"><section>
     <h3>${title(schools[b.type])} education</h3>
     <p>${description[b.type]}</p>
     <small>${speed ? 20 * speed + '% shorter classes' : 'Standard class duration'}</small>
-    <div class="row">${locate(b)}${go('Atom', 'Research upgrades', 'research')}</div>
+    <div class="row">${schoolSwitch(b)}${locate(b)}${go('Atom', 'Research upgrades', 'research')}</div>
+    <small>${b.autoAssign ? 'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' : 'Enroll dots manually in open seats.'}</small>
     </section><section><h3>Students · ${list.length}/${seats}</h3><div class="seats">${rows.join('')}</div>
     <small>Students stop working during class. Graduates return to their previous post if available.</small>
     </section></div>${improvements(w, b)}</div>`
@@ -77,7 +93,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
       .map(
         (d) => `<div class="card between">
     <div><h4>${icon(roles[d.dotType])}${esc(d.name)} · ${ranks[d.level - 1]}</h4><small>${esc(output(w, d))}</small></div>
-    ${btn('Choose ' + d.name, 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}</div>`,
+    <div class="row">${btn('Choose ' + d.name, 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
       )
       .join('') ||
       `<p>No available ${schools[b.type]} dots. ${b.type === 'workerSchool' ? 'Spawn another worker.' : 'Convert a worker at a matching post first.'}</p>`)

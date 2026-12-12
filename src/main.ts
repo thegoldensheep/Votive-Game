@@ -245,6 +245,10 @@ function action(type: string, p: any = {}) {
       [
         'birth',
         'assign',
+        'schoolAuto',
+        'schoolQueue',
+        'faithPrompt',
+        'dismissFaithPrompt',
         'research',
         'ponder',
         'build',
@@ -339,6 +343,9 @@ async function handle(a: string, p: any = {}) {
         delete v.party
         if (!s.speed) panel()
       }
+      break
+    case 'faithPrompt':
+      if (action(a, p) && v.actor === p.actor && f) selectActor(f.god)
       break
     case 'assign':
       if (action(a, p)) {
@@ -437,11 +444,12 @@ async function handle(a: string, p: any = {}) {
       if (!w || s.readOnly) return
       if (s.speed) previousSpeed = s.speed
       s.speed = a === 'resume' ? 1 : a === 'speed' ? p.value : s.speed ? 0 : previousSpeed
-      if (s.speed) {
+      if (s.speed && v.plans.length) {
         for (const plan of v.plans.splice(0)) {
           const error = command(w, plan.type, plan.p)
           if (error) notify(error)
         }
+        void save()
       }
       if (['time', 'resume'].includes(v.panel)) panel()
       break

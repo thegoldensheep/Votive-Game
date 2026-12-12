@@ -1,7 +1,8 @@
 import type { Entity, World, Cost, Point, Task } from './model'
 import { buildings, goods, divineWork, products, processors, schools } from './data'
 import { science, faith, type Subject } from './curriculum'
-import { slots, specialistType, courses, trainingTicks } from './education'
+import { nextCourse, slots, specialistType, courses, trainingTicks } from './education'
+import { validFocusKey } from './focus'
 import { options, siteCost, siteStock } from './construction'
 import { spells } from './divine'
 import { storageCapacity, inputLimit, outputLimit } from './production'
@@ -56,6 +57,8 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
     'job owner',
   )
   requireValid(optionalFlag(task.manual) && optionalFlag(task.returning), 'job options')
+  if (task.reason !== undefined)
+    requireValid(e.kind === 'god' && string(task.reason) && task.reason.length <= 150, 'automatic task reason')
   if (task.resumeAt !== undefined)
     requireValid(
       e.kind === 'god' && task.kind === 'hold' && task.manual && natural(task.resumeAt) &&
@@ -256,6 +259,8 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
       requireValid(natural(e.level) && bounded(e.level, 1, f.age === 2 ? 4 : 2), 'profession level')
     }
   }
+  if (e.autoAssign !== undefined)
+    requireValid(e.kind === 'building' && schools[e.type] && optionalFlag(e.autoAssign), 'school automation')
   requireValid(optionalFlag(e.seated), 'seat status')
   if (e.post !== undefined) {
     const post = w.entities[e.post]
@@ -268,6 +273,11 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     )
     reserved.add(seat)
   } else requireValid(!e.seated && e.seat === undefined, 'unassigned seat')
+  if (e.lastTrade !== undefined)
+    requireValid(
+      e.kind === 'dot' && e.dotType === 'worker' && ['mining', 'craft', 'hauling'].includes(e.lastTrade),
+      'worker trade',
+    )
   if (e.courses !== undefined) {
     requireValid(
       e.kind === 'dot' &&
@@ -296,6 +306,8 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
           : e.dotType === 'worker' && f.levels[tr.course] && !e.courses?.includes(tr.course)),
       'course progress',
     )
+    if (tr.reason !== undefined)
+      requireValid(string(tr.reason) && tr.reason.length <= 150, 'training reason')
     if (tr.post !== undefined) {
       const oldPost = w.entities[tr.post]
       requireValid(
@@ -405,6 +417,24 @@ function checkWorld(w: World) {
     checkEntity(w, key, e, reserved)
     ids.add(key)
   }
+  requireValid(optionalFlag(f.faithPromptDone), 'prayer notification')
+  if (f.schoolQueue !== undefined)
+    requireValid(
+      Array.isArray(f.schoolQueue) &&
+        new Set(f.schoolQueue).size === f.schoolQueue.length &&
+        f.schoolQueue.every((key) => id(key) && w.entities[key] && nextCourse(w, w.entities[key])),
+      'school queue',
+    )
+  if (f.focus !== undefined)
+    requireValid(
+      Array.isArray(f.focus) &&
+        f.focus.length <= 32 &&
+        f.focus.every((entry) =>
+          record(entry) && natural(entry.tick) && entry.tick <= w.tick &&
+          string(entry.key) && validFocusKey(w, entry.key),
+        ),
+      'recent orders',
+    )
   // Incomplete work survives an interruption even when no qualified dot
   // remains, or when a requisite material has run out since the last tick.
   function cost(key: string) {

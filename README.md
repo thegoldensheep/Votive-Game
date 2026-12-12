@@ -1,17 +1,19 @@
 # Votive
 
-A real-time, single-player settlement game. Begin with one temple, one god, 100 mana and no dots. Lead your settlement through First Light and choose a permanent gift as you enter Awakening.
+A real-time, single-player settlement game. Begin with one temple, an Iron Processor blueprint, one god, 100 mana and no dots. Lead your settlement through First Light and choose a permanent gift as you enter Awakening.
 
 ![An Age II settlement with two specialized halls, three schools and a one-way gate from the military station toward a ruin](docs/votive.png)
 
 ## First Light
 
-1. Choose **Build → Place Iron Processor** and put it near the iron deposit. You can do this immediately. God surveys the deposit, mines the ore and uses eight ore to build the processor.
+1. The first **Iron Processor** blueprint is already marked near the temple. God automatically surveys the deposit, mines eight ore and builds the processor.
 2. God feeds the processor and returns to mining. It turns four ore into one ingot every eight seconds. **Auto-spawn** starts on in new worlds, so two iron ingots and eight mana bring your first worker to life automatically.
 3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
 4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 
 **Rekindle** helps a stranded god complete the opening before the first worker arrives. Its reserve cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
+
+When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker training. Assigning a dot or dismissing this offer closes it permanently for that world.
 
 ### Production and storage
 
@@ -32,13 +34,17 @@ The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storeho
 
 Converting a worker to a specialist is permanent and starts the new role at level I. Releasing a specialist frees the seat. Students pause their jobs for one level at a time and return to their previous post if a seat is available. Classes take 90, 240 and 480 seconds before upgrades. Improve each school’s speed and capacity separately.
 
+**Auto-assign students** starts on at each new school. Existing schools in older saves stay manual until you enable it. Schools prioritize stalled projects and requirements for Ascension, favoring shorter trips when students can help equally. Spare seats go to available dots for role training, then unlocked worker courses. Pause a class to preserve progress until you explicitly resume or bump that student.
+
+Use **Bump in school queue** beside a dot to claim the next available automatic seat for its role, even before a school is built. Dots keep working until their turn. Bumps are served in order and can be undone. A bump can send the last worker or worshipper to class. Otherwise, a school can only take the last worshipper when training would unblock progress and you have at least 25 mana.
+
 Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project.
 
 ### Ascension
 
 Open **Temple → Ascension** to check your progress. Train a worker, a scientist and a faith dot to level II. Research and install the Industrial specialization on a Science Hall. It keeps its basic projects. Research Processing speed, upgrade a Copper Processor and complete Mastery of Metallurgy. Have a level II worshipper lead the Rite of Awakening.
 
-Offer 20 iron and 10 copper ingots and choose once. The entire settlement carries over.
+Once the upgrade, Mastery and Rite are complete, auto-spawn saves iron for Ascension. You can still spend it manually. Offer 20 iron and 10 copper ingots and choose once. The entire settlement carries over.
 
 - **Keeper of Gates** lets you maintain a second one-way portal pair.
 - **Divine Scholar** adds a seat to every current and future school.
@@ -65,7 +71,9 @@ Build a second Science Hall and specialize it in Military science. Patrols safel
 
 Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Right-click a deposit or construction site for a quick order. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
 
-God finishes your direct orders before resuming automatic work. After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
+God finishes your direct orders before resuming automatic work. Your build, upgrade, research, pondering and resource orders influence automatic tasks for one minute of game time. God helps with recent projects first, then work needed for Ascension. Check God’s panel to see why a task was chosen. You still decide which buildings to place, projects to pursue and gift to claim.
+
+After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
 Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Version 4 starts fresh. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 

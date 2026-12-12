@@ -49,13 +49,8 @@ async function play(width, height, phone) {
     await press('Stop')
     await press('God cargo')
     await press('Auto')
-    await page.getByText('16/24', { exact: true }).waitFor()
     assert(await button('Spawn dot').isDisabled(), 'Raw ore cannot spawn a worker')
-    await press('Build')
-    await fits()
-    await press('Place Iron Processor')
-    await clickMap(57, 18)
-    if (phone) await press('Confirm')
+    // The starter blueprint should take the settlement to its first birth unaided.
     await button('Population').filter({ hasText: '1/6' }).waitFor()
     await press('Spellbook')
     await page.getByText('One-Way Gate', { exact: true }).waitFor()
@@ -73,6 +68,11 @@ async function play(width, height, phone) {
     await fits()
     await press('Confirm permanent change')
     await page.getByText(/Level I · \+1 mana/).waitFor()
+    await press('Bump in school queue')
+    await page.getByText('School queue · #1').waitFor()
+    await fits()
+    await press('Undo')
+    await button('Bump in school queue').waitFor()
     await press('Ponder upgrades')
     await press('Ponder')
     await press('Close')
@@ -118,7 +118,9 @@ async function play(width, height, phone) {
     const world = fixture.world
     const f = world.factions.p
     f.autoSpawn = false
-    // Keep the offering available while the Science Hall is still marked.
+    // Finish the hall in this fixture so a worker cannot spend the offering on it.
+    const hall = Object.values(world.entities).find((b) => b.type === 'hall')
+    Object.assign(hall, { built: true, inv: {}, status: 'Complete' })
     world.entities[f.god].task = { kind: 'hold', manual: true }
     world.entities[f.god].status = 'Holding position'
     f.charge = 100
@@ -242,6 +244,46 @@ async function play(width, height, phone) {
     await fits()
     await press('Retreat')
     await page.getByText(/Choose your expedition/).waitFor()
+    await fits()
+    // Exercise one-click conversion and an explicit bump of the only worshipper.
+    await press('Close')
+    await press('Menu')
+    delete world.entities.scout
+    for (const e of Object.values(world.entities))
+      if (e.kind === 'dot' && e.id !== dot.id) delete world.entities[e.id]
+    Object.assign(dot, { dotType: 'worker', role: 'auto', seated: false, status: 'Idle', inv: {} })
+    delete dot.post
+    delete dot.seat
+    f.charge = 0
+    f.faithPromptDone = false
+    world.entities.chapel = {
+      ...temple,
+      id: 'chapel',
+      type: 'faithSchool',
+      name: 'Faith School',
+      x: -65,
+      y: -70,
+      inv: {},
+      autoAssign: true,
+    }
+    await importFixture()
+    await page.locator('.faith-prompt').getByText(/permanently.*worker training/).waitFor()
+    await fits()
+    await press('Auto-assign faith worker')
+    await press('Main temple')
+    await page.getByText(/Level I · \+1 mana/).waitFor()
+    await press('Bump in school queue')
+    await page.getByText(/Prayer seats · 0\/4/).waitFor()
+    await press('Close')
+    assert.equal(await button('Auto-assign faith worker').count(), 0)
+    await press('Menu')
+    await press('Buildings')
+    await press('Faith School')
+    await button('Pause training').waitFor()
+    const toggle = page.getByRole('switch', { name: /Auto-assign students/ })
+    assert.equal(await toggle.getAttribute('aria-checked'), 'true')
+    await toggle.click()
+    assert.equal(await toggle.getAttribute('aria-checked'), 'false')
     await fits()
     assert.deepEqual(errors, [])
     console.log('Passed ' + width + '×' + height)

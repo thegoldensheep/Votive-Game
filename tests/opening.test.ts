@@ -13,7 +13,6 @@ it.each(['first-light', 'candle', 'votive'])(
   (seed) => {
     const w = createWorld({ seed })
     const f = w.factions.p,
-      god = w.entities[f.god],
       home = w.entities[f.temple]
     const own = () => live(w, 'p')
     const workers = () => own().filter((e) => e.kind === 'dot' && e.dotType === 'worker')
@@ -63,10 +62,10 @@ it.each(['first-light', 'candle', 'votive'])(
     const assign = (dot: Entity, b: Entity) => order('assign', { actor: dot.id, target: b.id, confirm: true })
     const iron = deposit('O'),
       copper = deposit('C')
+    const plant = own().find((e) => e.type === 'ironPlant')!
+    expect(plant.built).toBe(false)
     until('survey', () => iron.surveyed)
-    until('starter ore', () => god.inv.O === 16)
-    expect(command(w, 'birth')).toMatch(/ingot/)
-    const plant = build('ironPlant', 57, 13)
+    until('starter ore', () => plant.inv.O === 8)
     until('plant', () => plant.built)
     until('first worker', () => workers().length > 0)
     const priest = workers()[0]
@@ -94,23 +93,28 @@ it.each(['first-light', 'candle', 'votive'])(
     research('university')
     const school = build('workerSchool', -8, -70)
     const [builder, secondPriest] = workers()
+    // Queue priorities before construction finishes. All three schools enroll automatically.
+    const bump = (dot: Entity) => order('schoolQueue', { actor: dot.id, enabled: true })
+    bump(builder)
+    bump(priest)
+    bump(a)
     assign(secondPriest, home)
     until('two praying', () => !!secondPriest.seated && !!f.levels.revelation)
     order('cast', { id: 'revelation', x: -68, y: -153 })
     const chapel = build('faithSchool', -68, -153)
     until('worker school', () => school.built)
-    assign(builder, school)
+    until('builder enrolled', () => builder.post === school.id)
     until('faith school', () => chapel.built)
-    assign(priest, chapel)
+    until('priest enrolled', () => priest.post === chapel.id)
     until('university research', () => !!f.levels.university)
     const university = build('university', 0, -133)
     until('university', () => university.built)
-    assign(a, university)
+    until('first scientist enrolled', () => a.post === university.id)
     until('priest II', () => priest.level === 2 && !!priest.seated)
     order('ponder', { id: 'rite' })
     until('scientist II', () => a.level === 2 && !!a.seated)
     research('industrial')
-    assign(b, university)
+    until('second scientist enrolled', () => b.post === university.id)
     until('industrial', () => !!f.levels.industrial && builder.level === 2)
     order('upgrade', { target: hall.id, key: 'industrial' })
     until('industrial hall', () => !!hall.branch)
@@ -142,10 +146,11 @@ it.each(['first-light', 'candle', 'votive'])(
     // Train two scientists at once using the new gift.
     order('autoSpawn', { enabled: false })
     order('ponder', { id: 'gate' })
-    assign(a, university)
-    assign(b, university)
-    assign(builder, school)
-    assign(priest, chapel)
+    bump(builder)
+    bump(priest)
+    until('two scientists enrolled', () => [a, b].every((d) => d.post === university.id))
+    // Keep both scientists available for the four processing chains after this class.
+    for (const b of [university, school, chapel]) order('schoolAuto', { target: b.id, enabled: false })
     const extra = build('storehouse', 130, 45)
     until('store ready', () => extra.built)
     order('dedicate', { target: extra.id, good: 'Ice', confirm: true })

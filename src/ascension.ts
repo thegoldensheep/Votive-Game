@@ -1,4 +1,4 @@
-import { live, log, type Gift, type World } from './model'
+import { live, log, type Gift, type World, type Entity } from './model'
 import { stored, spendStock } from './production'
 
 export const gifts = {
@@ -12,6 +12,14 @@ export const gifts = {
 
 export const offering = { Fe: 20, Cu: 10 }
 
+export const upgradedCopper = (b: Entity) =>
+  b.type === 'copperPlant' && b.built && Object.values(b.improvements ?? {}).some((rank) => rank > 0)
+
+export function savingOffering(w: World) {
+  const { age, levels } = w.factions.p
+  return age === 1 && !!levels.mastery && !!levels.rite && live(w, 'p').some(upgradedCopper)
+}
+
 export function milestones(w: World) {
   const { levels } = w.factions.p
   const copper = live(w, 'p').filter((b) => b.type === 'copperPlant' && b.built)
@@ -21,7 +29,7 @@ export function milestones(w: World) {
   return [
     {
       name: 'Upgrade a Copper Processor',
-      done: copper.some((b) => Object.values(b.improvements ?? {}).some((rank) => rank > 0)),
+      done: copper.some(upgradedCopper),
       panel: copper.length ? 'inspect' : 'build',
       id: copper[0]?.id,
     },
