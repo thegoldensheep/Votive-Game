@@ -6,8 +6,10 @@ import { upgradedCopper } from './ascension'
 import { activeSite, ready, siteLevel } from './construction'
 import { walkingSeconds } from './gates'
 import { isMilitaryCourse, stationOf } from './military'
+import { laneFor, projectBlocker } from './projectQueue'
+import { isScientistCourse, scientistCourses, type ScientistCourse } from './university'
 import {
-  canEnroll, courses, faithLessonOrder, isEnergyCourse, nextCourse, nextEnergyCourse, nextFaithLesson,
+  canEnroll, courseIssue, courses, faithLessonOrder, isEnergyCourse, nextCourse, nextEnergyCourse, nextFaithLesson,
   needsQualifyingCourses, nextFieldLesson, queueRole, slots, staff,
 } from './education'
 import { unavailable } from './energy'
@@ -15,6 +17,52 @@ import type { scientistProject } from './progression'
 
 type Project = typeof scientistProject
 type Need = { priority: number; reason: string; gap?: number; elective?: string }
+
+// Prefer actual collaboration over the hall setting. Between projects, use
+// the team's chosen mode to anticipate the work the student will return to.
+function scientistElective(w: World, dot: Entity, team: Entity[], project: Project): Need | undefined {
+  const available = scientistCourses.filter((id) => !courseIssue(w.factions.p, dot, id))
+  if (!available.length) return
+  let match: ScientistCourse | undefined
+  if (dot.post) {
+    const peer = team.find((d) => d !== dot && d.post === dot.post && d.seated && !unavailable(d))
+    const mine = project(w, dot, dot.level, true)
+    const other = peer && project(w, peer, peer.level, true)
+    if (!peer || (mine && !other)) match = 'independentStudy'
+    else if (mine && other) match = mine === other ? 'peerReview' : 'crossDiscipline'
+    else match = w.entities[dot.post].teamMode === 'split' ? 'crossDiscipline' : 'peerReview'
+  }
+  const elective = match && available.includes(match) ? match :
+    available.includes('labNotes') ? 'labNotes' : available[0]
+  return {
+    priority: 3, gap: elective === match ? 0 : elective === 'labNotes' ? 1 : 2,
+    elective, reason: 'Learn ' + courses[elective],
+  }
+}
+
+function promotion(dot: Entity, id: string, level: number, junior: boolean): Need {
+  return {
+    priority: junior ? 1 : 0,
+    gap: level - dot.level,
+    reason: 'Level ' + numerals[level - 1] + ' needed for ' + science[id].name,
+  }
+}
+
+// Schools run just before project queues. Protect ready manual orders and
+// prioritize the promotion needed to start a blocked one over an elective.
+function queuedWork(w: World, dot: Entity, hall: Entity, team: Entity[]) {
+  if (hall.autoPaused || !(dot.projectQueue || hall.projectQueue || hall.juniorQueue)) return
+  let needed: Need | undefined
+  for (const lane of [laneFor(w, hall, dot), laneFor(w, hall), laneFor(w, hall, undefined, true)]) {
+    const head = lane.queue[0]
+    if (lane.active || !head) continue
+    if (!projectBlocker(w, lane, head, [dot])) return 'ready'
+    const level = science[head.id].levels[head.tier - 1]
+    if (!needed && dot.level < level && projectBlocker(w, lane, head, team, false))
+      needed = promotion(dot, head.id, level, lane.junior)
+  }
+  return needed
+}
 
 // Recalculate after each admission. A student already training to cover a
 // shortage counts towards that need, but cannot keep a project running now.
@@ -29,7 +77,7 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   const incoming = new Set<string>()
   if (role === 'scientist') {
     for (const d of team) {
-      const id = d.seated && project(w, d)
+      const id = d.seated && project(w, d, d.level, true)
       if (id) contributors.set(id, (contributors.get(id) ?? 0) + 1)
       if (d.training?.post && d.post && schools[w.entities[d.post].type]) {
         const graduate = { ...d, post: d.training.post, override: d.training.override }
@@ -86,23 +134,27 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
       if (workers.length <= 1) return
     }
     if (role === 'scientist' && dot.post) {
-      const current = project(w, dot)
-      if (current && contributors.get(current) === 1) return
+      const hall = w.entities[dot.post]
+      const current = project(w, dot, dot.level, true)
+      if (current && (current === dot.override || contributors.get(current) === 1)) return
+      const queued = queuedWork(w, dot, hall, team)
+      if (queued === 'ready') return
+      if (queued && course === 'level') return queued
       // At full skill the same project resolver reveals an assignment
       // concealed by a junior fallback or by the scientist's level.
       const target = project(w, dot, 4)
       idle = !current
-      if (!energy && target && current !== target && !contributors.has(target) && !incoming.has(target)) {
+      if (course === 'level' && target && current !== target && !contributors.has(target) && !incoming.has(target)) {
         const level = science[target].levels[f.levels[target] ?? 0]
-        const hall = w.entities[dot.post]
-        return {
-          priority: hall.fallback === target && hall.project !== target ? 1 : 0,
-          gap: level - dot.level,
-          reason: 'Level ' + numerals[level - 1] + ' needed for ' + science[target].name,
-        }
+        return promotion(dot, target, level, hall.fallback === target && hall.project !== target)
       }
-      if (!energy && awakening && !f.levels.mastery)
+      if (course === 'level' && awakening && !f.levels.mastery)
         return { priority: 2, reason: 'Prepare for Mastery of Metallurgy' }
+    }
+    if (role === 'scientist' && !energy) {
+      const elective = scientistElective(w, dot, team, project)
+      if (elective) return elective
+      return { priority: 4, gap: idle ? 0 : 1, reason: 'Advance to level ' + numerals[dot.level] }
     }
     if (role === 'faith' && dot.post === f.temple) {
       const last = praying.length <= 1
@@ -151,7 +203,9 @@ function choose(w: World, own: Entity[], school: Entity, project: Project, spare
   for (const id of queue) {
     const dot = w.entities[id]
     if (!dot || !canEnroll(dot)) continue
-    const course = nextCourse(w, dot)
+    let course = nextCourse(w, dot)
+    if (course && isScientistCourse(course) && !dot.training)
+      course = scientistElective(w, dot, own, project)?.elective ?? course
     if (course && queueRole(dot, course) === role)
       return { dot, course, reason: 'Bumped in school queue' }
   }

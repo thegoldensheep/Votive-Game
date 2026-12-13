@@ -16,7 +16,12 @@ export const chains = [
 
 // Standard player commands at the regular simulation rate. Shared by the
 // opening regression tests and the opt-in campaign balance runs.
-export function playOpening(seed: string, gift: Gift = 'scholar', earlyOffering = false) {
+export function playOpening(
+  seed: string,
+  gift: Gift = 'scholar',
+  earlyOffering = false,
+  trial?: 'levelsOnly' | 'peerReview' | 'labNotes',
+) {
   const w = createWorld({ seed })
   const f = w.factions.p,
     home = w.entities[f.temple]
@@ -131,14 +136,32 @@ export function playOpening(seed: string, gift: Gift = 'scholar', earlyOffering 
   until('faith school', () => chapel.built)
   until('priest enrolled', () => priest.post === chapel.id || priest.level >= 2)
   until('university research', () => !!f.levels.university)
+  // Only the paired benchmark pauses idle research. Start both runs from the
+  // same two graduates without the hall choosing an elective on its own.
+  if (trial) order('projectAuto', { target: hall.id, enabled: false })
   const university = build('university', 0, -133)
   until('university', () => university.built)
   until('first scientist enrolled', () => a.post === university.id || a.level >= 2)
   until('priest II', () => priest.level === 2 && priest.post === home.id && !!priest.seated)
   order('ponder', { id: 'rite' })
   until('scientist II', () => a.level === 2 && a.post === hall.id && !!a.seated)
+  if (trial) {
+    until('level II team', () => [a, b].every((d) => d.level === 2 && d.post === hall.id && d.seated))
+    order('schoolAuto', { target: university.id, enabled: false })
+    if (trial !== 'levelsOnly') {
+      research(trial)
+      until('elective', () => !!f.levels[trial])
+    }
+  }
   research('industrial')
   until('second scientist enrolled', () => b.post === university.id || b.level >= 2)
+  if (trial && trial !== 'levelsOnly') {
+    // Stagger the trips so the other scientist can work on Industry throughout.
+    for (const d of [a, b]) {
+      order('assign', { target: university.id, actor: d.id, course: trial })
+      until('return ' + d.id, () => d.post === hall.id && !!d.seated)
+    }
+  }
   until('industrial', () => !!f.levels.industrial && builder.level === 2)
   order('upgrade', { target: hall.id, key: 'industrial' })
   until('industrial hall', () => !!hall.branch)
@@ -155,7 +178,7 @@ export function playOpening(seed: string, gift: Gift = 'scholar', earlyOffering 
       stored(w, 'Fe') >= 20 &&
       stored(w, 'Cu') >= 10,
   )
-  checkpoint('Votive-Ascension')
+  if (!trial) checkpoint('Votive-Ascension')
   order('ascend', { gift, confirm: true })
   return {
     w,

@@ -1,4 +1,5 @@
 import type { Network } from './network'
+import type { ScientistCourse } from './university'
 export type ID = string
 export type Raw = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
 export type Good = Raw | 'Fe' | 'Cu' | 'Ice' | 'Orange' | 'Purple' | 'Lime'
@@ -143,6 +144,11 @@ export interface Entity extends Point {
   // Education and local research assignments
   autoAssign?: boolean
   courses?: string[]
+  scientistCourses?: ScientistCourse[]
+  labNotes?: number
+  // The settlement has one active tier per subject, cleared on completion.
+  pendingNotes?: Record<string, number>
+  teamMode?: 'together' | 'split'
   faithRanks?: Partial<Record<FaithCourse, number>>
   militaryRanks?: Partial<Record<MilitaryCourse, number>>
   fieldSpells?: FieldCourse[]
@@ -252,7 +258,7 @@ export interface HistoryEvent {
 }
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
   seed: string
   tick: number
   serial: number

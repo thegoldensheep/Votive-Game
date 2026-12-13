@@ -4,14 +4,15 @@ import { fittings, type Fitting } from './fittingRules'
 import { type Entity, type World, live } from './model'
 import { goods, numerals as ranks } from './data'
 import {
-  accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject,
+  accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject, switchedQueue,
 } from './projectQueue'
 import { faithCourses } from './faith'
 import { dotName, fieldCourses, fieldNames, fieldUnlock } from './military'
-import { autoProjectBlocker, projects, type Project } from './progression'
-import { action, btn, esc, go, icon, type Icon } from './ui'
+import { autoProjectBlocker, canSplit, projects, teamPreview, type Project } from './progression'
+import { action, attr, btn, esc, go, icon, type Icon } from './ui'
 import { details, dotDetails, meter, roster } from './inspectorParts'
-import { queueControl } from './trainingPanels'
+import { queueControl, researchOutput } from './trainingPanels'
+import { scientistCourses } from './university'
 
 type Track = 'research' | 'ponder'
 type Group = [anchor: string, heading: string, glyph: Icon, ids: string[]]
@@ -23,6 +24,7 @@ const categories: Record<Track, Group[]> = {
     ['industry', 'Industrial production', 'Hammer', ['industrial', 'speed', 'mastery', 'yield', 'transmute']],
     ['storage', 'Storage & infrastructure', 'Boxes', ['houses', 'storage']],
     ['education', 'Education', 'BookOpen', ['education', 'university', 'schoolSeats', 'tuition']],
+    ['university', 'Scientist University', 'Hexagon', [...scientistCourses, 'universitySeats', 'universityTuition']],
     ['station', 'Military construction & stations', 'Shield', ['military', 'station', 'garrison', 'patrol', 'scouting']],
     ['militarySchool', 'Military doctrines & education', 'ScrollText', ['militarySchool', 'doctrine', 'militarySeats', 'militaryTuition', 'tactics']],
     ['outpost', 'Military Faith & supplies', 'Triangle', ['outpost', 'pouches']],
@@ -86,7 +88,13 @@ function automation(w: World, post: Entity | undefined, list: Project[]) {
   else if (post.autoProjectAt !== undefined) {
     const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
     const blocker = autoProjectBlocker(w, post, list)
-    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting a project'} in ${seconds}s. Free and paid-up projects come first. Otherwise, staff spend stored crystals on the cheapest eligible project.</small>`
+    const f = w.factions.p
+    const priority = post.type === 'hall' && f.age === 1 && f.levels.university && accepts(post, 'university')
+      ? scientistCourses.some((id) => f.levels[id])
+        ? 'Available Ascension research takes priority over more electives. '
+        : 'The first elective matches the current team. '
+      : ''
+    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting a project'} in ${seconds}s. ${priority}Free and paid-up projects come first. Otherwise, staff spend stored crystals on the cheapest project they can afford.</small>`
   }
   return `${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
 }
@@ -114,6 +122,8 @@ function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
     const active = lane.active && { id: lane.active, tier: (w.factions.p.levels[lane.active] ?? 0) + 1 }
     for (const item of [active, lane.queue[0]]) {
       if (!item) continue
+      // Together deliberately leaves the second study on standby.
+      if (lane.junior && item === active && post.teamMode !== 'split' && canSplit(w, post)) continue
       const reason = projectBlocker(w, lane, item, staff)
       if (!reason) continue
       const name = projectName(item.id, item.tier - 1)
@@ -192,7 +202,7 @@ export function projectSummary(w: World, post: Entity) {
 }
 
 const orderByState = { active: 0, ready: 1, blocked: 2, complete: 3 }
-const branchName = { basic: 'Any hall', industrial: 'Industrial', military: 'Military', faith: 'Temple' }
+const branchName = { basic: 'Any hall', university: 'Standard or Industrial', industrial: 'Industrial', military: 'Military', faith: 'Temple' }
 
 type PathKey = Fitting | 'industrial' | 'military'
 const paths: [Icon, string, PathKey[]][] = [
@@ -226,6 +236,51 @@ function branchGuide(w: World) {
   </details>`
 }
 
+const teamRate = (team: ReturnType<typeof teamPreview>) =>
+  Number(team.reduce((total, member) => total + member.rate, 0).toFixed(4)) + ' RP/s'
+
+export function researchTeam(w: World, hall: Entity) {
+  const split = hall.teamMode === 'split'
+  const ready = canSplit(w, hall)
+  const together = teamPreview(w, hall, 'together')
+  const apart = teamPreview(w, hall, 'split')
+  const relief = (split ? apart : together).filter(({ dot, project }) => project && w.entities[dot.id].post !== hall.id)
+  const splitAction = ready ? attr('teamMode', { target: hall.id, mode: 'split' })
+    : attr('panel', { panel: 'research', id: hall.id, candidate: 'split' })
+  return `<div class="research-team" role="group" aria-label="Research team">
+    <button aria-pressed="${!split}" aria-label="Together" ${attr('teamMode', { target: hall.id, mode: 'together' })}>
+      Together<small>${teamRate(together)}</small></button>
+    <button aria-pressed="${split}" aria-label="Split" ${splitAction}>
+      Split<small>${ready ? teamRate(apart) : 'Choose Junior'}</small></button>
+    </div>
+    <small>${hall.autoPaused ? 'Research paused.' : ready && !split ? 'Use Split to work on Main and Junior at once.' :
+      'Together favors Main. Split sends one scientist to Junior.'}
+      Individual orders come first.</small>
+    ${relief.map((member) => `<small class="good">Covering · ${esc(dotName(w, member.dot))} · ${esc(researchOutput(w, member))}</small>`).join('')}`
+}
+
+function splitPicker(w: World, hall: Entity, list: Project[]) {
+  const main = list.find((item) => item.id === hall.project)
+  const lane = laneFor(w, hall, undefined, true)
+  const choices = list.filter((item) => !item.blocked && switchedQueue(w, lane, item.id) && canSplit(w, hall, item.id))
+  const hint = hall.autoPaused ? 'Resume projects to split the team.' :
+    !main ? 'Choose a Main project first.' :
+    !choices.length ? 'Two scientists must qualify for different projects. Check personal orders, the Junior queue and research requirements.' :
+    'Choose a compatible Junior project. Each rate includes both scientists.'
+  return `<div class="row">${btn('Cancel', 'prev')}${btn('Main project', 'panel', { panel: 'research', id: hall.id })}</div>
+    <div class="project-list"><section class="project-group">
+    <h3>${icon('Hexagon')}Split · Junior project</h3>
+    ${main ? '<strong>Main · ' + esc(main.name) + '</strong>' : ''}
+    <p>${hint}</p>
+    <ol>${choices.map((item) => {
+      const team = teamPreview(w, hall, 'split', item.id)
+      return `<li id="project-${esc(item.id)}" class="ready"><h4>${esc(item.name)}</h4>
+        <p>${esc(item.description)}</p>${progress(w, item)}
+        <div class="between"><strong>${teamRate(team)}</strong>
+        ${btn('Split here', 'teamMode', { target: hall.id, mode: 'split', junior: item.id }, 'primary')}</div></li>`
+    }).join('')}</ol></section></div>`
+}
+
 export function projectList(w: World, track: Track, id?: string, candidate?: string, seat?: number) {
   const faith = track === 'ponder',
     f = w.factions.p
@@ -233,8 +288,10 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
   const branch = ['station', 'militarySchool', 'outpost'].includes(candidate ?? '') ? 'military'
     : ['storage', 'industry', 'education', 'workers'].includes(candidate ?? '') ? 'industrial' : undefined
   const post = faith ? w.entities[f.temple] : (halls.find((b) => b.id === id) ??
-    (branch && halls.find((b) => b.branch === branch)) ?? halls[0])
+    (candidate === 'university' ? halls.find((b) => accepts(b, 'university')) :
+      branch && halls.find((b) => b.branch === branch)) ?? halls[0])
   const list = projects(w, track, faith ? undefined : post)
+  if (!faith && post && candidate === 'split') return splitPicker(w, post, list)
   const scientists = faith || !post ? [] : roster(w).filter((d) => d.post === post.id)
   const dot = seat === undefined ? undefined : scientists.find((d) => d.seat === seat)
   const junior = !dot && candidate === 'fallback'
@@ -255,7 +312,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
     ${scientists.map((d) => `<div class="row">${d.assignment ? dotDetails(w, d) :
       switchTo(dotName(w, d) + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat) + queueControl(w, d)}</div>`).join('')}
-    <small>Junior work is for scientists below the main project’s required level. A dot’s own project takes priority.</small>
+    <small>Junior is a fallback in Together mode and a second project in Split mode. A dot’s own project takes priority.</small>
     ${!junior && !dot ? '<small>Choose “All halls” to switch the main project in every compatible hall. Junior and individual projects stay in place.</small>' : ''}`
 
   if (dot?.assignment)
@@ -296,6 +353,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     const nodes = items.map(node).sort((a, b) => a.order - b.order)
     return `<section id="projects-${anchor}" class="project-group">
       <h3>${icon(glyph)}${esc(heading)}<small>${items.filter((p) => p.done).length}/${items.length}</small></h3>
+      ${anchor === 'university' ? '<p>Research each class once. Enroll individual scientists at a University. Install building improvements locally.</p>' : ''}
       ${anchor === 'fieldMagic' ? '<p>Attack and support spells above also unlock field magic. Teach each caster at a Faith School before sending them out.</p>' : ''}
       <ol>${nodes.map((n) => n.html).join('')}</ol></section>`
   })

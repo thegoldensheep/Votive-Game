@@ -91,7 +91,7 @@ Specialists use one post per assignment. Scientists can work on specific unlocke
 
 Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 15 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available. Faith Military students keep their station seats reserved.
 
-Training for **level II, III or IV takes 15 seconds** per level. **All other classes take 7.5 seconds** each. Industrial research lets you shorten classes at individual Worker Training Schools and Scientist Universities by 30% or 60%. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 6 seconds and any other class takes 3 seconds. School upgrades do not affect specialist conversion.
+Training for **level II, III or IV takes 15 seconds** per level. **All other classes take 7.5 seconds** each. Faster training at Worker Training Schools and Accelerated Instruction at Scientist Universities shorten classes by 30% or 60% at each improved building. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 6 seconds and any other class takes 3 seconds. School upgrades do not affect specialist conversion.
 
 **Auto-assign students** starts on at each new school. Existing schools in older saves stay manual until you enable it. Schools prioritize stalled projects and requirements for Ascension, favoring shorter trips when students can help equally. Spare seats go to available dots for role training, then unlocked worker courses. Pause a class to preserve progress until you explicitly resume or bump that student.
 
@@ -112,6 +112,25 @@ Open **Branches** and select a dot, or inspect it directly. The choice is perman
 
 After research, Artisans and worker Engineers can study Masonry, Prospectors can study Prospecting and Porters can study Portage. Dots from older worlds keep every previously earned lesson.
 
+### Scientist University
+
+After Copper extraction and **University charter**, open **Research → Scientist University** at a standard or Industrial Science Hall. Research each class once for the settlement. Every Level I scientist can learn all four, one at a time, at any University. Graduates keep their abilities through Ascension and can use them in Military and Logistics Halls too.
+
+| Class | Research points | When to take it |
+| --- | ---: | --- |
+| Peer Review | 81 | Finish one urgent project. Each graduate gets +40% when both scientists study the same project in one hall. |
+| Cross-Discipline | 108 | Advance two projects in parallel. Each graduate gets +50% when the pair study different projects. |
+| Independent Study | 81 | Staff another hall or cover a partner’s absence. The only active researcher in a hall gets +35%. |
+| Lab Notes | 108 | Prepare for a run of discoveries. Bank 10% of personal work on completion, up to 30 points per scientist for their next study. |
+
+Choose **Together** to favor the Main project. A scientist who lacks the required level can still take Junior work. Choose **Split** to put one researcher on each project. If a second study is needed, choose it from the Junior picker. Personal orders take priority. The panel compares both arrangements using the scientists actually working, including substitutes.
+
+At Scientific methods I, two graduates with no personal growth bonuses produce 3.5 points per second together or 3.75 across two studies. Each scientist gets only the speed bonus that matches their current work. Lab Notes works alongside it. Switching projects preserves pending notes. A completed study releases the credit even if someone else finishes it. Notes apply automatically after normal eligibility and fees, and spent notes earn no further credit.
+
+Automatic enrollment prioritizes necessary levels, then the best class for the current work, Lab Notes and remaining electives. The last contributor stays on a project until it finishes. Use a manual enrollment or a queue bump to interrupt it. In paired [balance runs](docs/balance.md), Peer Review saved over two minutes before Ascension. Lab Notes paid back more slowly and carried 60 points into Age II.
+
+Research **Lecture Halls** for 2 then 4 base seats and **Accelerated Instruction** for 30% then 60% shorter classes. Each costs 243 points at Scientist II and 729 points at Scientist III in Age II. Install improvements separately at each University. Divine Scholar adds another seat. Worker Training Schools still use the Industrial Class capacity and Faster training projects.
+
 ### Choosing projects
 
 **Research** and **Ponder upgrades** each show a single scrolling list. Every category starts open, with active and ready projects first, followed by locked projects with their requirements and a compact record of completed work. A school shortcut jumps to its section.
@@ -120,7 +139,7 @@ Keep one active upgrade and up to **three waiting** in each building’s install
 
 A blocked order keeps its place. Check the warning in the panel for missing staff or supplies. Queuing a paid project authorizes spending processed crystals from the Temple or Storehouses when it starts. Halls share the fee and progress for each tier. Only an active installation requests material deliveries. Completing a shared project clears that exact tier from every queue.
 
-After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers choose the cheapest free or previously paid project they can advance. If only paid work remains, they start the cheapest eligible project they can afford, even if it uses the last available crystals. Cost is measured in research or pondering points. Ties follow curriculum order.
+After **15 game seconds** without work (3.75 real seconds at 4×), seated staff look for a project. In Age I after University charter, halls favor one elective suited to their team, then available Ascension research. Otherwise they choose the cheapest free or previously paid project they can advance. If only paid work remains, they start the cheapest eligible project they can afford, even if it uses the last available crystals. Cost is measured in research or pondering points. Ties follow curriculum order.
 
 The same rules apply to temporary work when nobody can advance a selected project. Staff return to your selection as soon as they qualify. Queued orders have priority. Payments use refined crystals from the Temple and Storehouses and respect Keep and contract pledges. Check the Chronicle for the amount spent.
 
@@ -310,7 +329,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 7 saves personal growth, shortage timers and individual shipment quantities. Existing dots start with zero AP and keep their training. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 8 saves University classes, team preferences and Lab Notes. Completed school research in earlier worlds unlocks both sets of improvements. Existing installations and queues stay in place. Partially researched school upgrades stay on the Worker School track. Revision 7 saves personal growth, shortage timers and individual shipment quantities. Existing dots start with zero AP and keep their training. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -330,6 +349,7 @@ With Vite running on the default port, run the desktop and touch browser checks 
 npx playwright install chromium webkit
 node tests/browser.mjs
 WEBKIT=1 node tests/browser.mjs
+node tests/universityBrowser.mjs
 node tests/buildSelection.mjs
 node tests/networkBrowser.mjs
 node tests/workBrowser.mjs

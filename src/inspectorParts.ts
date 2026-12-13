@@ -74,7 +74,7 @@ export const description: Record<string, string> = {
   storehouse: 'Holds 160 items at first. Upgrade for more room or dedicate it to one resource for 50% extra space.',
   militarySchool: 'Promote soldiers and teach individual skills. Research each doctrine at a Military Science Hall.',
   workerSchool: 'Train builders and tradespeople. Workers, scientists and military dots can study energy and sleep here.',
-  university: 'Train scientists to lead higher-level research.',
+  university: 'Train scientists to lead advanced projects. Research each elective at a standard or Industrial Science Hall, then teach it here.',
   faithSchool: 'Train worshippers to lead advanced blessings. Ponder at the Temple to unlock classes, including energy and sleep, and improve every Faith School.',
 }
 

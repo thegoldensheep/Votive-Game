@@ -52,6 +52,22 @@ Each JSON line reports elapsed simulation minutes at first copper, Ascension, fi
 
 This script acts promptly and always knows its next objective. Its times measure a practiced route through the economy. Compare human runs separately, recording pauses, the first mistake players could explain and the last moment they felt able to recover. Avoid inferring gift strength from the rotating seed sweep. Compare the same map, doctrine and player decisions before tuning a branch.
 
+## Scientist University in Age I
+
+Run `TIMINGS=1 npx vitest run tests/universityBalance.test.ts --reporter verbose` to compare three routes on each opening seed. Each route pauses idle research after University charter and waits for both Level II scientists to return. The control starts Industrial Science Hall immediately. The other routes research one elective, start Industrial Science Hall and send each scientist to class in turn. All routes upgrade the hall, research Processing speed and Mastery of Metallurgy, upgrade the Copper Processor and ascend.
+
+These are elapsed game seconds from a new world to Ascension, including research and training. The script checks progress every quarter second.
+
+| Seed | Levels only | Peer Review | Seconds saved | Lab Notes | Extra seconds |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| first-light | 1662.75 | 1505.75 | 157 | 1688.25 | 25.5 |
+| candle | 1661.75 | 1506.75 | 155 | 1685 | 23.25 |
+| votive | 1660.75 | 1503 | 157.75 | 1682.5 | 21.75 |
+
+Peer Review cost 81 research points and took 38.75 seconds to unlock. Lab Notes cost 108 points and took 51.5 seconds. Both routes spent 15 seconds in class and about 14.5 seconds traveling across the two students. Their partner could keep working during each trip.
+
+Peer Review saved over two and a half minutes on each map. Lab Notes took longer to reach Ascension, but both graduates carried 30 points into Age II for their next study. This short route measures two researchers focusing on one project at a time. Split teams and solo researchers have different incentives.
+
 ## Opening with the upgraded starter blueprint
 
 The first Iron Processor includes Processing speed I and Extraction efficiency I. It makes an ingot from three ore every six seconds. Additional processors still start at four ore and eight seconds.

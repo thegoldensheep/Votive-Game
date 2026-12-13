@@ -21,6 +21,7 @@ const changes = new Set([
   'queueUpgrade',
   'editUpgradeQueue',
   'research',
+  'teamMode',
   'ponder',
   'projectAuto',
   'queueProject',
@@ -70,6 +71,10 @@ export function planLabel(w: World, { type, p }: Order) {
     return 'Choose specialty · ' + name
   }
   const b = typeof p.target === 'string' ? w.entities[p.target] : undefined
+  if (type === 'teamMode') {
+    const junior = typeof p.junior === 'string' && subject(p.junior)
+    return [p.mode === 'split' ? 'Split' : 'Together', b?.name, junior && junior.name].filter(Boolean).join(' · ')
+  }
   if (type === 'work')
     return (
       'Great Work · ' + (typeof p.op === 'string' ? p.op : 'order') + (typeof p.site === 'string' ? ' · ' + p.site : '')

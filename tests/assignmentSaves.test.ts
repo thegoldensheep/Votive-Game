@@ -35,7 +35,7 @@ it('upgrades revision 4 in place on load without rescaling conversions or losing
   dot.training = { course: 'level', progress: 4.75 }
   w.factions.p.displaced = { jobs: [], homes: [], classes: [dot.id] }
   const copy = reload(w)
-  expect(copy).toEqual({ ...w, revision: 7, factions: {p:{...w.factions.p,work:{...w.factions.p.work,quiet:true}}} })
+  expect(copy).toEqual({ ...w, revision: 8, factions: {p:{...w.factions.p,work:{...w.factions.p.work,quiet:true}}} })
   expect(reload(copy)).toEqual(copy)
 })
 

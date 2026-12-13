@@ -1,4 +1,4 @@
-import { startUpgrade } from './construction'
+import { startUpgrade, universityConflict } from './construction'
 import { science } from './curriculum'
 import { numerals } from './data'
 import { fittings, fittingOptions, hasAdvancedPlant, isFitting, type Fitting } from './fittingRules'
@@ -20,6 +20,7 @@ function fittingIssue(w: World, b: Entity, fit: Fitting) {
   const { tech, rank } = fittings[fit]
   const label = science[tech].name
   if ((w.factions.p.levels[tech] ?? 0) < rank) return 'Research ' + label + (rank > 1 ? ' II' : '') + ' first'
+  if (fit === 'logistics') return universityConflict(w, b)
   if (rank > 1 && !b.improvements?.[tech]) return 'Install ' + label + ' I here first'
   return ''
 }
