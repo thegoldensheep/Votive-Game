@@ -40,7 +40,7 @@ export const contracts: Quote[] = [
   { name: 'Cold metal', cost: { Cu: 8, Ice: 2 }, reward: { Orange: 3 }, seconds: 150, supplier: 'ember' },
   { name: 'Beacon repair', cost: { Fe: 4, Orange: 2 }, reward: { Ice: 2 }, seconds: 150, service: 'repair' },
   { name: 'Bridge repairs', cost: { Fe: 14, Cu: 4 }, reward: { Ice: 6 }, seconds: 180 },
-  { name: 'Rolling delivery', cost: { Fe: 4 }, reward: { Lime: 3 }, seconds: 180, supplier: 'verdant', service: 'relay' },
+  { name: 'Rolling delivery', cost: { Fe: 4 }, reward: { Lime: 4 }, seconds: 180, supplier: 'verdant', service: 'relay' },
   { name: 'Night passage', cost: { Ice: 6, Purple: 2 }, reward: { Lime: 4 }, seconds: 150, supplier: 'verdant' },
   { name: 'Winter stores', cost: { Ice: 3, Cu: 4 }, reward: { Orange: 4 }, seconds: 120, supplier: 'ember', service: 'reserve' },
   { name: 'Temple glass', cost: { Orange: 2, Lime: 2, Cu: 4 }, reward: { Purple: 5 }, seconds: 180, supplier: 'astral' },

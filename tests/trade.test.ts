@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { milestones, recordTrialDelivery } from '../src/ascension'
-import { destination, offers, readyCrew } from '../src/campaign'
+import { destination, districts, offers, readyCrew } from '../src/campaign'
 import { science } from '../src/curriculum'
 import { spawn, type World } from '../src/model'
 import { routeStock } from '../src/network'
@@ -145,6 +145,26 @@ it('protects every unpaid relay lot from births and outbound routes until recall
     expect(routeStock(copy, target, 'Fe')).toBe(0)
     expect(send(copy, 'cancel', { site: 'exchange' })).toBe('')
     expect(stored(copy, 'Fe') + routeStock(copy, target, 'Fe')).toBe(8)
+  }
+})
+
+it('pays one Living Conduit’s Lime for a new relay and honors an earlier accepted reward', () => {
+  const { w, a, site } = board(true)
+  a.suppliers = { verdant: true }
+  a.offerIndex = 2
+  site.inv.Fe = 12
+  expect(send(w, 'contract', { index: 0 })).toBe('')
+  const legacy = structuredClone(w)
+  legacy.revision = 8
+  const accepted = legacy.factions.p.work!.jobs[0]
+  accepted.reward = { Lime: 3 }
+  delete accepted.ticket
+  for (const [copy, reward] of [[reload(w), districts.exchange.recipe.Lime], [reload(legacy), 3]] as const) {
+    step(copy, 899)
+    expect(stored(copy, 'Lime')).toBe(0)
+    step(copy)
+    expect(stored(copy, 'Lime')).toBe(reward)
+    expect(copy.factions.p.work!.completed).toBe(1)
   }
 })
 

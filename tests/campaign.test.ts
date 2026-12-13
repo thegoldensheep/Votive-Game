@@ -202,7 +202,7 @@ it('repairs a beacon for one automatic press bypass and completes a rolling deli
   const copy = reload(w)
   step(copy, 800)
   expect(destination(copy, 'exchange').inv.Fe).toBe(0)
-  expect(copy.entities[home.id].inv.Lime).toBe(3)
+  expect(copy.entities[home.id].inv.Lime).toBe(4)
 })
 
 it('defers a winter delivery until six unreserved iron are available at home', () => {
