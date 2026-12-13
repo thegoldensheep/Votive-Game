@@ -26,7 +26,7 @@ const spellGlyph: Record<string, Icon> = {
 }
 const coordinates = (p: Point) => Math.round(p.x) + ', ' + Math.round(p.y)
 const health = (hp: number, max: number) => {
-  return `<small>${Math.ceil(hp)} / ${max} health</small>
+  return `<small>${Math.min(max, Math.ceil(hp))} / ${max} health</small>
     <span class="meter"><i style="width:${(100 * hp) / max}%"></i></span>`
 }
 const vitals = (e: Entity) => health(e.hp ?? maxHealth(e), maxHealth(e))

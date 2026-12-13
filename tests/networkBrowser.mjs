@@ -40,7 +40,7 @@ async function run(width, height, touch) {
     entities[f.god].task = { kind: 'hold', manual: true }
     const plant = Object.values(entities).find((b) => b.type === 'ironPlant')
     Object.assign(plant, { built: true, status: 'Complete', inv: {} })
-    entities.hub = { ...plant, id: 'hub', name: 'Storehouse', type: 'storehouse', x: 125, y: -80, inv: {} }
+    entities.hub = { ...plant, improvements: undefined, id: 'hub', name: 'Storehouse', type: 'storehouse', x: 125, y: -80, inv: {} }
     entities.dot = {
       ...entities[f.god],
       id: 'dot',

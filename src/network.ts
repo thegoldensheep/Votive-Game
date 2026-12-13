@@ -1,4 +1,5 @@
-import { activeTide, districtStores, sites } from './campaign'
+import { earnAP } from './growth'
+import { activeTide, courierCargo, districtStores, sites } from './campaign'
 import { goods, speeds } from './data'
 import { walkingSeconds } from './gates'
 import { dist, live, log, uid, type Entity, type Good, type Task, type World } from './model'
@@ -54,8 +55,8 @@ function blocked(w: World, r: Route, target: string) {
 }
 
 function destination(w: World, r: Route) {
-  if (demand(w.entities[r.target], r) && !blocked(w, r, r.target)) return w.entities[r.target]
-  return r.overflow && !blocked(w, r, r.overflow) && logisticsHall(w) && demand(w.entities[r.overflow], r)
+  if (routeDemand(w, w.entities[r.target], r) && !blocked(w, r, r.target)) return w.entities[r.target]
+  return r.overflow && !blocked(w, r, r.overflow) && logisticsHall(w) && routeDemand(w, w.entities[r.overflow], r)
     ? w.entities[r.overflow]
     : undefined
 }
@@ -70,9 +71,10 @@ export function awaitingCarrier(w: World, b: Entity, g: Good) {
   )
 }
 
-function demand(b: Entity, r: Route) {
-  const space = b.kind === 'building' ? room(b, r.good) : 100 - total(b.inv)
-  const open = b.id === r.target ? r.supply - (b.inv[r.good] ?? 0) : space
+export function routeDemand(w: World, b: Entity, r: Route) {
+  const cargo = b.kind === 'building' ? undefined : courierCargo(w, b)
+  const space = cargo ? 100 - total(b.inv) - total(cargo) : room(b, r.good)
+  const open = b.id === r.target ? r.supply - (b.inv[r.good] ?? 0) - (cargo?.[r.good] ?? 0) : space
   return Math.max(0, Math.min(space, open))
 }
 
@@ -281,7 +283,7 @@ export function driveRoute(
     u.status = 'Route blocked by guardian'
     return
   }
-  const space = demand(to, r)
+  const space = routeDemand(w, to, r)
   if (!space) return done('Target full · cargo retained')
   if (task.source) {
     const from = w.entities[task.source]
@@ -300,6 +302,7 @@ export function driveRoute(
     to.inv[g] = (to.inv[g] ?? 0) + n
     u.inv[g]! -= n
     if (!u.inv[g]) delete u.inv[g]
+    earnAP(u, 'delivery')
     if (!u.history.some((s) => s.startsWith('First delivery')))
       u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + to.name)
   }
@@ -324,6 +327,7 @@ export function routeStatus(w: World, r: Route) {
   if (!destination(w, r)) {
     if (blocked(w, r, r.target)) return 'Guardian blocks the route'
     const to = w.entities[r.target]
+    if (to.kind !== 'building' && courierCargo(w, to)[r.good]) return 'District courier en route'
     return !acceptsStock(to, r.good)
       ? 'Destination no longer accepts this material'
       : (to.inv[r.good] ?? 0) >= r.supply

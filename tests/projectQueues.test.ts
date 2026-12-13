@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { faith, science } from '../src/curriculum'
 import { spawn, type Entity } from '../src/model'
 import { projectList, projectSummary } from '../src/projectPanels'
+import { crystalNeeds } from '../src/progression'
 import { command, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
@@ -60,6 +61,7 @@ it('shows exact crystal and staffing shortages, preserves FIFO and returns from 
   temple.inv.Lime = 1
   expect(queue(temple, 'blessing')).toBe('')
   expect(queue(temple, 'spawn')).toBe('')
+  expect(crystalNeeds(w)).toEqual({}) // no level III leader
   const warning = '2 more processed Lime crystals needed'
   expect(projectList(w, 'ponder')).toContain(warning)
   expect(projectSummary(w, temple)).toContain(warning)
@@ -95,6 +97,7 @@ it('queues compatible mains only, pays once, and removes fulfilled shared tiers 
   expect(c.projectQueue).toBeUndefined()
   step(w)
   expect(a.project).toBeUndefined()
+  expect(crystalNeeds(w)).toEqual({ Orange: 3 })
   expect(projectList(w, 'research', a.id)).toContain('3 more processed Orange crystals needed')
   temple.inv.Orange = 6
   step(w)

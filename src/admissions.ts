@@ -54,7 +54,7 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   const needsUpgrade = role === 'worker' && awakening && !own.some(upgradedCopper)
 
   return (dot: Entity, course: string): Need | undefined => {
-    if (dot.training || dot.task?.manual) return
+    if (dot.training || dot.task?.manual || dot.task?.quantity) return
     const station = stationOf(w, dot)
     if (station) {
       // The first field lesson can intercept a recruit en route. For later

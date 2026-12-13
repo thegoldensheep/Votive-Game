@@ -72,3 +72,18 @@
 .unit .subject .reserve { grid-column: 1 / -1; max-width: 100%; margin: 0 }
 .unit .subject .reserve .meter { margin: 0 0 2px; height: 3px }
 .unit .subject .reserve small { display: none }
+
+.growth-ap {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.2rem), 1fr));
+  gap: .4rem;
+  margin: .4rem 0 .7rem;
+  font-size: .82rem;
+}
+.growth-ap dt { color: var(--muted) }
+.growth-ap dd {
+  margin: .1rem 0 0;
+  color: var(--tone);
+  font-family: 'IBM Plex Mono', monospace;
+  overflow-wrap: anywhere;
+}

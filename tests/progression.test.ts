@@ -257,7 +257,8 @@ describe('science', () => {
     expect(f.progress.speed).toBe(0)
     dot.level = 3
     advance(10)
-    expect(f.progress.speed).toBe(10)
+    expect(dot.growth?.ranks.research).toBe(1)
+    expect(f.progress.speed).toBe(10.5)
     expect(projects(w, 'research', hall).find((p) => p.id === 'speed')?.level).toBe(3)
   })
 })

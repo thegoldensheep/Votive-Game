@@ -1,7 +1,7 @@
 import { colors, numerals as ranks } from './data'
 import { canEnroll, fieldLevel, transferWarning } from './education'
 import { dotDetails, details, energyMeter, roster, title } from './inspectorParts'
-import { dotName, fieldCourses, fieldNames, fieldUnlock, stationOf } from './military'
+import { dotName, fieldCourses, fieldEffect, fieldNames, fieldUnlock, stationOf } from './military'
 import { type World, type Entity, live } from './model'
 import { pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from './outpost'
 import { stored } from './production'
@@ -73,7 +73,9 @@ export function casterPanel(w: World, d: Entity, individual = false) {
   return `<div class="wing-status">
     <div class="row">${crystals.map((good) =>
       `<strong style="color:${colors[good]}">${good} ${d.pouch?.[good] ?? 0}/${cap}</strong>`).join('')}</div>
-    <small>${spellList(d)}</small>
+    <small>${individual && d.fieldSpells?.length
+      ? d.fieldSpells.map((id) => fieldNames[id] + ' · ' + fieldEffect(id, d)).join('<br>')
+      : spellList(d)}</small>
     ${blocked ? '<small class="warn">' + esc(blocked) + '</small>' : onDuty && d.fieldSpells?.length ? '<small class="good">Ready to cast</small>' : ''}
     ${supply && supply !== blocked ? '<small>' + esc(supply) + '</small>' : ''}
     ${d.post === station.id ? firstLesson(w, d, individual) : ''}

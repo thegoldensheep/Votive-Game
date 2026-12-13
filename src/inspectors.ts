@@ -1,3 +1,4 @@
+import { bonus, growthPanel } from './growth'
 import {careerPanel} from './careers'
 import {fittingPanel} from './fittings'
 import { assignmentAvailability } from './assignments'
@@ -190,7 +191,7 @@ function unit(w: World, e: Entity) {
     ${waiting?.homes.includes(e.id) ? '<small class="warn">Sheltering at the Temple · Priority for a bed</small>' : ''}
     ${waiting?.jobs.some((job) => job.dot === e.id) ? '<small class="warn">Priority for a replacement post</small>' : ''}
     ${waiting?.classes.includes(e.id) ? '<small class="warn">Priority to resume class</small>' : ''}
-    ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
+    ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${Number((workRates[f.levels.efficiency || 0] * bonus(e, 'mining')).toFixed(3))}× mining · ${Number((speeds[f.levels.movement || 0] * bonus(e, 'movement')).toFixed(3))}× movement</p>` : ''}
     ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e,w) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${god ? '' : assignmentControls(w, e)}
@@ -253,6 +254,7 @@ function unit(w: World, e: Entity) {
       ${!training && (queue || trainingOptions) ? '<h3>Training</h3><div class="row">' + queue + trainingOptions + '</div>' : ''}
       ${queue ? '<small>Bumped dots keep working until an automatic seat opens, even if their school hasn’t been built yet.</small>' : ''}
     </section>
+    ${growthPanel(e)}
     <section><h3>Record</h3>
       <div class="slider"><input id="rename" aria-label="Dot name" value="${esc(e.name)}" maxlength="36">${btn('Rename', 'rename', { target: e.id })}</div>
       ${e.history.map((h) => '<small>' + esc(h) + '</small>').join('')}</section></div>`
@@ -325,7 +327,7 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     return (
       header +
       `<div class="card"><h4>${icon(roles[role])} ${esc(dotName(w, dot))} → ${title(role)}</h4>
-      <p>${convert ? 'This permanently replaces the worker’s level, specialization and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
+      <p>${convert ? 'This permanently replaces the worker’s level, specialization and trade courses with a level I specialist. Personal growth, AP, energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
       ${dot.assignment ? `<p class="warn" role="alert"><strong>This dot has an active assignment.</strong>
         Converting ${esc(dotName(w, dot))} permanently deletes the assignment and all ${dot.assignment.actions.length} assigned actions.</p>` : ''}
       <div class="row">${btn(dot.assignment ? 'Keep assignment' : 'Cancel', 'prev')}

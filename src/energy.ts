@@ -1,14 +1,17 @@
 import { buildings } from './data'
 import { travelUnit } from './gates'
+import { bonus, cycleDue, spendAP } from './growth'
+import { maxHealth } from './military'
 import { dist, live, type Entity, type World } from './model'
 
 export const conversionTicks = 15 * 20
 export const energySeconds = [300, 450, 600]
 export const sleepSeconds = [60, 45, 30]
-export const maxEnergy = (d: Entity) => (d.restPath === 'endurance' ? 900 : energySeconds[d.energyRank ?? 0]) * 20
-export const sleepTicks = (d: Entity, w?: World) =>
+export const maxEnergy = (d: Entity) => Math.round(
+  (d.restPath === 'endurance' ? 900 : energySeconds[d.energyRank ?? 0]) * 20 * bonus(d, 'energy'))
+export const sleepTicks = (d: Entity, w?: World) => Math.round(
   (d.restPath === 'restoration' ? 15 : sleepSeconds[d.sleepRank ?? 0]) *
-  (w?.entities[d.home]?.fit === 'retreat' ? 10 : 20)
+  (w?.entities[d.home]?.fit === 'retreat' ? 10 : 20) * bonus(d, 'sleep'))
 export const unavailable = (d: Entity) => d.rest !== undefined || !!d.conversion || !!d.mission
 export const energyFraction = (d: Entity) => d.infinite ? 1 : (d.energy ?? maxEnergy(d)) / maxEnergy(d)
 
@@ -48,14 +51,24 @@ export function assignHomes(w: World) {
 // A dot can arrive and start work in the same tick. Debit that tick only once.
 const active = new WeakSet<Entity>()
 export function useEnergy(d: Entity) {
-  if (d.kind === 'dot' && !d.infinite && d.rest === undefined && !d.conversion) active.add(d)
+  if (d.kind === 'dot' && d.rest === undefined && !d.conversion) active.add(d)
+}
+
+function grow(d: Entity) {
+  const hp = maxHealth(d)
+  spendAP(d)
+  if (d.hp !== undefined) d.hp += maxHealth(d) - hp
 }
 
 export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => void) {
   const own = live(w, 'p')
   let stops: Entity[] | undefined
   for (const d of own) {
-    if (d.kind !== 'dot' || d.infinite) continue
+    if (d.kind !== 'dot') continue
+    if (d.infinite) {
+      if (active.delete(d) && cycleDue(d)) grow(d)
+      continue
+    }
     if (d.rest === -1) {
       stops ??= own.filter((e) => e.built && e.fit === 'waystation')
       const home = stops.reduce((near, e) => dist(e, d) - e.r < dist(near, d) - near.r ? e : near, w.entities[d.home])
@@ -66,6 +79,7 @@ export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => vo
     } else if (d.rest !== undefined) {
       if (--d.rest > 0) continue
       delete d.rest
+      grow(d)
       d.energy = maxEnergy(d)
       if (d.returningHome) d.status = 'Returning to recover'
       else if (d.patrol) d.status = 'Patrolling'

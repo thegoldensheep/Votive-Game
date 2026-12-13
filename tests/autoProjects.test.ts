@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { science, faith } from '../src/curriculum'
 import { log, spawn, type Entity } from '../src/model'
 import { projectList, projectNotice, projectSummary } from '../src/projectPanels'
-import { scientistProject } from '../src/progression'
+import { crystalNeeds, scientistProject } from '../src/progression'
 import { command, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
@@ -159,33 +159,33 @@ it('retries after missing staff and uses curriculum order to break equal-cost ti
   expect(lab.project).toBe('education')
 })
 
-it('never buys crystal unlocks or bypasses local requirements, but resumes paid projects', () => {
+it('waits for qualified staff and charges a shared automatic unlock only once', () => {
   const { w, f, temple, hall, staff, finishCopper } = settlement()
-  const lab = hall()
-  const dot = staff(lab)
+  const lab = hall(), second = hall()
+  const dot = staff(lab), peer = staff(second)
   f.age = 2
   f.gift = 'alchemy'
   for (const [id, def] of Object.entries(science)) f.levels[id] = def.costs.length
   delete f.levels.copper
   delete f.levels.station
   f.levels.speed = 1
-  lab.branch = 'industrial'
-  lab.project = 'copper'
+  lab.branch = second.branch = 'industrial'
+  lab.project = second.project = 'copper'
   temple.inv.Orange = 6
-  dot.level = 3
+  dot.level = peer.level = 2
   finishCopper()
   step(w, 300)
   expect(lab.project).toBeUndefined()
   expect(temple.inv.Orange).toBe(6)
-  f.progress.speed = 0
-  dot.level = 2
-  step(w, 100)
+  dot.level = peer.level = 3
+  step(w, 99)
   expect(lab.project).toBeUndefined()
-  dot.level = 3
-  step(w, 100)
-  expect(lab.project).toBe('speed')
-  expect(temple.inv.Orange).toBe(6)
-  expect(w.events.filter((e) => e.kind === 'autoProject')).toHaveLength(1)
+  step(w)
+  expect([lab.project, second.project]).toEqual(['speed', 'speed'])
+  expect(temple.inv.Orange).toBe(3)
+  expect(f.progress.speed).toBe(0)
+  expect(w.events.filter((e) => e.text.includes('spent 3 Orange crystals'))).toHaveLength(1)
+  expect(projectNotice(w)).toContain('Processing speed II · spent 3 Orange crystals')
 })
 
 it('rejects invalid saved countdowns and timers on non-project entities', () => {
@@ -218,6 +218,54 @@ it('skips an unpaid spell and can resume one with a previously paid fee', () => 
   expect(temple.inv.Orange).toBe(3)
 })
 
+it('uses the cheapest affordable blessing with curriculum order as the tiebreaker', () => {
+  const { w, f, temple, staff } = settlement()
+  f.age = 2
+  f.gift = 'scholar'
+  staff(temple).level = 4
+  for (const [id, def] of Object.entries(faith)) f.levels[id] = def.costs.length
+  for (const id of ['fleetfoot', 'haste', 'bolt', 'renewal']) delete f.levels[id]
+  f.levels.orange = f.levels.purple = f.levels.lime = 1
+  temple.inv.Orange = 6
+  temple.inv.Purple = 3
+  step(w, 299)
+  expect(crystalNeeds(w)).toEqual({})
+  expect(f.ponder).toBe('')
+  step(w)
+  expect(f.ponder).toBe('haste')
+  expect(temple.inv.Orange).toBe(3)
+  expect(temple.inv.Purple).toBe(3)
+  expect(projectNotice(w)).toContain('spent 3 Orange crystals')
+})
+
+it('pays for temporary work once, retains the queue and resumes it as soon as supplies arrive', () => {
+  const { w, f, temple, staff } = settlement()
+  f.age = 2
+  f.gift = 'scholar'
+  staff(temple).level = 3
+  for (const [id, def] of Object.entries(faith)) f.levels[id] = def.costs.length
+  delete f.levels.haste
+  delete f.levels.bolt
+  f.levels.orange = f.levels.purple = 1
+  temple.inv.Orange = 3
+  expect(command(w, 'queueProject', { target: temple.id, id: 'bolt', tier: 1 })).toBe('')
+  step(w, 300)
+  expect(temple.temporaryProject).toBe('haste')
+  expect(f.progress.haste).toBe(0)
+  expect(temple.inv.Orange).toBe(0)
+  expect(crystalNeeds(w)).toEqual({ Purple: 3 })
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  const restored = copy.entities[f.temple]
+  step(copy)
+  expect(copy.factions.p.progress.haste).toBeGreaterThan(0)
+  restored.inv.Purple = 3
+  step(copy)
+  expect(copy.factions.p.ponder).toBe('bolt')
+  expect(restored.temporaryProject).toBeUndefined()
+  expect(restored.inv.Purple).toBe(0)
+  expect(crystalNeeds(copy)).toEqual({})
+})
+
 it('counts idle simulation ticks from the first seated contributor, including after reload', () => {
   const { w, f, temple, hall, staff } = settlement()
   const lab = hall()
@@ -233,6 +281,31 @@ it('counts idle simulation ticks from the first seated contributor, including af
   expect(loaded.factions.p.ponder).toBe('revelation')
   expect(loaded.entities[lab.id].project).toBe('science')
   expect(f.ponder).toBe('')
+})
+
+it('awards AP only for actual work, preserves research fractions and counts prayer at full mana', () => {
+  const { w, f, temple, hall, staff } = settlement()
+  const lab = hall()
+  const scientist = staff(lab)
+  const priest = staff(temple)
+  f.levels.science = 1
+  f.charge = 100
+  lab.project = 'copper'
+  step(w, 20)
+  expect(f.charge).toBe(100)
+  expect(f.progress.copper).toBe(1.25)
+  expect(scientist.growth?.ap).toEqual({ intelligence: 1 })
+  expect(priest.growth?.ap).toEqual({ magic: 1 })
+  scientist.growth!.ranks.research = 1
+  for (let i = 0; i < 20; ++i) projectList(w, 'research', lab.id)
+  expect(scientist.growth?.ap).toEqual({ intelligence: 1 })
+  expect(priest.growth?.ap).toEqual({ magic: 1 })
+  step(w, 20)
+  expect(f.progress.copper).toBe(1.25 + 1.3125)
+  expect(command(w, 'projectAuto', { target: lab.id, enabled: false })).toBe('')
+  step(w, 20)
+  expect(scientist.growth?.ap).toEqual({ intelligence: 2 })
+  expect(priest.growth?.ap).toEqual({ magic: 3 })
 })
 
 it('honors explicit Pause through reload, keeps assignments, and resumes immediately', () => {
@@ -316,7 +389,7 @@ it('retains a stalled selection when temporary work finishes, then waits a fresh
   expect(lab.temporaryProject).toBe('copper')
 })
 
-it('explains manual-only unlocks, then rechecks for an eligible project after five seconds', () => {
+it('protects Keep stock, requests only the shortfall and buys on the five-second retry', () => {
   const { w, f, temple, hall, staff } = settlement()
   f.age = 2
   f.gift = 'alchemy'
@@ -326,14 +399,20 @@ it('explains manual-only unlocks, then rechecks for an eligible project after fi
   lab.branch = 'industrial'
   staff(lab).level = 4
   temple.inv.Orange = 6
+  temple.keep = { Orange: 1 }
   step(w, 300)
   expect(temple.inv.Orange).toBe(6)
-  expect(projectList(w, 'research', lab.id)).toContain('Start Storehouse capacity III manually to spend 6 Orange crystals.')
+  expect(projectList(w, 'research', lab.id)).toContain('1 more processed Orange crystal needed')
+  expect(crystalNeeds(w)).toEqual({ Orange: 1 })
   expect(lab.autoProjectAt).toBe(w.tick + 100)
-  f.progress.storage = 0
-  step(w, 100)
+  temple.inv.Orange++
+  expect(crystalNeeds(w)).toEqual({})
+  step(w, 99)
+  expect(lab.project).toBeUndefined()
+  step(w)
   expect(lab.project).toBe('storage')
-  expect(temple.inv.Orange).toBe(6)
+  expect(temple.inv.Orange).toBe(1)
+  expect(projectNotice(w)).toContain('Storehouse capacity III · spent 6 Orange crystals')
 })
 
 it('preserves old countdowns up to 15 seconds and caps longer deadlines', () => {
@@ -385,4 +464,30 @@ it('can pause a pending countdown and wait indefinitely, even across a save', ()
   expect(copy.factions.p.ponder).toBe('')
   step(copy)
   expect(copy.factions.p.ponder).toBe('revelation')
+})
+
+it('has a worker physically stage the last crystals for idle pondering before spending them', () => {
+  const { w, f, temple, staff } = settlement()
+  f.age = 2
+  f.gift = 'scholar'
+  staff(temple).level = 3
+  command(w, 'hold')
+  for (const [id, def] of Object.entries(faith)) f.levels[id] = def.costs.length
+  delete f.levels.bolt
+  f.levels.purple = 1
+  const own = { owner: 'p', home: f.temple, y: 0 }
+  const plant = spawn(w, { ...own, kind: 'building', type: 'purplePlant', x: 250, inv: { Purple: 3 } })
+  const worker = spawn(w, { ...own, kind: 'dot', x: -400 })
+  step(w, 5)
+  expect(worker.task).toMatchObject({ staging: 'research', source: plant.id, target: temple.id, quantity: 3 })
+  expect(plant.inv.Purple).toBe(3)
+  step(w, 295)
+  expect(worker.inv.Purple).toBe(3)
+  expect(f.ponder).toBe('')
+  const restored = decodeSnapshot(encodeSnapshot(w)).world
+  step(restored, 100)
+  expect(restored.factions.p.ponder).toBe('bolt')
+  expect(restored.entities[temple.id].inv.Purple).toBe(0)
+  expect(restored.entities[worker.id].growth?.ap.strength).toBe(1)
+  expect(restored.events.filter(e => e.text.includes('spent 3 Purple crystals'))).toHaveLength(1)
 })

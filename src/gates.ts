@@ -1,3 +1,4 @@
+import { bonus } from './growth'
 import { pilgrimSpeed } from './faith'
 import { dist, move, type Entity, type Faction, type Gate, type Point, type World } from './model'
 
@@ -41,7 +42,7 @@ function walkingRoute(w: World, u: Point, destination: Point, range = 0) {
 }
 
 const travelBonus = (d: Entity) =>
-  (d.career === 'ranger' ? 1.25 : 1) * pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
+  (d.career === 'ranger' ? 1.25 : 1) * bonus(d, 'movement') * pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
 const walkSpeed = 55
 const fleetfoot = 1.4
 

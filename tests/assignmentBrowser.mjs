@@ -49,7 +49,7 @@ async function play(width, height, touch) {
     Object.assign(plant, { built: true, status: 'Complete', inv: {} })
     entities.worker = { ...god, id: 'worker', kind: 'dot', role: 'auto', name: 'Dot 01', status: 'Idle',
       x: 45, y: -20, r: 4, task: { kind: 'hold' }, inv: {} }
-    entities.warehouse = { ...plant, type: 'storehouse', id: 'warehouse', name: 'Storehouse 01', x: 105, y: 40 }
+    entities.warehouse = { ...plant, improvements: undefined, type: 'storehouse', id: 'warehouse', name: 'Storehouse 01', x: 105, y: 40 }
     await press('Saved Worlds')
     const chooser = page.waitForEvent('filechooser')
     await press('Import world')
@@ -60,6 +60,8 @@ async function play(width, height, touch) {
     await press('Pause')
     await press('Population')
     await press('Dot 01')
+    await page.getByRole('heading', { name: 'Personal Growth' }).waitFor()
+    assert.equal(await page.locator('.growth-ap dd').count(), 4)
     await press('Assignment')
     await screenshot('place')
     const slider = page.locator('#assignment-radius')

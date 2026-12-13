@@ -2,7 +2,7 @@ import { expect, it } from 'vitest'
 import { buildings } from '../src/data'
 import { maxEnergy } from '../src/energy'
 import { spawn, type Cost, type Entity } from '../src/model'
-import { pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from '../src/outpost'
+import { casterNeeds, casterStock, pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from '../src/outpost'
 import { command, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
@@ -197,4 +197,72 @@ it('requires an affordable spell and validates field mode and reserve commands',
     expect(command(w, 'crystalReserve', { good: 'Lime', amount })).toBeTruthy()
   }
   expect(command(w, 'crystalReserve', { good: 'Orange', amount: 3 })).toBeTruthy()
+})
+
+it('stages only the shortfall after local collections and shares the reserve across distant sources', () => {
+  const { w, caster, build, home } = setup()
+  const a = caster()
+  const b = caster(9)
+  a.pouch = { Purple: 3, Lime: 5 }
+  b.pouch = { Lime: 5 }
+  const close = build('purplePlant', 230, { Purple: 2 })
+  const far = build('storehouse', 600, { Purple: 5 })
+  far.keep = { Purple: 2 }
+  build('storehouse', 900, { Purple: 4 })
+  home.inv.Purple = 1
+  a.gathering = close.id
+  const [need] = casterNeeds(w)
+  expect(need.target).toBe(home)
+  expect(need.good).toBe('Purple')
+  expect(need.amount).toBe(4)
+  expect(need.sources.has(close.id)).toBe(false)
+  expect([...need.sources.values()].reduce((n, x) => n + x, 0)).toBe(4)
+  expect(casterStock(w, far, 'Purple')).toBe(3)
+  command(w, 'crystalReserve', { good: 'Purple', amount: 8 })
+  expect(casterStock(w, far, 'Purple')).toBe(0)
+  expect(casterNeeds(w)[0].sources.size).toBe(0)
+})
+
+it('stages into only named stores and never moves a neighboring wing’s own allocation', () => {
+  const { w, caster, faith, build, station } = setup()
+  const d = caster()
+  const named = build('storehouse', 230)
+  const other = build('station', 850)
+  other.improvements = { outpost: 1 }
+  faith({ post: other.id, seat: 8, seated: true })
+  const far = build('storehouse', 950, { Purple: 8, Lime: 8 })
+  d.assignment = { center: { x: station.x, y: station.y }, radius: 100, revision: 1, actions: [
+    { kind: 'resupply', post: station.id, id: 'refill', source: named.id, good: 'Purple' },
+  ] }
+  const [need] = casterNeeds(w)
+  expect(need.good).toBe('Purple')
+  expect(need.target).toBe(named)
+  expect(need.sources.size).toBe(0)
+  far.inv.Purple = 12
+  expect(casterNeeds(w)[0].sources.get(far.id)).toBe(4)
+  named.dedicated = 'Lime'
+  expect(casterNeeds(w)).toEqual([])
+})
+
+it('uses a worker to stage distant crystals and lets the caster collect them after a reload', () => {
+  const { w, f, caster, build, home } = setup()
+  const d = caster()
+  d.pouch = { Lime: 5, Purple: 1 }
+  const far = build('storehouse', 860, { Purple: 7 })
+  const worker = spawn(w, { kind: 'dot', x: 0, y: 0, owner: f.id, home: f.temple })
+  step(w, 10)
+  expect(worker.task).toMatchObject({
+    staging: 'caster', source: far.id, target: home.id, quantity: 4, good: 'Purple',
+  })
+  expect(far.inv.Purple).toBe(7)
+  expect(d.gathering).toBeUndefined()
+  step(w, 340)
+  expect(worker.inv.Purple).toBe(4)
+  expect(d.pouch.Purple).toBe(1)
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy, 600)
+  expect(copy.entities[d.id].pouch?.Purple).toBe(5)
+  expect(copy.entities[far.id].inv.Purple).toBe(3)
+  expect(copy.entities[worker.id].inv.Purple ?? 0).toBe(0)
+  expect(copy.entities[home.id].inv.Purple ?? 0).toBe(0)
 })

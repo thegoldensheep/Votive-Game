@@ -1,3 +1,5 @@
+import { capacity } from './economy'
+import { validGrowth } from './growth'
 import {initWork,validWork} from './campaign'
 import {validNetwork} from './network'
 import {validFitting} from './fittings'
@@ -80,6 +82,22 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
       'automatic work timer',
     )
   const target = task.target && id(task.target) ? w.entities[task.target] : undefined
+  if (task.finishUnit !== undefined)
+    requireValid(w.revision === 7 && task.finishUnit === true && task.kind === 'mine' && !task.manual &&
+      e.kind === 'dot' && !e.assignment && task === e.task, 'mining interruption')
+  if (task.quantity !== undefined || task.district !== undefined || task.staging !== undefined) {
+    requireValid(w.revision === 7 && task === e.task && e.kind === 'dot' && !e.assignment && !task.manual &&
+      !task.route && task.good && task.good !== 'N' && (task.kind === 'assist' || task.kind === 'unload') &&
+      task.quantity !== undefined && natural(task.quantity) && bounded(task.quantity, 1, capacity(w, e)) &&
+      (task.source || (e.inv[task.good] ?? 0) >= task.quantity), 'delivery quantity')
+    if (task.district !== undefined)
+      requireValid(task.district === true && task.kind === 'unload' && task.staging === undefined && !!target &&
+        Object.values(w.factions.p.work?.sites ?? {}).some((s) => s?.id === target.id), 'district delivery')
+    if (task.staging !== undefined)
+      requireValid((task.staging === 'research' || task.staging === 'caster') && task.kind === 'unload' &&
+        (task.good === 'Lime' || task.good === 'Purple' || (task.staging === 'research' && task.good === 'Orange')) &&
+        !!target && !!storageCapacity(target), 'crystal delivery')
+  }
   requireValid(task.good === undefined || item(task.good), 'cargo type')
   requireValid(
     task.source === undefined ||
@@ -102,7 +120,7 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
     case 'assist':
     case 'unload':
       // Network shipments may end at a district. validNetwork verifies the full route.
-      requireValid(target?.kind === 'building' || (task.route && task === e.task && task.kind === 'unload' &&
+      requireValid(target?.kind === 'building' || ((task.route || task.district) && task === e.task && task.kind === 'unload' &&
         !!target && (target.kind === 'landmark' || target.type === 'N')), 'delivery or construction site')
       break
     case 'rekindle':
@@ -386,6 +404,12 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     [e.inBattle, e.beacon, e.defeated, e.returningHome, e.patrolReturn].every(optionalFlag),
     'expedition',
   )
+  if (e.growth !== undefined)
+    requireValid(w.revision === 7 && e.kind === 'dot' && e.owner === 'p' && validGrowth(e.growth), 'personal growth')
+  if (e.waitingSince !== undefined)
+    requireValid(w.revision === 7 && (e.kind === 'building' || e.kind === 'landmark' || e.type === 'N') &&
+      record(e.waitingSince) && Object.entries(e.waitingSince).every(([g,t]) => item(g) && natural(t) && t <= w.tick),
+      'supply wait')
   checkMilitary(w, e)
   if (e.kind === 'resource') {
     requireValid(
@@ -678,7 +702,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 6)), 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 7)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -844,6 +868,8 @@ function checkWorld(w: World) {
     initWork(w,true)
     w.revision = 6
   }
+  // A missing growth record represents zero ranks and balances, even on first load.
+  if (w.revision === 6) w.revision = 7
   requireValid(validWork(w),'Great Work')
   requireValid(validNetwork(w),'network')
   refreshPledges(w)

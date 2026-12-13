@@ -1,6 +1,7 @@
 import {interference} from './gates'
 import { scienceBonus, understudies } from './careers'
-import { Entity, Faction, World, live, log } from './model'
+import { Entity, Faction, type Good, World, live, log } from './model'
+import { bonus, workAP } from './growth'
 import { logProjectStart } from './notices'
 import { faithMana, faithPonder, manaCap } from './faith'
 import { godDrain } from './economy'
@@ -10,7 +11,7 @@ import { tickSchools } from './admissions'
 import { restoreDisplaced } from './displacement'
 import { faith, science, type Branch } from './curriculum'
 import { spells } from './divine'
-import { spendStock } from './production'
+import { spendStock, stored } from './production'
 import {
   accepts, isHall, prerequisite, price, projectName, requirement, subject, crystalIssue, assignedTier, followsHall,
   laneFor, setQueue, switchedQueue, projectQueueOrder, trimScientistQueue, projectBlocker,
@@ -77,6 +78,11 @@ function prayerProject(w: World, leader: number, temporary = true) {
   return ''
 }
 
+export function scientistRate(w: World, dot: Entity, id: string) {
+  const f = w.factions.p
+  return (scienceRates[f.levels.science ?? 0] + scienceBonus(dot, id, f)) * bonus(dot, 'research')
+}
+
 function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) => void) {
   const f = w.factions.p
   const research = new Map<string, number>()
@@ -95,8 +101,8 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
     if (dot.dotType === 'scientist') {
       const id = scientistProject(w, dot)
       if (id) {
+        research.set(id, (research.get(id) ?? 0) + scientistRate(w, dot, id))
         onWork?.(dot, id)
-        research.set(id, (research.get(id) ?? 0) + scienceRates[f.levels.science ?? 0] + scienceBonus(dot, id, f))
       }
     }
   }
@@ -339,42 +345,57 @@ function vacancy(w: World, post: Entity, staff: Entity[]) {
   return { level: Math.max(...idle.map((d) => d.level)), temporary, junior }
 }
 
-function automaticChoice(w: World, post: Entity, level: number, list: Project[]) {
+type Choice = { id: string; level: number; cost: number; fee: ReturnType<typeof price> }
+
+// Both dispatch and project starts use the same candidate. Never spend during
+// a query. A tie keeps the earlier subject in curriculum order.
+function automaticChoice(w: World, post: Entity, level: number, own: Entity[]): Choice | undefined {
   const prayer = post.id === w.factions.p.temple
-  if (!level) return { reason: prayer ? 'Seat a worshipper at the Temple.' : 'Seat a scientist in this hall.' }
-  // Stable sorting breaks ties by curriculum order. Never buy an unlock
-  // automatically. Previously paid projects can resume without another fee.
-  const remaining = list.filter((p) => !p.done && (prayer || accepts(post, p.branch))).sort((a, b) => a.cost - b.cost)
   // Temporary work may fill idle seats but may not jump ahead in a player's queue.
   const waiting = new Set<string>()
-  for (const owner of live(w, 'p')) {
+  for (const owner of own) {
     if (owner.assignment || (owner !== post && owner.post !== post.id)) continue
     for (const queue of [owner.projectQueue, owner.juniorQueue])
       for (const item of queue ?? []) waiting.add(item.id)
   }
-  const eligible = remaining.filter((p) => !p.blocked && p.level <= level && !waiting.has(p.id))
-  const next = eligible.find((p) => !price(w, p.id, p.level))
-  if (next) return { next, reason: '' }
-  const manual = eligible[0]
-  if (manual) {
-    const fee = price(w, manual.id, manual.level)!
-    return { reason: 'Start ' + manual.name + ' manually to spend ' + fee.count + ' ' + goods[fee.crystal] + 's.' }
+  const eligible: Choice[] = []
+  const f = w.factions.p
+  for (const [id, def] of Object.entries(prayer ? faith : science)) {
+    if (waiting.has(id) || (!prayer && !accepts(post, def.branch))) continue
+    const req = requirement(f, id, def)
+    if (req.level > level || prerequisite(f, id, def, req.age)) continue
+    eligible.push({ id, level: req.level, cost: req.cost, fee: price(w, id, req.level) })
   }
-  const pending = remaining.find((p) => !p.blocked) ?? remaining[0]
-  if (!pending) return { reason: 'All compatible projects are complete.' }
-  const obstacle = pending.blocked || 'Train a scientist to level ' + numerals[pending.level - 1]
-  return { reason: pending.name + ' · ' + obstacle + '.' }
+  eligible.sort((a, b) => a.cost - b.cost)
+  const free = eligible.find((p) => !p.fee)
+  if (free) return free
+  // If every option is short, request supplies for just the first one.
+  const stock: Partial<Record<Good, number>> = {}
+  return eligible.find(({ fee }) =>
+    fee && (stock[fee.crystal] ??= stored(w, fee.crystal, true)) >= fee.count) ?? eligible[0]
 }
 
 export function autoProjectBlocker(w: World, post: Entity, list: Project[]) {
-  const staff = live(w, 'p').filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
+  const own = live(w, 'p')
+  const staff = own.filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
   if (isHall(post) && staff.length && !staff.some(followsHall))
     return 'Assign a scientist to follow hall projects or choose another research tier.'
+  const prayer = post.id === w.factions.p.temple
   const available = vacancy(w, post, staff)
-  return automaticChoice(w, post, available?.level ?? 0, list).reason
+  if (!available?.level) return prayer ? 'Seat a worshipper at the Temple.' : 'Seat a scientist in this hall.'
+  const next = automaticChoice(w, post, available.level, own)
+  if (next) {
+    const issue = next.fee && crystalIssue(w, next.fee)
+    return issue ? projectName(next.id, w.factions.p.levels[next.id] ?? 0) + ' · ' + issue + '.' : ''
+  }
+  const remaining = list.filter((p) => !p.done && (prayer || accepts(post, p.branch))).sort((a, b) => a.cost - b.cost)
+  const pending = remaining.find((p) => !p.blocked) ?? remaining[0]
+  if (!pending) return 'All compatible projects are complete.'
+  const obstacle = pending.blocked || 'Train a scientist to level ' + numerals[pending.level - 1]
+  return pending.name + ' · ' + obstacle + '.'
 }
 
-function autoProject(w: World, post: Entity, staff: Entity[]) {
+function autoProject(w: World, post: Entity, staff: Entity[], own: Entity[]) {
   if (post.autoPaused) return
   if (!staff.length) {
     if (post.autoProjectAt !== undefined && post.autoProjectAt <= w.tick)
@@ -399,21 +420,22 @@ function autoProject(w: World, post: Entity, staff: Entity[]) {
   if (post.autoProjectAt > w.tick) return
   post.autoProjectAt = w.tick + retryDelay
   const track = prayer ? 'ponder' : 'research'
-  const list = projects(w, track, prayer ? undefined : post)
-  const { next } = automaticChoice(w, post, level, list)
+  const next = automaticChoice(w, post, level, own)
   if (!next) return
   if (temporary) {
+    if (!payUnlock(w, next)) return
     post.temporaryProject = next.id
     delete post.autoProjectAt
   } else {
     const order = prayer ? { id: next.id } : { id: next.id, target: post.id, slot: junior ? 'fallback' : 'primary' }
     if (cmdProgression(w, w.factions.p, track, order, true)) return
   }
-  logProjectStart(w, post, next.name, temporary ? 'temporary' : 'automatic')
+  const name = projectName(next.id, w.factions.p.levels[next.id] ?? 0)
+  logProjectStart(w, post, name, temporary ? 'temporary' : 'automatic', next.fee)
 }
 
-// A quarter point per second is one eightieth per simulation tick.
-const accrue = (value: number, rate: number) => (Math.round(value * 80) + rate * 4) / 80
+// A 5% bonus on a quarter point per second is 1/1600 point per tick.
+const accrue = (value: number, rate: number) => Math.round(value * 1600 + rate * 80) / 1600
 
 function contribute(w: World, own: Entity[], id: string, rate: number) {
   if (!id || !rate) return
@@ -468,26 +490,65 @@ function contribute(w: World, own: Entity[], id: string, rate: number) {
   return true
 }
 
+// Recheck readiness as each lane starts. An individual order can occupy
+// the last available scientist before the hall's main or junior order.
+function* readyQueues(w: World, post: Entity, staff: Entity[]) {
+  const lanes = staff.filter((d) => !d.assignment && d.projectQueue?.length).map((d) => laneFor(w, post, d))
+  if (post.projectQueue?.length) lanes.push(laneFor(w, post))
+  if (post.juniorQueue?.length) lanes.push(laneFor(w, post, undefined, true))
+  for (const lane of lanes) {
+    const item = lane.queue[0]
+    if (lane.active || !item || projectBlocker(w, lane, item, staff, false)) continue
+    const { id, tier } = item
+    if (tier !== (w.factions.p.levels[id] ?? 0) + 1) continue
+    const level = subject(id)!.levels[tier - 1]
+    yield { lane, id, tier, level, fee: price(w, id, level) }
+  }
+}
+
+// A tier has one settlement-wide fee. Ignore distant processor output here
+// so workers can bring the shortfall into storage where it becomes spendable.
+export function crystalNeeds(w: World): Partial<Record<Good, number>> {
+  const own = live(w, 'p')
+  const totals: Partial<Record<Good, number>> = {}
+  const counted = new Set<string>()
+  function include({ id, fee }: Pick<Choice, 'id' | 'fee'>) {
+    if (!fee || counted.has(id)) return
+    counted.add(id)
+    totals[fee.crystal] = (totals[fee.crystal] ?? 0) + fee.count
+  }
+  for (const post of own) {
+    if (post.autoPaused || (post.id !== w.factions.p.temple && !isHall(post))) continue
+    const staff = own.filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
+    if (!staff.length) continue
+    for (const queue of readyQueues(w, post, staff)) include(queue)
+    if (post.autoProjectAt === undefined || post.temporaryProject) continue
+    const available = vacancy(w, post, staff)
+    if (!available) continue
+    const next = automaticChoice(w, post, available.level, own)
+    if (next?.fee && crystalIssue(w, next.fee)) include(next)
+  }
+  for (const good of Object.keys(totals) as Good[]) {
+    const missing = totals[good]! - stored(w, good, true)
+    if (missing > 0) totals[good] = missing
+    else delete totals[good]
+  }
+  return totals
+}
+
 function startQueued(w: World, post: Entity, staff: Entity[]) {
   if (post.autoPaused || !staff.length) return
-  function start(lane: ReturnType<typeof laneFor>) {
-    const item = lane.queue[0]
-    if (lane.active || !item || projectBlocker(w, lane, item, staff)) return
-    const { id, tier } = item
-    if (tier !== (w.factions.p.levels[id] ?? 0) + 1) return
-    const level = subject(id)!.levels[tier - 1]
-    if (!payUnlock(w, { id, level })) return
+  if (!post.projectQueue && !post.juniorQueue && !staff.some((d) => d.projectQueue)) return
+  for (const { lane, id, tier, level, fee } of readyQueues(w, post, staff)) {
+    if (!payUnlock(w, { id, level })) continue
     setQueue(lane, lane.queue.slice(1))
     if (lane.dot) lane.dot.override = id
     else if (lane.junior) post.fallback = id
     else if (post.id === w.factions.p.temple) w.factions.p.ponder = id
     else post.project = id
     resetAutomation(post)
-    logProjectStart(w, post, projectName(id, tier - 1), 'queued')
+    logProjectStart(w, post, projectName(id, tier - 1), 'queued', fee)
   }
-  for (const dot of staff) if (!dot.assignment && dot.projectQueue?.length) start(laneFor(w, post, dot))
-  if (post.projectQueue?.length) start(laneFor(w, post))
-  if (post.juniorQueue?.length) start(laneFor(w, post, undefined, true))
 }
 
 // Resolve the displayed action during the simulation, never from render-time
@@ -540,6 +601,7 @@ export function tickProgression(w: World) {
   const { mana, research, prayer, ponder } = rates(w, own, (d) => {
     const actor = w.entities[d.id]
     if (actor !== d && d.post) actor.status = 'Covering ' + w.entities[d.post].name
+    workAP(actor, d.dotType === 'faith' ? 'pray' : 'research')
     useEnergy(actor)
   })
   if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
@@ -549,6 +611,6 @@ export function tickProgression(w: World) {
     if (post.id === f.temple || isHall(post)) {
       const staff = seated.get(post.id) ?? []
       if (finished) startQueued(w, post, staff)
-      autoProject(w, post, staff)
+      autoProject(w, post, staff, own)
     }
 }

@@ -83,7 +83,7 @@ function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): 
     manual: entry.manual,
     checkpoint: entry.checkpoint && w.version === 4 ? checkpointTitle(w) : undefined,
     // Retain the original bytes of the last pre-Great Work snapshot even after rotation.
-    original: w.version === 4 && w.revision === 6 && (JSON.parse(entry.text).world.revision ?? 0) < 6,
+    original: w.version === 4 && w.revision === 7 && (JSON.parse(entry.text).world.revision ?? 0) < 6,
     bytes: bytes(entry.text),
     name: p.name || w.seed,
     color: p.color,

@@ -1,8 +1,9 @@
+import { shipmentClaims } from './logistics'
 import { type World, type Entity, type Good, live, dist } from './model'
 import { buildings, colors, goods, processors, products, numerals as ranks } from './data'
 import { improvementTech, needs, upgradeName, upgradeQuote } from './construction'
 import { science } from './curriculum'
-import { availableWorker, buildIssue, schoolCapacity, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
+import { availableWorker, canMine, buildIssue, schoolCapacity, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
 import { storageCapacity, recipe, productionSlowed, inputLimit, outputLimit, substituteIron } from './production'
 import './buildMenu.css'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
@@ -21,6 +22,23 @@ import {
 const hasBuilder = (w: World, level: number) =>
   live(w, 'p').some((d) => d.kind === 'dot' && d.dotType === 'worker' && d.level >= level)
 
+// Explain the first obstacle in the current production chain. Read-only:
+// opening an inspector must never assign work or reserve stock.
+function supplyHint(w: World, good: Good) {
+  const own = live(w, 'p')
+  if (stored(w, good)) return 'Waiting for a carrier'
+  if (own.some((b) => b.keep?.[good] && b.inv[good])) return 'Protected by Keep'
+  const producing = own.find((b) => b.built && processors[b.type] && recipe(b).output === good)
+  if (producing) {
+    const { input, ratio } = recipe(producing)
+    if ((producing.inv[input] ?? 0) >= ratio) return 'Processing'
+    good = input
+  }
+  if (products[good] && !live(w).some((e) => e.type === good && !canMine(w, e) && e.stock > 0) && !stored(w, good))
+    return 'Waiting for an accessible surveyed deposit of ' + goods[good].toLowerCase()
+  return 'Waiting for ' + goods[good].toLowerCase()
+}
+
 export function construction(w: World, e: Entity, actor: Entity) {
   const cost = siteCost(e),
     time = siteTime(e),
@@ -29,9 +47,12 @@ export function construction(w: World, e: Entity, actor: Entity) {
   const qualified = hasBuilder(w, level)
   const { count, divine, rate, eta } = constructionCrew(w, e)
   const crew = [count && count + (count === 1 ? ' worker' : ' workers'), divine && 'God'].filter(Boolean).join(' + ')
+  const claims = shipmentClaims(w, live(w, 'p'))
   const missing = codes.filter((g) => cost[g] && needs(e, g)).map((g) => {
     const n = needs(e, g)
-    return n + ' more ' + goods[g] + (n > 1 && ['Fe', 'Cu', 'Orange', 'Purple', 'Lime'].includes(g) ? 's' : '')
+    const incoming = Math.min(n, claims.incoming(e, g))
+    return n + ' more ' + goods[g] + (n > 1 && ['Fe', 'Cu', 'Orange', 'Purple', 'Lime'].includes(g) ? 's' : '') +
+      (incoming ? ' (' + incoming + ' incoming)' : ' (' + supplyHint(w, g) + ')')
   })
   const waiting = missing.length ? ['Deliver ' + missing.join(', ') + '.'] : []
   if (level > 1 && !qualified) waiting.push('A Level ' + ranks[level - 1] + ' builder is required.')
@@ -141,6 +162,7 @@ export function processor(w: World, e: Entity, actor: Entity) {
   const fast = (e.hasteUntil ?? 0) > w.tick
   const slowed = productionSlowed(w, e, r.output)
   const seconds = r.seconds * (slowed ? 2 : 1) / (fast ? 2 : 1)
+  const incoming = shipmentClaims(w, live(w, 'p')).incoming(e, r.input)
   const amount = e.inv[r.input] || 0
   const finished = e.inv[r.output] || 0
   const order = e.order
@@ -148,7 +170,7 @@ export function processor(w: World, e: Entity, actor: Entity) {
     finished >= outputLimit
       ? 'Output full'
       : amount < r.ratio
-        ? 'Waiting for ' + goods[r.input].toLowerCase()
+        ? incoming ? 'Waiting for ' + goods[r.input].toLowerCase() : supplyHint(w, r.input)
         : 'Processing'
   const converters: Good[] = []
   if (e.improvements?.transmute) converters.push('Cu')
@@ -162,7 +184,7 @@ export function processor(w: World, e: Entity, actor: Entity) {
     <small>${Math.floor((e.batch || 0) * 100)}% · ${seconds}s per batch${fast ? ' · Forge Haste' : ''}${slowed ? ' · Black Tide' : ''}</small>
     ${order ? `<p>${order.count} conversions left. Normal processing paused.</p>${btn('Cancel conversions', 'cancelTransmute', { target: e.id })}` : ''}
     </section><section><h3>Plant inventory</h3>
-    <p>${goods[r.input]} · ${amount}/${inputLimit} in</p>
+    <p>${goods[r.input]} · ${amount}/${inputLimit} in${incoming ? ' · ' + incoming + ' incoming' : ''}</p>
     <p>${goods[r.output]} · ${finished}/${outputLimit} out</p>
     ${extras.map((g) => `<small>${goods[g]} · ${e.inv[g]}</small>`).join('')}
     ${e.type === 'ironPlant' && !f.lastSpawn ? '<small>Two iron ingots and eight mana create the first worker.</small>' : ''}

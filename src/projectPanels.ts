@@ -65,7 +65,7 @@ export function projectNotice(w: World) {
 function progress(w: World, p: Project, paused = false) {
   const n = w.factions.p.progress[p.id] || 0
   const rate = p.rate
-    ? ` · ${p.rate}/s · ${Math.ceil((p.cost - n) / p.rate)}s left`
+    ? ` · ${Number(p.rate.toFixed(4))}/s · ${Math.ceil((p.cost - n) / p.rate)}s left`
     : p.active && !paused
       ? ' · ' + esc(p.blocked || 'Waiting for a free level ' + ranks[p.level - 1] + (p.branch === 'faith' ? ' worshipper' : ' scientist'))
       : ''
@@ -86,7 +86,7 @@ function automation(w: World, post: Entity | undefined, list: Project[]) {
   else if (post.autoProjectAt !== undefined) {
     const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
     const blocker = autoProjectBlocker(w, post, list)
-    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting the cheapest eligible project'} in ${seconds}s. Background work never spends crystals.</small>`
+    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting a project'} in ${seconds}s. Free and paid-up projects come first. Otherwise, staff spend stored crystals on the cheapest eligible project.</small>`
   }
   return `${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
 }

@@ -2,8 +2,8 @@ import { serviceRadius } from './data'
 import { maxEnergy, unavailable, useEnergy } from './energy'
 import { travelUnit, walkingSeconds } from './gates'
 import { fieldCosts, fieldCourses, fieldUnlock, stationOf } from './military'
-import { dist, live, type Entity, type World } from './model'
-import { available, storageCapacity, stored } from './production'
+import { dist, live, type Entity, type Good, type World } from './model'
+import { available, operational, room, storageCapacity, stored } from './production'
 
 const colors = ['Purple', 'Lime'] as const
 type Crystal = typeof colors[number]
@@ -94,17 +94,98 @@ function refillAction(dot: Entity, source: Entity, good: Crystal) {
     a.post === dot.post && a.source === source.id && a.good === good)
 }
 
+// Recheck the settlement-wide minimum at the dock. A new reserve or player
+// purchase can change what was free while the carrier was walking.
+export function casterStock(w: World, source: Entity, good: Good) {
+  if (good !== 'Purple' && good !== 'Lime') return 0
+  return Math.min(available(source, good), storageCapacity(source)
+    ? Math.max(0, stored(w, good, true) - reserveFor(w, good)) : Infinity)
+}
+
+type Staging = { target: Entity; good: Crystal; amount: number; sources: Map<string, number> }
+
+// A carrier brings crystals to storage. Only the caster can fill the pouch.
+// Allocate local stock across all wings before offering any excess to a
+// distant station, so two wings cannot keep sending the same crystals back.
+export function casterNeeds(w: World): Staging[] {
+  if (w.factions.p.age < 2) return []
+  const own = live(w, 'p')
+  const wings = own.flatMap(d => {
+    if (d.kind !== 'dot' || d.dotType !== 'faith' || !d.post) return []
+    const station = stationOf(w, d)
+    return station?.id === d.post ? [{ d, station }] : []
+  }).sort((a, b) => Number(!!b.d.gathering) - Number(!!a.d.gathering) ||
+    Number(!!b.d.assignment) - Number(!!a.d.assignment))
+  if (!wings.length) return []
+  const buildings = own.filter(operational)
+  const cap = pouchCapacity(w)
+  const needs: Staging[] = []
+  for (const good of colors) {
+    const stock = new Map(buildings.map(b => [b, available(b, good)]))
+    let surplus = Math.max(0, stored(w, good, true) - reserveFor(w, good))
+    const requests = new Map<Entity, number>()
+    for (const { d, station } of wings) {
+      let missing = cap - (d.pouch?.[good] ?? 0)
+      if (missing <= 0) continue
+      const local = buildings.filter(b => dist(b, station) <= serviceRadius &&
+        (!d.assignment || refillAction(d, b, good)))
+        .sort((a, b) => Number(b.id === d.gathering) - Number(a.id === d.gathering) ||
+          dist(a, station) - dist(b, station))
+      for (const b of local) {
+        const n = Math.min(missing, stock.get(b)!, storageCapacity(b) ? surplus : Infinity)
+        if (storageCapacity(b)) surplus -= n
+        stock.set(b, stock.get(b)! - n)
+        missing -= n
+        if (!missing) break
+      }
+      for (const b of local) {
+        if (!missing) break
+        if (!storageCapacity(b)) continue
+        // The dispatcher reserves shared storage only when a shipment can
+        // actually depart. An unavailable color must not block the other.
+        const free = room(b, good) - (requests.get(b) ?? 0)
+        if (!free) continue
+        const n = Math.min(missing, free)
+        requests.set(b, (requests.get(b) ?? 0) + n)
+        missing -= n
+      }
+    }
+    if (!requests.size) continue
+    // Leave the protected minimum at the most distant stores.
+    const targets = [...requests.keys()]
+    const candidates = [...stock].filter(([, qty]) => qty).map(([b, qty]) =>
+      ({ b, qty, distance: Math.min(...targets.map(target => dist(b, target))) }))
+    const sources = new Map<string, number>()
+    for (const { b, qty } of candidates.sort((a, b) => a.distance - b.distance)) {
+      const n = storageCapacity(b) ? Math.min(qty, surplus) : qty
+      if (!n) continue
+      sources.set(b.id, n)
+      if (storageCapacity(b)) surplus -= n
+    }
+    for (const [target, amount] of requests) needs.push({ target, good, amount, sources })
+  }
+  return needs
+}
+
 export function supplyIssue(w: World, dot: Entity): string {
   const station = stationOf(w, dot)
   if (!station) return ''
-  const sources = live(w, 'p').filter((b) => b.kind === 'building' && dist(b, station) <= serviceRadius)
+  const own = live(w, 'p')
+  const sources = own.filter((b) => b.kind === 'building' && dist(b, station) <= serviceRadius)
   return colors.flatMap((g) => {
     if ((dot.pouch?.[g] ?? 0) >= pouchCapacity(w)) return []
     const permitted = dot.assignment ? sources.filter((b) => refillAction(dot, b, g)) : sources
     if (dot.assignment && !permitted.length) return ['No assigned ' + g + ' crystal source']
+    const incoming = own.reduce((sum, carrier) => {
+      const t = carrier.task
+      return t?.staging === 'caster' && t.good === g && permitted.some(b => b.id === t.target)
+        ? sum + (t.source ? t.quantity ?? 0 : carrier.inv[g] ?? 0) : sum
+    }, 0)
+    if (incoming) return [g + ' crystals · ' + incoming + ' incoming']
     const stocked = permitted.filter((b) => available(b, g))
     if (dot.assignment && !stocked.length) return ['Waiting for ' + g + ' crystals at assigned source']
-    if (!stocked.length) return ['No ' + g + ' crystals within ' + serviceRadius]
+    if (!stocked.length) return ['No ' + g + ' crystals within ' + serviceRadius +
+      (permitted.some(b => storageCapacity(b) && room(b, g)) ? '' : ' · No compatible storage nearby')]
     if (stocked.every(storageCapacity) && stored(w, g, true) <= reserveFor(w, g))
       return [g + ' protected by reserve of ' + reserveFor(w, g)]
     return []

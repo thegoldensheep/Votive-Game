@@ -47,6 +47,10 @@ export interface Gate {
   active: boolean
 }
 export interface Task {
+  finishUnit?: true
+  quantity?: number
+  district?: true
+  staging?: 'research' | 'caster'
   route?: ID
   source?: ID
   good?: Good
@@ -95,6 +99,8 @@ export interface QueuedProject {
 }
 
 export interface Entity extends Point {
+  growth?: import('./growth').Growth
+  waitingSince?: Cost
   mission?: string
   keep?: Cost
   id: ID
@@ -246,7 +252,7 @@ export interface HistoryEvent {
 }
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3 | 4 | 5 | 6
+  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7
   seed: string
   tick: number
   serial: number

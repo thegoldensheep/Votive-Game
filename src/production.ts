@@ -67,6 +67,11 @@ export function refreshPledges(w: World) {
   const holders: Entity[] = []
   for (const g of contents(order.cost)) {
     let needed = order.cost[g]! - (inv[g] ?? 0) - (courier.inv[g] ?? 0)
+    for (const d of live(w, 'p')) {
+      const t = d.task
+      if (t?.district && t.target === a.sites[order.site].id && !t.source && t.good === g)
+        needed -= Math.min(t.quantity!, d.inv[g] ?? 0)
+    }
     for (const b of live(w, 'p')) {
       if (needed <= 0) break
       const n = Math.min(collectible(b, g), needed)

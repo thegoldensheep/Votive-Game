@@ -1,5 +1,5 @@
-import { buildings } from './data'
-import { live, log, type Entity, type HistoryEvent, type World } from './model'
+import { buildings, goods } from './data'
+import { live, log, type Entity, type Good, type HistoryEvent, type World } from './model'
 
 export function buildingName(b: Entity) {
   if (b.branch === 'military') return 'Military Science Hall'
@@ -14,6 +14,7 @@ export const dotNames = { worker: 'workers', faith: 'faith dots', scientist: 'sc
 
 export function logProjectStart(
   w: World, post: Entity, name: string, mode: 'manual' | 'automatic' | 'temporary' | 'queued',
+  fee?: { crystal: Good; count: number },
 ) {
   const prayer = post.type === 'temple'
   const halls = live(w, 'p').filter((b) => b.type === 'hall' && b.built)
@@ -21,11 +22,12 @@ export function logProjectStart(
   const action = prayer ? 'started pondering' : 'started researching'
   const verb = mode === 'temporary' ? 'temporarily started'
     : mode === 'automatic' ? 'automatically started' : action
-  const text = [place, verb, name].join(' ') + (mode === 'queued' ? ' (queued)' : '')
+  const detail = fee ? name + ' · spent ' + fee.count + ' ' + goods[fee.crystal] + 's' : name
+  const text = [place, verb, detail].join(' ') + (mode === 'queued' ? ' (queued)' : '')
   log(w, text, post.id, mode === 'manual' ? 'project' : 'autoProject', {
     subjects: prayer ? 'Temples' : buildingsPlural(post),
     action: mode === 'temporary' ? 'temporarily ' + action : action,
-    detail: name,
+    detail,
   })
 }
 

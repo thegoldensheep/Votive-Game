@@ -21,7 +21,7 @@ At three dots, open **The Great Work**. Send four iron with one courier, or send
 
 God spends mana during every working tick. Flying costs 1 mana/s, building and upgrading cost 1.5/s, surveying costs 2/s for two seconds, and mining costs 2.5/s for two units. Hauling costs flight mana plus 1.5 mana per pickup or delivery. Holding position, waiting for supplies and the emergency return to Rekindle are free. Open God or the temple to see generation, current work costs and gate upkeep. The HUD shows their net rate. Transfers, births and spells are separate one-time charges.
 
-When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels, specialty and trade courses. Energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
+When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels, specialty and trade courses. Personal growth, AP, energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
 
 ### Building a settlement
 
@@ -51,6 +51,14 @@ Research **Storehouse capacity** at an Industrial Science Hall, then install eac
 | I | 240 | 360 | 486 | 4 iron, 2 copper |
 | II | 320 | 480 | 729 | 8 iron, 4 copper |
 | III | 480 | 720 | 1,215 | 12 iron, 6 copper, 4 Orange |
+
+### Automatic deliveries
+
+Free workers look across the whole map for supplies. They help active construction and installations, feed processors, clear blocked output, bring refined crystals into storage for projects and help couriers supply active district orders. They can also stage crystals in storage within 300 units of a military station. The caster still collects them from a permitted local source.
+
+Workers account for both legs of the journey, including active gates, and split large orders between carriers. For example, three workers carrying four iron each can supply a new Science Hall together. Inspect a site or processor to see incoming supplies. Cargo stays with the carrier during sleep.
+
+A shortage that lasts **15 game seconds** can draw a spare builder or a routine miner finishing an extraction. Direct orders, assigned work areas, ongoing deliveries and a site's only active builder keep priority. Use **Keep** to protect stock. If a needed product is unavailable, workers prioritize its existing production chain. You still control surveys, research unlocks and which processors to build.
 
 ### Running the network
 
@@ -93,7 +101,7 @@ Any worker can deliver supplies. Only builders at the required level can work on
 
 ### Permanent specialties
 
-Open **Branches** and select a dot, or inspect it directly. The choice is permanent for that dot’s profession. Automatic enrollment leaves this decision to you. You can mix specialties across the settlement. Converting a worker to another role clears the worker specialty and trade lessons, while keeping its energy and sleep benefits.
+Open **Branches** and select a dot, or inspect it directly. The choice is permanent for that dot’s profession. Automatic enrollment leaves this decision to you. You can mix specialties across the settlement. Converting a worker to another role clears the worker specialty and trade lessons, while keeping its personal growth, AP, energy and sleep benefits.
 
 | Eligible dot | Choose one |
 | --- | --- |
@@ -112,7 +120,9 @@ Keep one active upgrade and up to **three waiting** in each building’s install
 
 A blocked order keeps its place. Check the warning in the panel for missing staff or supplies. Queuing a paid project authorizes spending processed crystals from the Temple or Storehouses when it starts. Halls share the fee and progress for each tier. Only an active installation requests material deliveries. Completing a shared project clears that exact tier from every queue.
 
-After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers start the cheapest eligible project. This also works when you first staff a building or reload an idle world. Ties follow curriculum order. When nobody can advance a selected project, idle staff take temporary work and switch back as soon as they qualify. These background choices never spend crystals and yield to your queued orders.
+After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers choose the cheapest free or previously paid project they can advance. If only paid work remains, they start the cheapest eligible project they can afford, even if it uses the last available crystals. Cost is measured in research or pondering points. Ties follow curriculum order.
+
+The same rules apply to temporary work when nobody can advance a selected project. Staff return to your selection as soon as they qualify. Queued orders have priority. Payments use refined crystals from the Temple and Storehouses and respect Keep and contract pledges. Check the Chronicle for the amount spent.
 
 If nothing qualifies, the building explains what is missing and checks again every five game seconds. Look for automatic starts in **Menu → Chronicle**. Matching notices within one real second update a single count at every game speed. Expand a grouped Chronicle entry to see its individual events. Use **Pause projects** or **Pause pondering** to keep a building on hold until you resume or issue a new selection. Prayer still generates mana. Pausing or hiding the game freezes the simulation clock.
 
@@ -139,6 +149,21 @@ These blessings cost 243, 729 and 1,944 pondering points. Each takes effect imme
 | Pilgrim’s Grace · faster movement | 20% | 40% | 60% |
 
 Each column gives the full benefit at that tier. Devotion and Contemplation add together across praying dots. Spells use the best active Intercession and Sacred Rhythm tiers at the moment of casting. Mana costs round up to whole points. Pilgrim’s Grace also helps worshippers travel to class and home to rest.
+
+### Personal growth
+
+Inspect a dot to see its **Personal Growth**. Each dot earns its own Action Points (AP). On waking it buys up to three upgrades based on recent work, profession and specialization. A miner tends to improve mining speed and a healer favors magical defense. Dots with Infinite Energy spend after every five minutes of activity. God uses a separate progression system.
+
+| AP | Earn one point for | Upgrades per rank | First price | Price increase per purchase |
+| --- | --- | --- | ---: | ---: |
+| Fighting | A damaging attack or taking damage in combat | +5% physical attack or +5% maximum HP | 12 | 12 |
+| Magic | A field spell or a second of prayer | +6% spell damage, +5% shard efficiency or +5% magical defense | 60 | 40 |
+| Strength | A delivery or a second of mining or construction | +5% mining speed, +1 carrying capacity or +4% movement speed | 20 | 80 |
+| Intelligence | A completed class or a second of research | +5% research speed, 5% shorter sleep or +5% maximum energy for scientists | 60 | 40 |
+
+A damaging spell earns both Magic and Fighting AP. Each attack or cast counts once regardless of how many targets it hits. Praying and producing mana together count once per second. Travel and waiting earn no AP. Shard efficiency accumulates credit toward saving whole crystals on field spells. Magical defense reduces guardian wave damage and strengthens the caster's healing spells.
+
+Each upgrade has five ranks. Purchases raise the cost of the next upgrade in the same AP category. Unspent points and ranks stay with the dot across role changes, including points it cannot currently spend. Growth bonuses stack with technology, education and specialization. New energy limits apply on waking and shorter sleep applies at the next rest.
 
 ### Energy and sleep
 
@@ -285,7 +310,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 7 saves personal growth, shortage timers and individual shipment quantities. Existing dots start with zero AP and keep their training. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 

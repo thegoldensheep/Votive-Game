@@ -1,6 +1,8 @@
-import { dist, live, log, type Cost, type Entity, type Good, type World } from './model'
+import { dist, live, log, type Cost, type Entity, type Good, type Task as WorkerTask, type World } from './model'
 import { collectible, refreshPledges, available, contents, room, spendStock, total } from './production'
-import { travelUnit } from './gates'
+import { travelUnit, walkingSeconds } from './gates'
+import { earnAP, workAP } from './growth'
+import { shipmentClaims } from './logistics'
 import { soldierStats } from './military'
 import { useEnergy } from './energy'
 import { goods } from './data'
@@ -55,6 +57,7 @@ export type Mission = {
   vow?: boolean
   service?: 'repair' | 'relay' | 'reserve'
   lots?: number
+  attackTicks?: number
 }
 export type Part = {
   site: Site
@@ -214,6 +217,7 @@ export function readyCrew(w: World, military = false) {
         !d.assignment &&
         !d.task?.manual &&
         !d.task?.route &&
+        !d.task?.quantity &&
         (military ? d.dotType === 'military' && d.seated : d.dotType === 'worker' && !d.post && !total(d.inv)),
     )
     .sort((a, b) => (b.energy ?? 6000) - (a.energy ?? 6000))
@@ -228,6 +232,7 @@ function occupy(site: Site, crew: Entity[]) {
   return crew.map((d) => d.id)
 }
 function release(w: World, order: Mission | Part) {
+  endDistrictTrips(w, order.site)
   for (const id of order.crew) {
     const d = w.entities[id]
     delete d.mission
@@ -459,9 +464,111 @@ export function activeTide(w: World) {
 export function sourceFor(w: World, from: Entity, g: Good, priority = false) {
   let source: Entity | undefined
   for (const b of live(w, 'p'))
-    if ((priority ? collectible : available)(b, g) > 0 && (!source || dist(from, b) < dist(from, source))) source = b
+    if ((priority ? collectible : available)(b, g) > 0 &&
+      (!source || walkingSeconds(w, from, b) < walkingSeconds(w, from, source))) source = b
   return source
 }
+
+const pledgedOrder = (o: Mission | Part) => 'kind' in o && (o.kind === 'contract' || o.kind === 'offer')
+// Only a delivery to the pledge's own district can draw committed stock.
+// collectible() continues to enforce the player's Keep floor.
+export function ownsPledge(w: World, target: Entity) {
+  const a = w.factions.p.work
+  const job = a?.jobs.find(pledgedOrder)
+  return !!job && destination(w, job.site) === target
+}
+const reserveMet = (w: World, o: Mission | Part) =>
+  !('service' in o && o.service === 'reserve') || live(w, 'p').reduce((n, b) => n + collectible(b, 'Fe'), 0) >= 6
+const guarded = (w: World, site: Site) => {
+  const tide = activeTide(w)
+  return tide?.kind === 'Guardian' && tide.site === site
+}
+
+// The courier owns its cargo. The economy planner accounts separately for
+// other trips, including those requested by a player-defined supply line.
+export function districtNeeds(w: World) {
+  const requests: { target: Entity; good: Good; amount: number; priority: boolean }[] = []
+  const a = w.factions.p.work
+  if (!a) return requests
+  for (const o of [...a.jobs, ...(a.cycle?.parts ?? [])]) {
+    if (('stage' in o && o.stage !== 'supply') || guarded(w, o.site) || !reserveMet(w, o)) continue
+    const target = destination(w, o.site)
+    const cargo = w.entities[o.crew[0]].inv
+    const space = 100 - total(target.inv) - total(cargo)
+    for (const good of contents(o.cost)) {
+      const amount = Math.min(space, o.cost[good]! - (target.inv[good] ?? 0) - (cargo[good] ?? 0))
+      if (amount > 0) requests.push({ target, good, amount, priority: pledgedOrder(o) || 'stage' in o })
+    }
+  }
+  return requests
+}
+
+function endDistrictTrips(w: World, site: Site) {
+  const target = destination(w, site)
+  for (const d of live(w, 'p')) {
+    if (!d.task?.district || d.task.target !== target.id) continue
+    delete d.task
+    if (d.rest === undefined) d.status = 'District order ended · returning to duty'
+  }
+}
+
+// A newly connected supply line can use the same order as an active courier.
+// Only the courier's actual cargo is promised to the district.
+export function courierCargo(w: World, target: Entity): Cost {
+  const a = w.factions.p.work
+  if (!a) return {}
+  const site = sites.find((s) => a.sites[s].id === target.id)
+  const order = a.jobs.find((o) => o.site === site) ??
+    a.cycle?.parts.find((p) => p.site === site && p.stage === 'supply')
+  return order ? w.entities[order.crew[0]].inv : {}
+}
+
+export function driveDistrict(
+  w: World, d: Entity, t: WorkerTask, limit: number, dock: (w: World, u: Entity, b: Entity) => boolean,
+) {
+  function done(status: string) {
+    delete d.task
+    d.status = status
+  }
+  const a = w.factions.p.work
+  const site = a && sites.find((s) => a.sites[s].id === t.target)
+  if (!site) return done('District order ended')
+  if (guarded(w, site)) {
+    d.status = 'Route blocked by guardian'
+    return
+  }
+  const g = t.good!
+  const request = districtNeeds(w).find((r) => r.target.id === t.target && r.good === g)
+  if (!request) return done('District shipment no longer needed')
+  const amount = Math.min(request.amount, t.quantity!)
+  const name = districts[site].name
+  if (t.source) {
+    const from = w.entities[t.source]
+    const stock = ownsPledge(w, request.target) ? collectible : available
+    const n = Math.min(amount, limit - total(d.inv), from ? stock(from, g) : 0)
+    if (n <= 0) return done('Waiting for available stock')
+    d.status = 'Fetching ' + goods[g] + ' for ' + name
+    if (!dock(w, d, from)) return
+    from.inv[g]! -= n
+    d.inv[g] = (d.inv[g] ?? 0) + n
+    t.quantity = n
+    delete t.source
+    refreshPledges(w)
+    return
+  }
+  const n = Math.min(amount, d.inv[g] ?? 0)
+  if (!n) return done('Shipment unavailable')
+  d.status = 'Delivering ' + goods[g] + ' to ' + name
+  if (!dock(w, d, request.target)) return
+  const stock = request.target.inv
+  stock[g] = (stock[g] ?? 0) + n
+  d.inv[g]! -= n
+  if (!d.inv[g]) delete d.inv[g]
+  refreshPledges(w)
+  earnAP(d, 'delivery')
+  done('Delivered ' + goods[g] + ' to ' + name)
+}
+
 function travel(w: World, d: Entity, to: Entity, status: string, speed = 55) {
   d.status = status
   useEnergy(d)
@@ -472,8 +579,7 @@ function supply(w: World, o: Part | Mission) {
   const site = destination(w, o.site),
     d = w.entities[o.crew[0]]
   if (d.rest !== undefined) return false
-  const tide = activeTide(w)
-  if (tide?.site === o.site && tide.kind === 'Guardian' && d.dotType !== 'military') {
+  if (guarded(w, o.site) && d.dotType !== 'military') {
     d.status = 'Route blocked by guardian'
     return false
   }
@@ -487,21 +593,26 @@ function supply(w: World, o: Part | Mission) {
     }
     site.inv[cargo] = (site.inv[cargo] ?? 0) + d.inv[cargo]!
     delete d.inv[cargo]
-    return false
-  }
-  for (const g of contents(missing)) {
-    const priority = 'kind' in o && (o.kind === 'contract' || o.kind === 'offer')
-    const b = sourceFor(w, d, g, priority)
-    if (!b) continue
-    if (travel(w, d, b, 'Collecting ' + goods[g] + ' at ' + b.name)) {
-      const n = Math.min(missing[g]!, (priority ? collectible : available)(b, g), capacity(w, d))
-      b.inv[g]! -= n
-      d.inv[g] = n
-    }
+    earnAP(d, 'delivery')
     return false
   }
   if (total(missing)) {
-    d.status = 'Waiting for ' + priceTag(missing)
+    const shipments = shipmentClaims(w, live(w, 'p'))
+    const space = 100 - total(site.inv) - shipments.volume(site)
+    const priority = pledgedOrder(o)
+    for (const g of contents(missing)) {
+      const amount = Math.min(space, missing[g]! - shipments.incoming(site, g))
+      if (amount <= 0) continue
+      const b = sourceFor(w, d, g, priority)
+      if (!b) continue
+      if (travel(w, d, b, 'Collecting ' + goods[g] + ' at ' + b.name)) {
+        const n = Math.min(amount, (priority ? collectible : available)(b, g), capacity(w, d))
+        b.inv[g]! -= n
+        d.inv[g] = n
+      }
+      return false
+    }
+    d.status = total(site.inv) >= 100 ? 'District storage full' : 'Waiting for ' + priceTag(missing)
     return false
   }
   return o.crew
@@ -521,7 +632,7 @@ function advanceJobs(w: World, a: GreatWork) {
     const site = destination(w, j.site)
     const late = j.deadline !== undefined && w.tick > j.deadline
     if (!late) {
-      if (j.service === 'reserve' && live(w, 'p').reduce((n, b) => n + collectible(b, 'Fe'), 0) < 6) {
+      if (!reserveMet(w, j)) {
         w.entities[j.crew[0]].status = 'Keep 6 unreserved iron at home to continue'
         continue
       }
@@ -541,8 +652,14 @@ function advanceJobs(w: World, a: GreatWork) {
         // Veteran damage and armor reduce exposure. Retreat keeps all progress outside this encounter.
         const soldiers = j.crew.map((id) => w.entities[id])
         const before = Math.floor(j.progress / 160)
+        // Damage accrues continuously here. Count whole attack intervals for AP,
+        // excluding travel and pauses while the crew is resting.
+        const elapsed = (j.attackTicks ?? 0) + 1
+        j.attackTicks = elapsed
         j.progress += soldiers.reduce((sum, d) => {
           const stats = soldierStats(w, d)
+          const tenths = Math.round(stats.attackSpeed * 10)
+          if ((elapsed * tenths) % 200 < tenths) earnAP(d, 'hit')
           return sum + (stats.damage * stats.attackSpeed) / 20
         }, 0)
         if (Math.floor(j.progress / 160) > before) {
@@ -550,6 +667,7 @@ function advanceJobs(w: World, a: GreatWork) {
             stats = soldierStats(w, target)
           target.hp = Math.max(0, (target.hp ?? stats.hp) - Math.ceil(18 * (1 - stats.armor)))
           target.hitAt = w.tick
+          earnAP(target, 'hurt')
           if (!target.hp) {
             release(w, j)
             a.jobs.splice(a.jobs.indexOf(j), 1)
@@ -557,7 +675,10 @@ function advanceJobs(w: World, a: GreatWork) {
             continue
           }
         }
-      } else j.progress += fast ? 1.25 : 1
+      } else {
+        if (j.kind === 'peace' || j.service === 'repair') workAP(w.entities[j.crew[0]], 'build')
+        j.progress += fast ? 1.25 : 1
+      }
       if (j.progress < j.duration) continue
       if (j.kind !== 'stage') debit(site.inv, j.cost)
       if (j.service === 'relay' && j.lots! > 1) {
@@ -637,6 +758,7 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
     if (d.rest !== undefined) continue
     if (p.stage === 'supply') {
       if (!supply(w, p)) continue
+      endDistrictTrips(w, p.site)
       debit(target.inv, p.cost)
       delete a.sites[p.site].cold
       p.stage = 'press'
@@ -647,6 +769,7 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
       if (t?.site === p.site && t.kind === 'Thermal surge' && !(a.doctrine === 'forge' && c.intervention === p.site)) {
         if (w.tick % 2) continue
       }
+      workAP(d, 'build')
       p.progress += d.career === 'engineer' ? 1.25 : 1
       if (p.progress < p.duration) continue
       p.progress = 0
@@ -860,6 +983,7 @@ export function validWork(w: World) {
         j &&
         ['offer', 'survey', 'peace', 'expedition', 'contract', 'ward', 'salvage', 'stage', 'scout'].includes(j.kind) &&
         (j.service === undefined || ['repair', 'reserve', 'relay'].includes(j.service)) &&
+        (j.attackTicks === undefined || (j.kind === 'expedition' && j.site === 'crucible' && natural(j.attackTicks) && j.attackTicks <= w.tick)) &&
         (j.lots === undefined || [1, 2, 3].includes(j.lots)) &&
         flag(j.vow) &&
         (j.deadline === undefined || natural(j.deadline)) &&

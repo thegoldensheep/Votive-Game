@@ -221,14 +221,14 @@ export function projectQueueOrder(w: World, action: string, p: any) {
 
 // Local staff matter even if another hall is contributing to the same tier.
 // Higher-priority assignments reserve their qualified scientists first.
-export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff: Entity[]) {
+export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff: Entity[], checkStock = true) {
   const { id, tier } = item
   const def = subject(id)!
   const f = w.factions.p
   const { age, level } = requirement(f, id, def, tier - 1)
   const locked = prerequisite(f, id, def, age)
   if (locked) return locked
-  const paid = price(w, id, level, tier - 1)
+  const paid = checkStock && price(w, id, level, tier - 1)
   const missing = paid && crystalIssue(w, paid)
   if (missing) return missing
   const rank = numerals[level - 1]

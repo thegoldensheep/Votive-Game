@@ -1,3 +1,4 @@
+import { earnAP } from './growth'
 import { careerLessonIssue } from './careers'
 import { Entity, Faction, World, DotType, FieldCourse, dist, live, log } from './model'
 import { buildings, numerals, prayerSeats, schools } from './data'
@@ -508,6 +509,7 @@ function study(w: World, dot: Entity, school: Entity) {
     result = 'Completed ' + courses[lesson.course]
   }
   if (dot.hp !== undefined) dot.hp += maxHealth(dot) - previousMax
+  earnAP(dot, 'class')
   dot.history.push(result)
   log(w, dot.name + ' · ' + result, dot.id, 'info', {
     subjects: dotNames[dot.dotType],

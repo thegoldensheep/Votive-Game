@@ -2,14 +2,14 @@ import { type Entity, type World } from './model'
 import { schools, numerals as ranks } from './data'
 import { faithMana, faithPonder, faithTeaching, isFaithCourse, schoolReduction } from './faith'
 import { faith as teachings } from './curriculum'
-import { projects, queueInfo, scientistProject } from './progression'
+import { projects, queueInfo, scientistProject, scientistRate } from './progression'
 import {
   canAttend, canEnroll, courseName, energyCourses, faithSchoolCourses, slots, trainingIssue, trainingSeconds,
   trainingFraction, workerCourses, militarySchoolCourses,
 } from './education'
 import { details, dotDetails, title, roster, meter, description, roles, locate } from './inspectorParts'
 import {
-  dotName, fieldCosts, fieldEffect, fieldNames, fieldUnlock, isFieldCourse, isMilitaryCourse, militaryTitles,
+  dotName, fieldCooldown, fieldCosts, fieldEffect, fieldNames, fieldUnlock, isFieldCourse, isMilitaryCourse, militaryTitles,
   soldierStats, stationOf,
 } from './military'
 import { action, attr, btn, esc, icon } from './ui'
@@ -51,7 +51,8 @@ export function output(w: World, d: Entity) {
   if (d.dotType === 'scientist') {
     const id = scientistProject(w, d)
     const name = id && projects(w, 'research', post).find((item) => item.id === id)?.name
-    return rank + ' · ' + (name || (d.assignment ? d.status : 'Waiting for an eligible project'))
+    if (id && name) return rank + ' · ' + name + ' · +' + Number(scientistRate(w, d, id).toFixed(4)) + ' research/s'
+    return rank + ' · ' + (d.assignment ? d.status : 'Waiting for an eligible project')
   }
   return d.status
 }
@@ -156,7 +157,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
           'Advance to level ' + ranks[d.level] + (military ? ' · ' + militaryTitles[d.level] : '') : courseName(d, course)
         return `<div class="card"><h4>${esc(label)}</h4>
         ${course === 'level' && next ? `<p>${next.hp} maximum health · ${next.damage} attack · Unlock tier ${ranks[d.level - 1]} courses</p>` : ''}
-        ${isFieldCourse(course) && cost ? `<p>${esc(fieldEffect(course))}</p><small>${cost.count} ${cost.good} · ${cost.cooldown}s cooldown</small>` : ''}
+        ${isFieldCourse(course) && cost ? `<p>${esc(fieldEffect(course, d))}</p><small>${cost.count} ${cost.good} · ${fieldCooldown(course, d)}s cooldown</small>` : ''}
         ${learned ? '<small class="good">Learned tier ' + ranks[learned - 1] + '</small>' : ''}
         ${
           blocked

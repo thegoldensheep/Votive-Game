@@ -1,3 +1,8 @@
+import { walkingSeconds } from './gates'
+import { bonus, earnAP, workAP } from './growth'
+import { driveDistrict } from './campaign'
+import { casterStock } from './outpost'
+import { dispatch } from './logistics'
 import { cargoBonus, recordConstruction, workerRate } from './careers'
 import { awaitingCarrier, driveRoute, tickNetwork } from './network'
 import {
@@ -67,7 +72,7 @@ const finite = (p: Point) =>
 export function capacity(w: World, u: Entity) {
   return isGod(u)
     ? divineWork.capacity
-    : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0) + cargoBonus(u)
+    : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0) + cargoBonus(u) + bonus(u, 'carry')
 }
 
 export type PlannedSite = Point & { type: string; r: number; name: string }
@@ -241,6 +246,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       if (issue) return issue
       if (u.task?.kind === 'survey' && u.task.target === target.id) {
         u.task.manual = true
+        delete u.task.finishUnit
         delete u.task.reason
       } else assign(u, { kind: 'survey', target: target.id, manual: true }, 'Approaching ' + target.name)
       break
@@ -251,6 +257,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       if (isGod(u) && total(u.inv) >= capacity(w, u)) return 'Hold full · deliver your cargo'
       if (u.task?.kind === 'mine' && u.task.target === target.id) {
         u.task.manual = true
+        delete u.task.finishUnit
         delete u.task.reason
       } else assign(u, { kind: 'mine', target: target.id, manual: true }, 'Mining ' + target.name)
       break
@@ -335,7 +342,8 @@ function dock(w: World, u: Entity, b: Entity, starter = false) {
 
 function workRate(w: World, u: Entity, course: 'mining' | 'craft') {
   if (isGod(u)) return course === 'craft' ? divineWork.constructionRate : divineWork.miningRate
-  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1) * workerRate(w, u, course)
+  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1) * workerRate(w, u, course) *
+    (course === 'mining' ? bonus(u, 'mining') : 1)
 }
 
 const opening = (w: World, u: Entity) =>
@@ -403,6 +411,7 @@ export function unload(w: World, u: Entity, b = delivery(w, u)): boolean {
     if (!u.inv[g]) delete u.inv[g]
     manifest.push(n + ' ' + goods[g])
   }
+  if (manifest.length) earnAP(u, 'delivery')
   if (!isGod(u) && !u.history.some((item) => item.startsWith('First delivery')))
     u.history.push('First delivery · ' + manifest.join(', ') + ' to ' + b.name)
   return !total(u.inv)
@@ -445,6 +454,7 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   u.status = 'Mining ' + goods[g]
   if (!dock(w, u, e, starter)) return
   if (!payRate(w, u, divineWork.miningPerUnit * divineWork.miningRate, starter)) return
+  workAP(u, 'mine')
   const progress = (t.progress ?? 0) + seconds * workRate(w, u, 'mining')
   if (progress < 1 - 1e-9) {
     t.progress = progress
@@ -453,6 +463,7 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   t.progress = Math.max(0, progress - 1)
   e.stock--
   u.inv[g] = (u.inv[g] ?? 0) + 1
+  if (t.finishUnit && !u.assignment && !t.manual) return finish(u)
   if (starter && !starterOre(w, u, e)) return finish(u, 'Build and supply an Iron Processor')
   if (isGod(u) && total(u.inv) >= capacity(w, u)) finish(u, 'Hold full · deliver your cargo')
 }
@@ -498,6 +509,7 @@ function driveAssignment(w: World, u: Entity, t: Task) {
   stock[g] = (stock[g] ?? 0) + n
   u.inv[g]! -= n
   if (!u.inv[g]) delete u.inv[g]
+  earnAP(u, 'delivery')
   if (a.site && ready(b)) b.status = 'Ready to build · worker level ' + siteLevel(b)
   if (!u.history.some((item) => item.startsWith('First delivery')))
     u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + b.name)
@@ -506,6 +518,7 @@ function driveAssignment(w: World, u: Entity, t: Task) {
 
 function drive(w: World, u: Entity, t: Task) {
   if (u.assignment) return driveAssignment(w, u, t)
+  if (t.district) return driveDistrict(w, u, t, capacity(w, u), dock)
   if (t.route) return driveRoute(w, u, t, capacity(w, u), dock)
   const target = w.entities[t.target ?? '']
   switch (t.kind) {
@@ -561,7 +574,7 @@ export function tickEconomy(w: World) {
     const gathering = new Set(own.flatMap((d) => d.gathering && !unavailable(d) ? [d.gathering] : []))
     if (!god.task || (!god.task.manual && god.task.kind === 'mine' && !god.task.progress))
       planGod(w, god, crew, places, sites, gathering)
-    if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && (!u.task || (u.assignment && u.task.kind === 'mine')))) {
+    if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && (!u.task || u.task.kind === 'mine' || u.task.kind === 'assist'))) {
       // An unfunded automatic pickup must not prevent a worker from
       // taking the load. Cargo already collected stays with God.
       const stalled = god.task?.good && !god.task.manual &&
@@ -583,11 +596,12 @@ export function tickEconomy(w: World) {
         }
       }
       tickNetwork(w, carriers, claims)
-      if (carriers.some((u) => !isGod(u) && !u.assignment && !u.task)) {
+      if (carriers.some((u) => !isGod(u) && !u.assignment && !u.task?.manual)) {
+        const needed = dispatch(w, own, carriers, places, sites, gathering, claims)
         const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
         for (const u of carriers) {
           if (isGod(u) || u.assignment || u.task) continue
-          plan(w, u, carriers, places, sites, deposits, claims)
+          plan(w, u, carriers, places, sites, deposits, claims, needed)
           claims.reserve(u)
         }
       }
@@ -603,9 +617,10 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
   const g = t.good!
   const free = capacity(w, u) - total(u.inv)
   const exchange = !isGod(u) && !u.assignment && storageCapacity(source) && !source.dedicated && !source.pending
-  const n = Math.min(available(source, g), exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
+  const stock = t.staging === 'caster' ? casterStock(w, source, g) : available(source, g)
+  const n = Math.min(stock, t.quantity ?? Infinity, exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
   if (n <= 0) return finish(u)
-  u.status = 'Fetching ' + goods[g] + ' from ' + source.name
+  u.status = 'Fetching ' + goods[g] + ' from ' + source.name + ' for ' + b.name
   const starter = b.type === 'ironPlant' && g === 'O' && opening(w, u)
   if (!dock(w, u, source, starter) || !pay(w, u, divineWork.transfer, starter)) return
   source.inv[g]! -= n
@@ -620,6 +635,7 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
     swap -= count
   }
   u.inv[g] = (u.inv[g] ?? 0) + n
+  if (t.quantity) t.quantity = n
   delete t.source
 }
 
@@ -664,6 +680,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     b.status = 'Under construction'
     const duration = siteTime(b)
     if (!isGod(u)) u.lastTrade = 'craft'
+    workAP(u, 'build')
     recordConstruction(w, u, b)
     b.work += seconds * workRate(w, u, 'craft')
     if (b.work < duration - 1e-9) return
@@ -685,19 +702,27 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     finish(u)
     return
   }
+  if (t.quantity && t.good && !needs(b, t.good)) return finish(u)
+  if (t.quantity && t.source) return pickup(w, u, t, b, true)
   if (useful(u.inv, b)) {
     u.status = 'Supplying ' + b.name
     if (!dock(w, u, b, starter) || !pay(w, u, divineWork.transfer, starter)) return
     const stock = siteStock(b)
     for (const g of contents(siteCost(b))) {
-      const n = Math.min(needs(b, g), u.inv[g] ?? 0)
+      if (t.quantity && t.good !== g) continue
+      const n = Math.min(needs(b, g), u.inv[g] ?? 0, t.quantity ?? Infinity)
       if (!n) continue
       stock[g] = (stock[g] ?? 0) + n
       u.inv[g]! -= n
       if (!u.inv[g]) delete u.inv[g]
     }
-    if (ready(b)) b.status = 'Ready to build · worker level ' + siteLevel(b)
-    else if (!t.manual) finish(u)
+    earnAP(u, 'delivery')
+    if (ready(b)) {
+      b.status = 'Ready to build · worker level ' + siteLevel(b)
+      delete t.good
+      delete t.source
+      delete t.quantity
+    } else if (!t.manual) finish(u)
     return
   }
   if (t.source) return pickup(w, u, t, b, true)
@@ -727,6 +752,20 @@ function haul(w: World, u: Entity, t: Task, b: Entity) {
   if (t.source) return pickup(w, u, t, b, false)
   if (!contents(u.inv).some((g) => u.inv[g] && room(b, g)))
     return finish(u, 'Destination full · cargo retained')
+  if (t.quantity && t.good) {
+    const g = t.good
+    const n = Math.min(t.quantity, u.inv[g] ?? 0, room(b, g))
+    if (!n) return finish(u, 'Destination changed · cargo retained')
+    u.status = 'Delivering ' + n + ' ' + goods[g] + ' to ' + b.name
+    if (!dock(w, u, b)) return
+    b.inv[g] = (b.inv[g] ?? 0) + n
+    u.inv[g]! -= n
+    if (!u.inv[g]) delete u.inv[g]
+    earnAP(u, 'delivery')
+    if (!u.history.some((s) => s.startsWith('First delivery')))
+      u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + b.name)
+    return finish(u, 'Delivered')
+  }
   if (unload(w, u, b)) finish(u, 'Delivered')
 }
 
@@ -889,12 +928,21 @@ function reservations(w: World, crew: Entity[], gathering: Set<string>) {
   for (const d of crew) if (d.assignment && !d.task)
     for (const g of contents(d.inv)) if (d.inv[g]) project(d, g)
   for (const d of crew) if (d.assignment && d.task?.kind === 'mine') reserve(d)
-  return { claimed, booked, reserved, reserve, limit: (d: Entity) => limits.get(d) ?? Infinity }
+  // A mining assignment can reserve a future load before the dot has cargo.
+  // Delivery tasks themselves already appear in the shipment ledger.
+  const projected = (b: Entity, g: Good) => {
+    const d = assigned.get(b.id + ':' + g)
+    if (!d || d.task?.good) return 0
+    return d.task?.kind === 'mine'
+      ? Math.min(limits.get(d) ?? 0, capacity(w, d) - total(d.inv) + (d.inv[g] ?? 0))
+      : d.inv[g] ?? 0
+  }
+  return { claimed, booked, reserved, projected, reserve, limit: (d: Entity) => limits.get(d) ?? Infinity }
 }
 
 function plan(
   w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[],
-  { claimed, booked, reserved }: ReturnType<typeof reservations>,
+  { claimed, booked, reserved }: ReturnType<typeof reservations>, needed: Set<Good>,
 ) {
   const mineCount = (g: Good) =>
     crew.reduce(
@@ -907,19 +955,14 @@ function plan(
   const sourceFor = (g: Good) =>
     places.find(
       (b) =>
-        available(b, g) && !booked(b, g) && (free > 0 || (storageCapacity(b) && !b.dedicated && !b.pending)),
+        available(b, g) && !booked(b, g) && !awaitingCarrier(w, b, g) && (free > 0 || (storageCapacity(b) && !b.dedicated && !b.pending)),
     )
-  const haulFrom = (source: Entity, target: Entity, g: Good, site = false) =>
+  const haulFrom = (source: Entity, target: Entity, g: Good) =>
     assign(
       u,
-      { kind: site ? 'assist' : 'unload', target: target.id, source: source.id, good: g },
+      { kind: 'unload', target: target.id, source: source.id, good: g },
       'Fetching ' + goods[g],
     )
-  const supplied = sites.find((b) => contents(u.inv).some((g) => u.inv[g] && needs(b, g) && !reserved(b, g)))
-  if (supplied) {
-    const good = contents(u.inv).find((g) => u.inv[g] && needs(supplied, g))
-    return assign(u, { kind: 'assist', target: supplied.id, good }, 'Helping at ' + supplied.name)
-  }
   const build = sites.find((b) => ready(b) && u.level >= siteLevel(b))
   if (build) return assign(u, { kind: 'assist', target: build.id }, 'Building ' + build.name)
   if (total(u.inv)) {
@@ -929,17 +972,10 @@ function plan(
       if (b) return assign(u, { kind: 'unload', target: b.id, good: g }, 'Delivering to ' + b.name)
     }
   }
-  for (const b of sites) {
-    for (const g of contents(siteCost(b))) {
-      if (!needs(b, g) || claimed(b, g)) continue
-      const from = sourceFor(g)
-      if (from) return haulFrom(from, b, g, true)
-    }
-  }
   const plants = places.filter(isPlant)
   for (const b of plants) {
     const { input, output } = recipe(b)
-    if (!room(b, input) || claimed(b, input) || (b.inv[output] ?? 0) >= outputLimit) continue
+    if ((b.inv[input] ?? 0) < recipe(b).ratio || !room(b, input) || claimed(b, input) || (b.inv[output] ?? 0) >= outputLimit) continue
     const from = sourceFor(input)
     if (from) return haulFrom(from, b, input)
   }
@@ -966,9 +1002,9 @@ function plan(
     )
     if (demand + intake <= mining + stores && !stocking) continue
     let priority = 3
-    if (demand > mining + stores) priority = 0
+    if (demand > mining + stores || (needed.has(g) && intake > mining + stores)) priority = 0
     else if (intake > mining + stores) priority = sites.some((b) => needs(b, product)) ? 1 : 2
-    const d = dist(u, e)
+    const d = walkingSeconds(w, u, e)
     const value = priority + d / (1 + d)
     if (value < score) {
       best = e

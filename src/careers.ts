@@ -374,7 +374,7 @@ export function tickCareers(w: World) {
       log(w, reserve.name + ' took over the patrol for ' + d.name, reserve.id)
       continue
     }
-    if (d.dotType !== 'worker' || d.task?.route) continue
+    if (d.dotType !== 'worker' || d.task?.route || d.task?.quantity) continue
     if (!d.task || (d.task.kind !== 'mine' && d.task.kind !== 'assist') || Object.values(d.inv).some(Boolean)) continue
     const backup = own.find(
       (p) =>
@@ -385,7 +385,7 @@ export function tickCareers(w: World) {
         !p.post &&
         !p.assignment &&
         !p.task?.manual &&
-        !p.task?.route &&
+        !p.task?.route && !p.task?.quantity &&
         (!d.shiftMate || d.shiftMate === p.id) &&
         !Object.values(p.inv).some(Boolean),
     )

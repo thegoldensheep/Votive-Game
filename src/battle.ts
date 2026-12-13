@@ -1,5 +1,6 @@
 import { dist, type Encounter, type Entity, type FieldCourse, type Formation, type Point, type World } from './model'
-import { fieldCosts, maxHealth, soldierStats } from './military'
+import { bonus, conserve, earnAP } from './growth'
+import { fieldCooldown, fieldCosts, fieldPower, maxHealth, soldierStats } from './military'
 
 export const formations: Formation[] = ['shield', 'assault', 'spread']
 const ranks = [
@@ -75,6 +76,7 @@ export function soldierAttack(w: World, fight: Encounter, ruin: Entity, d: Entit
   const damage = stats.damage * formation * blessing * (opening ? 1.5 : 1)
   const [primary, ...others] = enemies(w, fight, ruin)
   strike(fight, ruin, primary.i, damage)
+  earnAP(d, 'hit')
   const nearby = others.filter(({ point }) => dist(point, primary.point) <= stats.radius)
   for (const { i } of nearby.slice(0, stats.targets)) strike(fight, ruin, i, damage * stats.splash)
 }
@@ -87,9 +89,12 @@ function canCast(w: World, d: Entity, id: FieldCourse) {
 
 function consume(w: World, d: Entity, id: FieldCourse) {
   const cost = fieldCosts[id]
-  d.pouch![cost.good]! -= cost.count
+  d.pouch![cost.good]! -= conserve(d, cost.count)
+  // Award once for the cast, even if multiple targets will be affected.
+  earnAP(d, id === 'violetBolt' || id === 'violetBurst' ? 'damageSpell' :
+    id === 'ray' || id === 'renewalCircle' ? 'heal' : 'buff')
   d.fieldCooldowns ??= {}
-  d.fieldCooldowns[id] = w.tick + cost.cooldown * (d.career === 'pilgrimage' ? 15 : 20)
+  d.fieldCooldowns[id] = w.tick + fieldCooldown(id, d) * 20
   d.fieldCastAt = w.tick
   d.fieldCast = id
 }
@@ -117,8 +122,9 @@ export function fieldCast(w: World, fight: Encounter, ruin: Entity, d: Entity, a
   const victims = enemies(w, fight, ruin)
   const area = victims.filter(({ point }) => dist(point, ruin) <= 65)
   const ray = target && canCast(w, d, 'ray') && (missing(target) >= 24 || healthFraction(target) < 0.5)
+  const circlePower = fieldPower('renewalCircle', d)
   const circle = canCast(w, d, 'renewalCircle') && nearby.length >= 2 &&
-    nearby.reduce((total, a) => total + Math.min(16, missing(a)), 0) >= 24
+    nearby.reduce((total, a) => total + Math.min(circlePower, missing(a)), 0) >= 24
   const emergency = target && healthFraction(target) < 0.5
   const healing = emergency && ray ? 'ray' : circle ? 'renewalCircle' : ray ? 'ray' : undefined
   const attack = area.length > 1 && canCast(w, d, 'violetBurst') ? 'violetBurst' :
@@ -132,19 +138,19 @@ export function fieldCast(w: World, fight: Encounter, ruin: Entity, d: Entity, a
   consume(w, d, id)
   switch (id) {
     case 'ray':
-      heal(w, target, d.career === 'pilgrimage' ? 36 : 24)
+      heal(w, target, fieldPower(id, d))
       break
     case 'renewalCircle':
-      for (const a of nearby) heal(w, a, d.career === 'pilgrimage' ? 24 : 16)
+      for (const a of nearby) heal(w, a, circlePower)
       break
     case 'battleBlessing':
       fight.blessingUntil = w.tick + 240
       break
     case 'violetBurst':
-      for (const { i } of area) strike(fight, ruin, i, 32)
+      for (const { i } of area) strike(fight, ruin, i, fieldPower(id, d))
       break
     case 'violetBolt':
-      strike(fight, ruin, victims[0].i, 18)
+      strike(fight, ruin, victims[0].i, fieldPower(id, d))
       break
   }
 }
@@ -161,11 +167,13 @@ export function enemyAttack(w: World, battle: Encounter, ruin: Entity, soldiers:
     const blessed = d.career === 'templar' && casters.length > 0
     if (blessed && (d.hp ?? maxHealth(d)) < maxHealth(d)) heal(w, d, 2)
     const front = d === soldiers[0] ? direct * ((battle.formation ?? 'shield') === 'shield' ? 0.75 : 1) : 0
-    const area = battle.formation === 'spread' ? wave * 0.5 : wave
+    const resistance = bonus(d, 'defense') - 1
+    const area = wave * (battle.formation === 'spread' ? 0.5 : 1) * (1 - resistance)
     if (!front && !area) continue
     const armor = d.dotType === 'military' ? soldierStats(w, d).armor : 0
     const amount = (area + front) * (battle.formation === 'assault' ? 1.1 : 1) * (1 - armor) * (guard ? 0.85 : 1) * (blessed ? 0.8 : 1)
     d.hp = Math.max(0, (d.hp ?? maxHealth(d)) - amount)
     d.hitAt = w.tick
+    earnAP(d, 'hurt')
   }
 }

@@ -1,3 +1,4 @@
+import { bonus } from './growth'
 import type { Entity, FieldCourse, MilitaryCourse, World } from './model'
 
 export type { FieldCourse, MilitaryCourse } from './model'
@@ -31,16 +32,20 @@ export function militaryEffect(course: MilitaryCourse, rank: number) {
   }
 }
 
-export const maxHealth = (d: Entity) => d.dotType === 'military'
-  ? 100 + (d.level - 1) * 10 + (d.militaryRanks?.conditioning ?? 0) * 20
-  : 100
+// All base stats and growth increments resolve exactly to thousandths.
+const scaled = (base: number, multiplier: number) => Math.round(base * multiplier * 1000) / 1000
+
+export function maxHealth(d: Entity) {
+  const training = d.dotType === 'military' ? (d.level - 1) * 10 + (d.militaryRanks?.conditioning ?? 0) * 20 : 0
+  return scaled(100 + training, bonus(d, 'hp'))
+}
 
 export function soldierStats(w: World, d: Entity) {
   const r = d.militaryRanks
   const targets = r?.sweep ?? 0
   return {
     hp: maxHealth(d),
-    damage: 4 + (d.level - 1) / 2 + (r?.masteryArms ?? 0) + (w.factions.p.levels.tactics ?? 0),
+    damage: scaled(4 + (d.level - 1) / 2 + (r?.masteryArms ?? 0) + (w.factions.p.levels.tactics ?? 0), bonus(d, 'attack')),
     attackSpeed: 1 + (r?.rhythmArms ?? 0) / 10,
     armor: (r?.armor ?? 0) / 20,
     targets, radius: radius[targets], splash: splash[targets] / 100,
@@ -66,12 +71,22 @@ export const fieldCosts: Record<FieldCourse, {good: 'Purple' | 'Lime'; count: nu
   swift: { good: 'Lime', count: 1, cooldown: 30 },
   battleBlessing: { good: 'Lime', count: 2, cooldown: 24 },
 }
-export function fieldEffect(course: FieldCourse) {
+export const fieldCooldown = (course: FieldCourse, d: Entity) =>
+  fieldCosts[course].cooldown * (d.career === 'pilgrimage' ? 0.75 : 1)
+
+export function fieldPower(course: 'violetBolt' | 'violetBurst' | 'ray' | 'renewalCircle', d: Entity) {
+  if (course === 'violetBolt' || course === 'violetBurst')
+    return scaled(course === 'violetBolt' ? 18 : 32, bonus(d, 'magic'))
+  const base = (course === 'ray' ? 24 : 16) * (d.career === 'pilgrimage' ? 1.5 : 1)
+  return scaled(base, bonus(d, 'defense'))
+}
+
+export function fieldEffect(course: FieldCourse, d: Entity) {
   switch (course) {
-    case 'violetBolt': return 'Deal 18 damage to one enemy.'
-    case 'violetBurst': return 'Deal 32 damage to enemies within 65 units.'
-    case 'ray': return 'Restore 24 HP to one ally.'
-    case 'renewalCircle': return 'Restore 16 HP to nearby allies.'
+    case 'violetBolt': return 'Deal ' + fieldPower(course, d) + ' damage to one enemy.'
+    case 'violetBurst': return 'Deal ' + fieldPower(course, d) + ' damage to enemies within 65 units.'
+    case 'ray': return 'Restore ' + fieldPower(course, d) + ' HP to one ally.'
+    case 'renewalCircle': return 'Restore ' + fieldPower(course, d) + ' HP to nearby allies.'
     case 'swift': return 'Increase expedition movement speed by 25% for 20 seconds.'
     case 'battleBlessing': return 'Increase allied attack damage by 15% for 12 seconds.'
   }

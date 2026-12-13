@@ -1,4 +1,5 @@
 import { dist, live, log, type Entity, type World } from './model'
+import { earnAP } from './growth'
 import { useEnergy, unavailable } from './energy'
 import { march, travelUnit } from './gates'
 import { contents, room, storageCapacity } from './production'
@@ -160,10 +161,12 @@ function legacyFight(w: World, ruin: Entity) {
   if (w.tick % 20) return
   const party = engaged(w, ruin)
   if (!party.length) return
+  for (const d of party) earnAP(d, 'hit')
   damageGuardian(w, ruin, party.length * (4 + (w.factions.p.levels.tactics ?? 0)))
   if (!w.factions.p.encounter) return
   const first = party[0]
   first.hp = Math.max(0, (first.hp ?? 100) - 6)
+  earnAP(first, 'hurt')
   if (!first.hp) leaveEncounter(w, first)
 }
 

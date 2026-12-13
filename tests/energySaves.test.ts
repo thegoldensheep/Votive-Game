@@ -28,7 +28,7 @@ it('migrates original v4 sites, local upgrades, shared projects and beds once', 
   f.progress = { copper: 150, revelation: 90, efficiency: 0 }
   const original = JSON.stringify({ format: 'votive', version: 4, world: w, view: {} })
   const copy = decodeSnapshot(original).world
-  expect(copy.revision).toBe(6)
+  expect(copy.revision).toBe(7)
   expect(copy.entities[iron.id].work).toBe(45)
   expect(copy.entities[hall.id].work).toBe(60)
   expect(copy.entities[plant.id].work).toBe(30)
