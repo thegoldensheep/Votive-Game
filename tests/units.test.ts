@@ -91,6 +91,7 @@ it('interrupts crystal collection without spending stock and takes a gate togeth
   const { w, f, station, actor, soldier, faith } = setup()
   const guard = soldier(0), wing = faith()
   w.entities[f.temple].inv.Purple = 9
+  expect(command(w, 'pouchMode', { actor: wing.id, good: 'Purple', mode: 'preload' })).toBe('')
   f.gates = [{ enabled: true, active: true, entrance: { x: 170, y: 100 }, exit: { x: 900, y: 100 } }]
   step(w, 10)
   expect(wing.gathering).toBe(f.temple)

@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest'
 import { enemyAttack, fieldCast, marchSpell, soldierAttack } from '../src/battle'
 import { destination } from '../src/campaign'
+import { crucibleForecast } from '../src/crucible'
+import { workPanel } from '../src/workUI'
 import type { Growth } from '../src/growth'
 import { fieldEffect, maxHealth, soldierStats } from '../src/military'
 import { type Encounter, spawn } from '../src/model'
@@ -119,17 +121,117 @@ it('banks intelligence only on class completion even for a soldier', () => {
   expect(d.growth?.ap).toEqual({ intelligence: 1 })
 })
 
-it('credits whole strikes in a Crucible expedition, preserving partial intervals across saves', () => {
+function crucible() {
   const { w, f, d, member } = encounter()
   const site = destination(w, 'crucible')
+  site.seen = true
   const squad = [d, ...[1, 2, 3].map((seat) => spawn(w, { ...member, dotType: 'military', seat }))]
   for (const s of squad) Object.assign(s, { x: site.x, y: site.y })
   f.work!.blueprint = 'exchange'
-  expect(command(w, 'work', { op: 'found', site: 'crucible', path: 'expedition' })).toBe('')
+  const order = (op: string) => command(w, 'work', { op, site: 'crucible', path: 'expedition' })
+  return { w, f, work: f.work!, site, d, squad, order }
+}
+
+it('credits damage milestones in a Crucible expedition, preserving partial intervals across saves', () => {
+  const { w, d, squad, order } = crucible()
+  expect(order('found')).toBe('')
   step(w, 19)
   expect(d.growth).toBeUndefined()
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   step(copy, 182)
-  expect(copy.entities[d.id].growth?.recent).toEqual({ hit: 10, hurt: 1 })
+  expect(copy.entities[d.id].growth?.recent).toEqual({ hit: 10 })
   expect(copy.entities[squad[1].id].growth?.recent).toEqual({ hit: 10 })
+})
+
+it('telegraphs pulses, punishes unprepared parties and resolves the trained squad faster', () => {
+  const { w, site, squad, work, order } = crucible()
+  expect(crucibleForecast(w, site, squad)).toMatchObject({ seconds: 45, pulses: 5, minimumHP: 0 })
+  expect(workPanel(w, false)).toContain('Brace or train to survive')
+  expect(order('found')).toBe('')
+  step(w, 119)
+  expect(order('brace')).toBeTruthy()
+  step(w)
+  expect(workPanel(w, false)).toContain('Brace · 75% less damage')
+  step(w, 40)
+  expect(squad.map(d => d.hp)).toEqual([80, 80, 80, 80])
+  expect(order('brace')).toBeTruthy()
+  step(w, 640)
+  expect(work.jobs).toHaveLength(0)
+  expect(work.sites.crucible.open).toBe(false)
+  expect(squad.every(d => d.returningHome)).toBe(true)
+
+  const trained = crucible()
+  trained.f.levels.tactics = 2
+  expect(crucibleForecast(trained.w, trained.site, trained.squad)).toMatchObject({ seconds: 30, pulses: 3, minimumHP: 40 })
+  expect(trained.order('found')).toBe('')
+  step(trained.w, 600)
+  expect(trained.work.sites.crucible.open).toBe(true)
+  expect(trained.d.hp).toBe(40)
+  expect(trained.d.growth?.ap.fighting).toBe(45)
+
+  const tired = crucible()
+  tired.d.energy = 30
+  expect(crucibleForecast(tired.w, tired.site, tired.squad)?.exhausted).toBe(true)
+  expect(tired.order('found')).toBe('')
+  step(tired.w, 31)
+  expect(tired.work.jobs).toHaveLength(0)
+  expect(tired.squad.every(d => !d.mission)).toBe(true)
+})
+
+it('saves the pending brace and charges exactly a second of attacks, including a last-tick brace', () => {
+  const { w, d, order } = crucible()
+  expect(order('found')).toBe('')
+  step(w, 159)
+  expect(order('brace')).toBe('')
+  expect(order('brace')).toBeTruthy()
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy)
+  expect(copy.entities[d.id].hp).toBe(95)
+  expect(decodeSnapshot(encodeSnapshot(copy)).world.factions.p.work!.jobs[0].braceTicks).toBe(19)
+  step(copy, 759)
+  expect(copy.factions.p.work!.sites.crucible.open).toBe(false)
+  step(copy)
+  expect(copy.factions.p.work!.sites.crucible.open).toBe(true)
+  expect(copy.entities[d.id].hp).toBe(15)
+})
+
+it('keeps per-deposit credit after two identical recalls and a save, capped at one clean win', () => {
+  const { w, site, order, squad, work } = crucible()
+  for (let i = 0; i < 2; i++) {
+    expect(order('found')).toBe('')
+    step(w, 120)
+    expect(order('brace')).toBe('')
+    step(w, 763)
+    expect(work.jobs[0].progress).toBeCloseTo(690.4)
+    expect(order('cancel')).toBe('')
+    expect(site.crucibleCredit).toBe(43)
+    for (const d of squad) {
+      expect(d.growth?.ap.fighting).toBe(43)
+      Object.assign(d, { hp: 100, returningHome: false, seated: true })
+    }
+  }
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  expect(command(copy, 'work', { op: 'found', site: 'crucible', path: 'expedition' })).toBe('')
+  step(copy, 120)
+  expect(command(copy, 'work', { op: 'brace', site: 'crucible' })).toBe('')
+  step(copy, 800)
+  for (const d of squad) expect(copy.entities[d.id].growth?.ap.fighting).toBe(45)
+})
+
+it('grandfathers an active revision 8 encounter and rejects malformed pulse state', () => {
+  const { w, site, order, d, work } = crucible()
+  expect(order('found')).toBe('')
+  step(w, 120)
+  w.revision = 8
+  delete site.crucibleCredit
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  expect(copy.entities[site.id].crucibleCredit).toBe(6)
+  expect(copy.factions.p.work!.jobs[0].legacyCrucible).toBe(true)
+  step(copy, 40)
+  expect(copy.entities[d.id].hp).toBeUndefined()
+  step(copy, 50)
+  expect(copy.entities[d.id].hp).toBe(82)
+  w.revision = 9
+  work.jobs[0].braceTicks = 21
+  expect(() => encodeSnapshot(w)).toThrow(/Great Work/)
 })

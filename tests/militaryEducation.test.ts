@@ -275,14 +275,16 @@ it('prioritizes a first field spell during travel after explicit bumps, includin
   expect(stationOf(w, recruit)).toBe(station)
 })
 
-it('leaves a spell-less recruit on supply duty until a lesson unlocks and clears obsolete bumps on release', () => {
+it('leaves a spell-less recruit on station duty until a lesson unlocks and clears obsolete bumps on release', () => {
   const { w, f, station, chapel, dot, assign, release, bump } = setup()
   const d = dot('faith', 4)
+  d.energyRank = d.sleepRank = 2 // No core rest courses left after leaving the station.
   chapel.autoAssign = true
   w.entities[f.temple].inv.Purple = 8
   expect(assign(d, station)).toBe('')
   step(w, 90)
-  expect(d.gathering).toBe(f.temple)
+  expect(d.gathering).toBeUndefined()
+  expect(d.seated).toBe(true)
   f.levels.bolt = 1
   step(w)
   expect(d.gathering).toBeUndefined()
@@ -303,6 +305,7 @@ it('reserves both seats, staggers optional lessons and keeps progress across pau
   Object.assign(f.levels, { bolt: 1, mend: 1, sacredHalls: 1 })
   chapel.autoAssign = true
   const first = dot('faith', 2), second = dot('faith', 2), spare = dot('faith', 4)
+  spare.energyRank = spare.sleepRank = 2 // Leave both school seats open for the pair.
   expect(assign(first, station)).toBe('')
   expect(assign(second, station)).toBe('')
   first.pouch = { Purple: 3 }

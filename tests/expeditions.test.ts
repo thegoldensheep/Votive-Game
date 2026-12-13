@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { guardianHP, nextWave, ruinRank, ruinStats } from '../src/encounters'
+import { expeditionForecast } from '../src/expeditionForecast'
 import { fieldCourses, fieldUnlock, militaryCourses } from '../src/military'
 import { spawn, type Entity, type Formation } from '../src/model'
 import { command, createWorld, step } from '../src/sim'
@@ -45,6 +46,53 @@ function expedition({ distance = 2100, trained = true, troops = 4, wing = 2 } = 
 }
 
 describe('Expeditions and field spells', () => {
+  for (const formation of ['shield', 'assault', 'spread'] as const) {
+    it('forecasts the rank III roster reversal using real march and combat outcomes in ' + formation, () => {
+      for (const troops of [4, 8]) {
+        const { w, f, ruin, station, soldiers, deploy } = expedition({ distance: 1300, trained: false, troops, wing: 0 })
+        if (troops === 4) for (const d of soldiers) d.level = 3
+        else {
+          station.improvements!.garrison = 2
+          f.levels.tactics = 2
+        }
+        const original = structuredClone(w)
+        const result = expeditionForecast(w, ruin, station, formation)!
+        expect(result.outcome).toBe(troops === 4 ? 'retreat' : 'victory')
+        expect(expeditionForecast(w, ruin, station, formation)).toBe(result)
+        expect(w).toEqual(original)
+        expect(deploy(formation)).toBe('')
+        let lastHP = 0
+        for (let tick = 0; tick < 2400 && f.encounter; tick++) {
+          lastHP = ruin.hp!
+          step(w)
+        }
+        expect(f.encounter).toBeUndefined()
+        expect(!!ruin.beacon).toBe(result.outcome === 'victory')
+        expect(Math.ceil(w.tick / 20)).toBe(result.seconds)
+        if (result.outcome === 'retreat') expect(result.remainingHP).toBeCloseTo(lastHP)
+      }
+    })
+  }
+
+  it('updates the forecast when healing becomes available, then flags exhaustion before arrival', () => {
+    const { w, ruin, station, soldiers, casters } = expedition({ distance: 1300, trained: false, wing: 1 })
+    const c = casters[0]
+    c.fieldSpells = ['ray', 'renewalCircle']
+    c.fieldMode = 'support'
+    c.pouch = {}
+    for (const formation of ['shield', 'assault', 'spread'] as const) {
+      c.pouch.Lime = 0
+      const before = expeditionForecast(w, ruin, station, formation)!
+      c.pouch.Lime = 12
+      const after = expeditionForecast(w, ruin, station, formation)!
+      expect(after.remainingHP).toBeLessThan(before.remainingHP)
+      expect(after.firstLoss!).toBeGreaterThan(before.firstLoss!)
+      expect(c.pouch.Lime).toBe(12)
+    }
+    for (const d of soldiers) d.energy = 10
+    expect(expeditionForecast(w, ruin, station, 'shield')).toMatchObject({ outcome: 'retreat', exhausted: 4 })
+  })
+
   it('ranks ruins by distance, keeps the starting challenge accessible and remembers the formation', () => {
     const { w, f, temple, deploy, ruin } = expedition({ distance: 270, trained: false, wing: 0 })
     for (const [distance, rank, hp, reward] of [

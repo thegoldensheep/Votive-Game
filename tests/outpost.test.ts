@@ -4,6 +4,9 @@ import { maxEnergy } from '../src/energy'
 import { spawn, type Cost, type Entity } from '../src/model'
 import { casterNeeds, casterStock, pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from '../src/outpost'
 import { command, step } from '../src/sim'
+import { casterPanel } from '../src/outpostPanels'
+import { crystalBudget } from '../src/progression'
+import { previewUpgrades } from '../src/upgradePreview'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
 
@@ -25,9 +28,103 @@ function setup() {
   const faith = (extra: Partial<Entity> = {}) => spawn(w, {
     ...base, kind: 'dot', dotType: 'faith', level: 2, fieldSpells: ['violetBolt'], ...extra,
   })
-  const caster = (seat = 8) => faith({ post: station.id, seat, seated: true })
+  const caster = (seat = 8) => faith({ post: station.id, seat, seated: true, fieldSpells: ['violetBolt', 'ray'] })
   return { w, f, home, station, build, faith, caster }
 }
+
+it('stages and collects only learned colors, even with a spell on cooldown', () => {
+  const { w, home, caster } = setup()
+  const a = caster(), b = caster(9)
+  a.fieldSpells = []
+  b.fieldSpells = []
+  home.inv = { Lime: 8, Purple: 8 }
+  expect(casterNeeds(w)).toEqual([])
+  expect(supplyIssue(w, a)).toBe('')
+  step(w, 180)
+  expect(home.inv).toEqual({ Lime: 8, Purple: 8 })
+  a.fieldSpells.push('violetBolt')
+  a.fieldCooldowns = { violetBolt: w.tick + 120 }
+  step(w, 90)
+  expect(a.pouch).toEqual({ Purple: 5 })
+  expect(home.inv.Lime).toBe(8)
+  expect(supplyIssue(w, a)).toBe('')
+  b.fieldSpells.push('ray')
+  step(w, 180)
+  expect(b.pouch).toEqual({ Lime: 5 })
+  expect(home.inv).toEqual({ Purple: 3, Lime: 3 })
+})
+
+it('preloads on request, cancels before pickup, and returns surplus physically without earning AP', () => {
+  const { w, home, caster } = setup()
+  const d = caster()
+  d.fieldSpells = []
+  const mode = (mode: string, good = 'Lime') => command(w, 'pouchMode', { actor: d.id, good, mode })
+  expect(mode('bad')).toBeTruthy()
+  expect(mode('preload', 'Orange')).toBeTruthy()
+  expect(casterPanel(w, d)).toContain('Preload')
+  home.inv = { Purple: 8, Lime: 8 }
+  expect(mode('preload')).toBe('')
+  step(w, 15)
+  expect(d.gathering).toBe(home.id)
+  expect(mode('auto')).toBe('')
+  step(w, 180)
+  expect(home.inv.Lime).toBe(8)
+  expect(mode('preload')).toBe('')
+  step(w, 180)
+  expect(d.pouch).toEqual({ Lime: 5 })
+  home.inv.Fe = 29
+  expect(mode('return')).toBe('')
+  step(w, 20)
+  expect(supplyIssue(w, d)).toMatch(/Make room/)
+  home.inv.Fe = 24
+  step(w, 15)
+  expect(d.gathering).toBe(home.id)
+  expect(home.inv.Lime).toBe(3)
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy, 250)
+  expect(copy.entities[home.id].inv).toEqual({ Purple: 8, Lime: 8, Fe: 24 })
+  expect(copy.entities[d.id].pouch).toEqual({})
+  expect(copy.entities[d.id].growth?.ap.strength).toBeUndefined()
+})
+
+for (const [good, id] of [['Purple', 'burst'], ['Lime', 'circle']] as const) {
+  it('protects five stored ' + good + ' plus the final processor output for an eligible teaching', () => {
+    const { w, f, home, caster, build, faith } = setup()
+    f.levels[good.toLowerCase()] = 1
+    faith({ level: 4, post: home.id, seat: 0, seated: true })
+    const d = caster()
+    home.inv = { [good]: 5 }
+    expect(command(w, 'crystalReserve', { good, amount: 0 })).toBe('')
+    step(w, 10)
+    expect(d.gathering).toBe(home.id)
+    expect(command(w, 'queueProject', { target: home.id, id, tier: 1 })).toBe('')
+    expect(crystalBudget(w).get(good)).toEqual({ held: 5, required: 6, free: 0 })
+    expect(casterStock(w, home, good)).toBe(0)
+    expect(supplyIssue(w, d)).toContain('queued projects')
+    const plant = build(good.toLowerCase() + 'Plant', 225, { [good]: 1 })
+    expect(casterStock(w, plant, good)).toBe(0)
+    expect(casterNeeds(w).find(r => r.good === good)?.sources.size).toBe(0)
+    step(w, 305)
+    expect(d.pouch?.[good]).toBeUndefined()
+    expect(home.inv[good]).toBe(5)
+    expect(plant.inv[good]).toBe(1)
+    spawn(w, { kind: 'dot', x: 0, y: 0, owner: f.id, home: f.temple })
+    step(w, 300)
+    expect(f.ponder).toBe(id)
+    expect(home.inv[good]).toBe(0)
+    expect(d.pouch?.[good]).toBeUndefined()
+  })
+}
+
+it('previews pouch changes and refuses incompatible settings in snapshots', () => {
+  const { w, caster } = setup()
+  const d = caster()
+  const preview = previewUpgrades(w, [{ type: 'pouchMode', p: { actor: d.id, good: 'Purple', mode: 'return' } }])
+  expect(preview.entities[d.id].pouchMode?.Purple).toBe('return')
+  expect(d.pouchMode).toBeUndefined()
+  Object.assign(d, { pouchMode: { Orange: 'preload' } })
+  expect(() => encodeSnapshot(w)).toThrow(/pouch setting/)
+})
 
 it('orders candidates by spell coverage, knowledge, level, remaining energy and travel time', () => {
   const { w, faith, caster, station, home } = setup()
@@ -99,6 +196,8 @@ it('takes a shorter gate route and leaves a collector’s processor pickup free 
 it('can interrupt a trip to attend a lesson, keeping crystals and the station seat', () => {
   const { w, caster, build, home, station } = setup()
   const d = caster()
+  d.fieldSpells = ['violetBolt']
+  expect(command(w, 'pouchMode', { actor: d.id, good: 'Lime', mode: 'preload' })).toBe('')
   d.pouch = { Purple: 1 }
   home.inv.Lime = 8
   const school = build('faithSchool', 120)
