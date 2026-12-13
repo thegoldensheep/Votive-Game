@@ -1,4 +1,4 @@
-import { faithCourses, faithEffect, faithNames, instruction, reservoirs, sacredHalls } from './faith'
+import { faithCourses, faithEffect, faithNames, instruction, reservoirs, sacredHalls, tuition } from './faith'
 import type { Good } from './model'
 import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, workRates } from './data'
 
@@ -125,7 +125,7 @@ export const science: Record<string, Subject> = {
   ),
   houses: industrial('Larger houses', 'Upgrade a house from 6 to 12 beds.', 1),
   schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School or Scientist University to ' + 2 ** i + ' base seats.'),
-  tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + 20 * i + '%.'),
+  tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + tuition[i] + '%.'),
   craft: industrial('Masonry', 'Offer a permanent +25% construction course at Worker Training Schools.', 1),
   mining: industrial('Prospecting', 'Offer a permanent +25% mining course at Worker Training Schools.', 1),
   hauling: industrial(

@@ -138,7 +138,9 @@ it('migrates legacy faith study and school improvements without losing progress 
   expect(copy.entities[d.id].training?.progress).toBe(912)
   Object.assign(copy.factions.p.levels, { instruction: 1, sacredHalls: 1 })
   expect(slots(copy, copy.entities[chapel.id])).toBe(4)
-  expect(schoolReduction(copy, copy.entities[chapel.id])).toBe(20)
+  expect(schoolReduction(copy, copy.entities[chapel.id])).toBe(30)
+  copy.factions.p.levels.instruction = 2
+  expect(schoolReduction(copy, copy.entities[chapel.id])).toBe(40)
   expect(decodeSnapshot(encodeSnapshot(copy)).world).toEqual(copy)
 })
 
@@ -150,9 +152,14 @@ it('validates personal ranks and fractional classroom progress on save and resum
   d.faithRanks = { devotion: 1 }
   expect(command(w, 'assign', { actor: d.id, target: school.id, course: 'devotion' })).toBe('')
   d.seated = true
-  step(w)
-  expect(Number.isInteger(d.training?.progress)).toBe(false)
-  expect(decodeSnapshot(encodeSnapshot(w)).world).toEqual(w)
+  // Legacy Sacred Instruction I gave a 15% reduction. Save just past 75% of Devotion II.
+  d.training!.progress = 1531 * (1200 / 85)
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  expect(copy).toEqual(w)
+  step(copy, 3 * 20 - 1)
+  expect(copy.entities[d.id].training?.course).toBe('devotion')
+  step(copy)
+  expect(copy.entities[d.id].faithRanks?.devotion).toBe(2)
   d.faithRanks = { contemplation: 1 }
   expect(() => encodeSnapshot(w)).toThrow(/faith training/)
 })

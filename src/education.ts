@@ -178,7 +178,9 @@ export function schoolOrder(w: World, f: Faction, action: string, p: any) {
   return ''
 }
 
-function baseSeconds(dot: Entity, course: string) {
+// Saves store absolute progress against the original course totals. Keep those
+// units stable so active and paused students retain their fraction of a class.
+function legacyStudySeconds(dot: Entity, course: string) {
   if (isFaithCourse(course)) return [60, 120, 240][dot.faithRanks?.[course] ?? 0] ?? 0
   if (course === 'energy') return dot.energyRank ? 240 : 120
   if (course === 'sleep') return dot.sleepRank ? 240 : 120
@@ -186,10 +188,9 @@ function baseSeconds(dot: Entity, course: string) {
   return course === 'level' ? ([90, 240, 480][dot.level - 1] ?? 0) : 120
 }
 
-// Keep the original twelve units per tick so an upgrade affects only remaining study.
-export const trainingTicks = (dot: Entity, course = 'level') => baseSeconds(dot, course) * 20 * 12
-export const trainingSeconds = (dot: Entity, school: Entity, course = 'level', w?: World) =>
-  baseSeconds(dot, course) * (100 - (w ? schoolReduction(w, school) : 20 * (school.improvements?.tuition ?? 0))) / 100
+export const trainingTicks = (dot: Entity, course = 'level') => legacyStudySeconds(dot, course) * 20 * 12
+export const trainingSeconds = (_dot: Entity, school: Entity, course = 'level', w?: World) =>
+  (course === 'level' ? 30 : 15) * (100 - schoolReduction(w, school)) / 100
 export const trainingFraction = (dot: Entity) =>
   dot.training ? dot.training.progress / trainingTicks(dot, dot.training.course) : 0
 
@@ -288,9 +289,10 @@ export function staff(w: World, f: Faction, action: string, p: any) {
 
 function study(w: World, dot: Entity, school: Entity) {
   const lesson = dot.training!
-  lesson.progress += 1200 / (100 - schoolReduction(w, school))
-  // Pondered speed bonuses yield fractional units. Avoid a rounding-only extra tick.
-  if (lesson.progress + 1e-6 < trainingTicks(dot, lesson.course)) return
+  const total = trainingTicks(dot, lesson.course)
+  lesson.progress += total / (20 * trainingSeconds(dot, school, lesson.course, w))
+  // Fractional progress from speed upgrades must not add a rounding-only tick.
+  if (lesson.progress + 1e-6 < total) return
   let result: string
   if (lesson.course === 'level') {
     dot.level++

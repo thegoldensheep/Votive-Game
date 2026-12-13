@@ -1,8 +1,9 @@
 import { expect, it } from 'vitest'
 import { live, spawn, type DotType, type Entity } from '../src/model'
-import { queueInfo, tickProgression, trainingTicks } from '../src/progression'
+import { queueInfo, tickProgression, trainingSeconds, trainingTicks } from '../src/progression'
 import { command, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { enrollment, output } from '../src/trainingPanels'
 import { worldWithoutConstruction } from './fixtures'
 
 function settlement() {
@@ -19,6 +20,57 @@ function settlement() {
   const auto = (b: Entity, enabled = true) => command(w, 'schoolAuto', { target: b.id, enabled })
   return { w, f, temple, building, school, dot, bump, auto }
 }
+
+it.each([
+  ['workerSchool', 'worker', [30, 21, 12]],
+  ['university', 'scientist', [30, 21, 12]],
+  ['faithSchool', 'faith', [30, 24, 18, 12]],
+] as const)('graduates levels II–IV on the exact tick at every %s speed', (type, role, durations) => {
+  const { w, f, dot, building } = settlement()
+  f.age = 2
+  f.gift = 'gates'
+  const b = building(type)
+  for (const [tier, seconds] of durations.entries()) {
+    if (type === 'faithSchool') f.levels.instruction = tier
+    else b.improvements = { tuition: tier }
+    const d = dot(role)
+    for (let level = 2; level <= 4; level++) {
+      expect(trainingSeconds(d, b, 'level', w)).toBe(seconds)
+      expect(command(w, 'assign', { actor: d.id, target: b.id })).toBe('')
+      d.seated = true
+      step(w, seconds * 20 - 1)
+      expect(d.level).toBe(level - 1)
+      step(w)
+      expect(d.level).toBe(level)
+    }
+  }
+})
+
+it('keeps fractional military study progress when paused, saved and resumed at a Worker Training School', () => {
+  const { w, dot, building } = settlement()
+  const b = building('workerSchool')
+  b.improvements = { tuition: 1 }
+  const d = dot('military')
+  const order = { actor: d.id, target: b.id, course: 'energy' }
+  expect(enrollment(w, b, d.id)).toContain('Enroll · 10.5s')
+  expect(command(w, 'assign', order)).toBe('')
+  d.seated = true
+  step(w, 10)
+  expect(output(w, d)).toContain('10s left')
+  expect(Number.isInteger(d.training?.progress)).toBe(false)
+  expect(command(w, 'release', { actor: d.id })).toBe('')
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  const student = copy.entities[d.id]
+  expect(student.training).toEqual(d.training)
+  expect(command(copy, 'assign', order)).toBe('')
+  student.seated = true
+  step(copy, 10 * 20 - 1)
+  expect(student.training?.course).toBe('energy')
+  step(copy)
+  expect(student.energyRank).toBe(1)
+  copy.entities[b.id].improvements = { tuition: 2 }
+  expect(enrollment(copy, copy.entities[b.id], d.id)).toContain('Enroll · 6s')
+})
 
 it.each(['workerSchool', 'university', 'faithSchool'])('enables new %s blueprints and honors opt-out', (type) => {
   const { w, f, dot, auto, temple } = settlement()

@@ -32,7 +32,8 @@ export const faithClassName = (course: FaithCourse, rank: number) =>
 
 export const reservoirs = [100, 125, 150, 200]
 export const sacredHalls = [1, 2, 4, 6]
-export const instruction = [0, 15, 30, 45]
+export const instruction = [0, 20, 40, 60]
+export const tuition = [0, 30, 60]
 export const manaCap = (f: Faction) => reservoirs[f.levels.reservoir ?? 0]
 export const faithMana = (d: Entity) => faithRates[d.level - 1] + (d.faithRanks?.devotion ?? 0) / 2
 export const faithPonder = (d: Entity) => ponderRates[d.level - 1] + (d.faithRanks?.contemplation ?? 0) / 2
@@ -47,9 +48,9 @@ export function schoolSeats(w: World, b: Entity) {
   return Math.max(local, blessed) + Number(f.gift === 'scholar')
 }
 
-export function schoolReduction(w: World, b: Entity) {
-  const local = (b.improvements?.tuition ?? 0) * 20
-  const blessed = b.type === 'faithSchool' ? instruction[w.factions.p.levels.instruction ?? 0] : 0
+export function schoolReduction(w: World | undefined, b: Entity) {
+  const local = tuition[b.improvements?.tuition ?? 0]
+  const blessed = w && b.type === 'faithSchool' ? instruction[w.factions.p.levels.instruction ?? 0] : 0
   return Math.max(local, blessed)
 }
 

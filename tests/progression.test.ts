@@ -290,12 +290,12 @@ describe('school attendance', () => {
     expect(d.task).toBeUndefined()
     expect(assign(worker(), school)).toBeTruthy()
     expect(act('move', { actor: d.id, x: 0, y: 0 })).toBeTruthy()
-    advance(30)
+    advance(10)
     const fraction = trainingFraction(d)
     expect(fraction).toBeGreaterThan(0.25)
     expect(fraction).toBeLessThan(1 / 3)
     const copy = decodeSnapshot(encodeSnapshot(w)).world
-    step(copy, 68 * 20)
+    step(copy, 27 * 20)
     expect(copy.entities[d.id].level).toBe(2)
     expect(copy.entities[d.id].x).toBe(-100)
     release(d)
@@ -303,9 +303,9 @@ describe('school attendance', () => {
     expect(trainingFraction(d)).toBe(fraction)
     school.improvements = { seats: 1, tuition: 2 }
     expect(slots(w, school)).toBe(2)
-    expect(trainingSeconds(d, school)).toBe(54)
+    expect(trainingSeconds(d, school)).toBe(12)
     expect(assign(d, school)).toBe('')
-    advance(40)
+    advance(14)
     expect(d.post).toBeUndefined()
     expect(d.level).toBe(2)
     expect(assign(d, school)).toMatch(/Age II/)
@@ -314,16 +314,16 @@ describe('school attendance', () => {
     school.improvements.seats = 2
     expect(slots(w, school)).toBe(5)
     expect(assign(d, school)).toBe('')
-    advance(150)
+    advance(16)
     expect(d.level).toBe(3)
     expect(assign(d, school)).toBe('')
-    advance(295)
+    advance(16)
     expect(d.level).toBe(4)
     expect(assign(d, school)).toMatch(/Maximum/)
   })
 
   it('requires course research and lets a worker complete all three courses', () => {
-    const { w, f, worker, build, act, advance } = settlement()
+    const { w, f, worker, build, act } = settlement()
     const d = worker(),
       school = build('workerSchool')
     for (const course of ['craft', 'mining', 'hauling']) {
@@ -331,7 +331,10 @@ describe('school attendance', () => {
       expect(enroll()).toMatch(/Research/)
       f.levels[course] = 1
       expect(enroll()).toBe('')
-      advance(123)
+      d.seated = true
+      step(w, 15 * 20 - 1)
+      expect(d.training?.course).toBe(course)
+      step(w)
       expect(enroll()).toMatch(/completed/)
     }
     expect(d.courses).toEqual(['craft', 'mining', 'hauling'])
@@ -353,12 +356,12 @@ describe('school attendance', () => {
     const initial = f.progress.copper
     expect(assign(a, chapel)).toBe('')
     expect(assign(b, school)).toBe('')
-    advance(35)
+    advance(15)
     expect(manaRate(w)).toBe(0)
     expect(scienceRate(w)).toBe(0)
     expect(f.progress.copper).toBe(initial)
     expect(assign(worker(), hall, 0)).toBe('')
-    advance(62)
+    advance(35)
     expect(b.post).toBe(hall.id)
     expect(b.seat).toBe(1)
     expect(b.level).toBe(2)

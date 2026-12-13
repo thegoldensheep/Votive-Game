@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { spawn, type DotType, type Entity } from '../src/model'
 import { command, step } from '../src/sim'
-import { manaRate, scienceRate, tickProgression, trainingTicks } from '../src/progression'
+import { manaRate, scienceRate, tickProgression, trainingSeconds, trainingFraction } from '../src/progression'
 import { maxEnergy, sleepTicks } from '../src/energy'
 import { ready } from '../src/encounters'
 import { enrollment, output } from '../src/trainingPanels'
@@ -55,31 +55,31 @@ it.each(['temple', 'hall', 'station'])('keeps a convert at the %s for 30 seconds
 it('teaches two independent tracks, gates both advanced courses and requires both before infinite energy', () => {
   const { w, f, dot, enroll, school } = settlement()
   const d = Object.assign(dot(), { energy: 5900, task: { kind: 'hold', manual: true } })
-  const complete = (course: string, seconds: number) => {
+  const complete = (course: string) => {
     expect(enroll(d, course)).toBe('')
-    expect(trainingTicks(d, course)).toBe(seconds * 20 * 12)
+    expect(trainingSeconds(d, school, course, w)).toBe(15)
     d.seated = true
-    step(w, seconds * 20 - 1)
+    step(w, 15 * 20 - 1)
     expect(d.training?.course).toBe(course)
     step(w)
     expect(d.training).toBeUndefined()
     expect(d.task?.kind).toBe('hold')
   }
   expect(enrollment(w, school, d.id)).toContain('Energy reserves I · 450s of activity')
-  complete('sleep', 120)
+  complete('sleep')
   expect(sleepTicks(d)).toBe(45 * 20)
   expect(enroll(d, 'sleep')).toMatch(/Age II/)
-  complete('energy', 120)
+  complete('energy')
   expect(d.energy).toBe(450 * 20 - 100)
   expect(enroll(d, 'energy')).toMatch(/Age II/)
   f.age = 2
   f.gift = 'gates'
-  complete('energy', 240)
+  complete('energy')
   expect(maxEnergy(d)).toBe(600 * 20)
   expect(enroll(d, 'infinite')).toMatch(/Efficient sleep II/)
-  complete('sleep', 240)
+  complete('sleep')
   expect(sleepTicks(d)).toBe(30 * 20)
-  complete('infinite', 480)
+  complete('infinite')
   expect(d.infinite).toBe(true)
   for (const course of ['energy', 'sleep', 'infinite']) expect(enroll(d, course)).toBeTruthy()
 })
@@ -105,9 +105,10 @@ it.each(['faith', 'scientist', 'military'] as const)('teaches %s dots without gr
   expect(ready(w, d)).toBeFalsy()
   expect(command(w, 'release', { actor: d.id })).toBe('')
   expect(studySleep()).toBe('')
-  expect(d.training?.progress).toBe(12)
+  expect(trainingFraction(d)).toBeCloseTo(1 / 300, 8)
   d.seated = true
-  d.training!.progress = trainingTicks(d, 'sleep') - 12
+  step(w, 15 * 20 - 2)
+  expect(d.training?.course).toBe('sleep')
   tickProgression(w)
   expect(d).toMatchObject({ post: post.id, seat: 0, sleepRank: 1 })
   if (role === 'scientist') expect(d.override).toBe('copper')

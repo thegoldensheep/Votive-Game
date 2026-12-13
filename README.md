@@ -40,7 +40,9 @@ The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storeho
 | Hexagon | Scientist | Assign a worker at a Science Hall. Research University charter after copper and build a Scientist University. |
 | Square | Military | In Age II, research Military construction and assign a worker at a station to patrol or challenge guardians. |
 
-Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one level at a time and return to their previous post if a seat is available. Classes take 90, 240 and 480 seconds before upgrades. Use industrial research to upgrade each Worker Training School and Scientist University separately. Temple blessings improve all Faith Schools together.
+Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available.
+
+Training for **level II, III or IV takes 30 seconds** per level. **All other classes take 15 seconds** each. Industrial research lets you shorten classes at individual Worker Training Schools and Scientist Universities by 30% or 60%. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 12 seconds and any other class takes 6 seconds. School upgrades do not affect specialist conversion.
 
 **Auto-assign students** starts on at each new school. Existing schools in older saves stay manual until you enable it. Schools prioritize stalled projects and requirements for Ascension, favoring shorter trips when students can help equally. Spare seats go to available dots for role training, then unlocked worker courses. Pause a class to preserve progress until you explicitly resume or bump that student.
 
@@ -58,11 +60,11 @@ Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately u
 | --- | ---: | ---: | ---: | ---: |
 | Divine Reservoir · maximum mana | 100 | 125 | 150 | 200 |
 | Sacred Halls · seats per Faith School | 1 | 2 | 4 | 6 |
-| Sacred Instruction · shorter classes | 0% | 15% | 30% | 45% |
+| Sacred Instruction · shorter classes | 0% | 20% | 40% | 60% |
 
 These blessings cost 243, 729 and 1,944 pondering points. Each takes effect immediately. Divine Reservoir increases capacity without refilling mana. Divine Scholar adds one more seat per school.
 
-**For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 60, 120 or 240 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
+**For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 15 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
 
 | Class | I | II | III |
 | --- | ---: | ---: | ---: |
@@ -87,7 +89,7 @@ Faith dots study energy and sleep at a **Faith School**. Ponder each tier at the
 | Energy reserves | 7½ minutes | 10 minutes |
 | Efficient sleep | 45 seconds | 30 seconds |
 
-Each first tier takes 120 seconds and each second tier takes 240 seconds before tuition improvements. After completing both second tiers, a dot can study **Infinite energy** for 480 seconds and will never need sleep again.
+After completing both second tiers, a dot can study **Infinite energy** and will never need sleep again. Each tier and Infinite energy take 15 seconds before school upgrades.
 
 ### Ascension
 
@@ -124,7 +126,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research and construction. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 

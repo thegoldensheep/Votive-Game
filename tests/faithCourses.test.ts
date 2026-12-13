@@ -39,10 +39,10 @@ it.each(faithCourses)('requires a separate Temple unlock and individual lesson p
     expect(enroll(worker, course)).toBeTruthy()
     expect(enroll(d, course, workerSchool)).toBeTruthy()
     expect(enroll(d, course)).toBe('')
-    const seconds = [60, 120, 240][tier - 1]
-    expect(trainingSeconds(d, school, course, w)).toBe(seconds)
+    expect(trainingSeconds(d, school, course, w)).toBe(15)
     d.seated = true
-    d.training!.progress = seconds * 20 * 12 - 12
+    step(w, 15 * 20 - 1)
+    expect(d.training?.course).toBe(course)
     step(w)
     expect(d.faithRanks?.[course]).toBe(tier)
     expect(d.post).toBe(f.temple)
@@ -59,10 +59,11 @@ it.each([1, 2, 3])('applies tier %i school blessings globally with exact graduat
   const future = spawn(w, { kind: 'building', type: 'faithSchool', owner: 'p', x: 90, y: 0 })
   expect(slots(w, workerSchool)).toBe(2)
   const d = worshipper()
-  const duration = [51, 42, 33][tier - 1]
+  const duration = [12, 9, 6][tier - 1]
   for (const b of [school, future]) {
     expect(slots(w, b)).toBe([3, 5, 7][tier - 1])
     expect(trainingSeconds(d, b, 'devotion', w)).toBe(duration)
+    expect(trainingSeconds(d, b, 'level', w)).toBe(2 * duration)
   }
   expect(enroll(d, 'devotion')).toBe('')
   d.seated = true
@@ -78,12 +79,12 @@ it('preserves study progress when resuming after a school speed blessing', () =>
   f.levels.devotion = 1
   expect(enroll(d, 'devotion')).toBe('')
   d.seated = true
-  step(w, 30 * 20)
+  step(w, 7.5 * 20)
   expect(command(w, 'release', { actor: d.id })).toBe('')
   f.levels.instruction = 1
   expect(enroll(d, 'devotion')).toBe('')
   d.seated = true
-  step(w, 25.5 * 20 - 1)
+  step(w, 6 * 20 - 1)
   expect(d.training?.course).toBe('devotion')
   step(w)
   expect(d.faithRanks?.devotion).toBe(1)

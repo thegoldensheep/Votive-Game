@@ -24,6 +24,12 @@ export function schoolSwitch(b: Entity) {
   return `<button role="switch" aria-checked="${!!b.autoAssign}" ${attr('schoolAuto', { target: b.id, enabled: !b.autoAssign })}>Auto-assign students · ${b.autoAssign ? 'On' : 'Off'}</button>`
 }
 
+// Show exact course lengths (including 10.5s at tuition I) before starting.
+// Round an active countdown up without adding a second for floating-point noise.
+function timeLeft(seconds: number, fraction: number) {
+  return Math.min(seconds, Math.max(1, Math.ceil((1 - fraction) * seconds - 1e-9)))
+}
+
 export function output(w: World, d: Entity) {
   if (d.rest !== undefined)
     return d.rest < 0 ? d.status : 'Sleeping · ' + Math.ceil(d.rest / 20) + 's left'
@@ -32,7 +38,7 @@ export function output(w: World, d: Entity) {
   const rank = 'Level ' + ranks[d.level - 1]
   const post = w.entities[d.post]
   if (schools[post.type] && d.training) {
-    const left = Math.ceil((1 - trainingFraction(d)) * trainingSeconds(d, post, d.training.course, w))
+    const left = timeLeft(trainingSeconds(d, post, d.training.course, w), trainingFraction(d))
     return courseName(d, d.training.course) + ' · ' + left + 's left'
   }
   if (d.dotType === 'faith')
@@ -105,7 +111,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
         const blocked = trainingIssue(w, d, b, course)
         const resume = d.training?.course === course
         const fraction = resume ? trainingFraction(d) : 0
-        const duration = Math.ceil((1 - fraction) * trainingSeconds(d, b, course, w))
+        const duration = timeLeft(trainingSeconds(d, b, course, w), fraction)
         const learned = isFaithCourse(course) ? d.faithRanks?.[course]
           : course === 'energy' ? d.energyRank : course === 'sleep' ? d.sleepRank : undefined
         const futureClass = faith && course !== 'level' && (course === 'infinite'

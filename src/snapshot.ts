@@ -374,7 +374,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     // Before revision 2 all energy classes followed the worker curriculum.
     const legacyEnergy = w.revision === 1 && e.dotType === 'faith' && isEnergyCourse(tr.course)
     requireValid(
-      (e.dotType === 'faith' && w.revision === 2 ? Number.isFinite(tr.progress) && tr.progress >= 0 : natural(tr.progress)) &&
+      (w.revision === 2 ? Number.isFinite(tr.progress) && tr.progress >= 0 : natural(tr.progress)) &&
         tr.progress < trainingTicks(e, tr.course) &&
         !courseIssue(f, legacyEnergy ? { ...e, dotType: 'worker' } : e, tr.course),
       'course progress',
