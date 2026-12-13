@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { activity } from '../src/economicHistory'
 import { destination, districtNeeds, districts, sites } from '../src/campaign'
 import { spawn } from '../src/model'
 import { command, step } from '../src/sim'
@@ -34,17 +35,22 @@ it('shares a district order across two physical trips, accounting for courier ca
   stage()
   step(w)
   expect(courier.inv.Fe).toBe(4)
+  expect(activity(w, home, 'Fe').departed).toBe(4)
   expect(districtNeeds(w)).toEqual([{ target, good: 'Fe', amount: 4, priority: false }])
   step(w, 10)
   expect(helper.task).toMatchObject({ district: true, good: 'Fe', target: target.id, quantity: 4 })
   expect(helper.inv.Fe).toBe(4)
   expect(target.inv.Fe).toBe(0)
+  expect(activity(w, home, 'Fe').departed).toBe(8)
+  expect(activity(w, target, 'Fe').delivered).toBe(0)
   expect(helper.growth?.ap.strength).toBeUndefined()
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   step(copy, 300)
   expect(copy.factions.p.work!.jobs).toHaveLength(0)
   expect(copy.entities[target.id].inv.Fe).toBe(8)
   expect(copy.entities[home.id].inv.Fe).toBe(4)
+  expect(activity(copy, home, 'Fe').departed).toBe(8)
+  expect(activity(copy, target, 'Fe').delivered).toBe(8)
   for (const d of [courier, helper]) expect(copy.entities[d.id].growth?.ap.strength).toBe(1)
 })
 

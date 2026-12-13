@@ -175,6 +175,14 @@ export function godPriorities(w: World, sites: Entity[], plants: Entity[], start
       age: !!project?.age || count < target,
     })
   }
+  const target = f.next?.kind === 'project' ? f.next.target : undefined
+  if (target && !starter && !needBirth) {
+    const choice = goals.find(g => !g.feed && g.building.id === target)
+    if (choice) {
+      choice.essential = true
+      choice.reason = 'Next · ' + choice.building.name
+    }
+  }
   return goals.sort(compare)
 }
 

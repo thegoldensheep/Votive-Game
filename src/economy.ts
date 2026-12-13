@@ -1,11 +1,13 @@
+import { chooseNext } from './next'
+import { consumed, delivered, departed, mark } from './economicHistory'
 import { claimIssue, supplyFrontier, type Frontier } from './frontier'
-import { walkingSeconds } from './gates'
+import { dockApproach, dockRange, walkingSeconds } from './gates'
 import { bonus, earnAP, workAP } from './growth'
 import { driveDistrict } from './campaign'
 import { casterStock } from './outpost'
 import { dispatch } from './logistics'
 import { cargoBonus, dispatchAdvice, recordConstruction, workerRate } from './careers'
-import { awaitingCarrier, driveRoute, tickNetwork, usefulDelivery } from './network'
+import { awaitingCarrier, driveRoute, tickNetwork, updateRefills, usefulDelivery } from './network'
 import {
   buildings,
   divineWork,
@@ -29,6 +31,8 @@ import { dist, live, log, move, spawn } from './model'
 import type { Entity, Faction, Good, Point, Task, World } from './model'
 import {
   cmdProduction,
+  feedingPaused,
+  remainingInput,
   haulable,
   refreshPledges,
   available,
@@ -192,6 +196,7 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
   const special = cmdProduction(w, action, p)
   if (special !== undefined) return special
   if (action === 'build') {
+    if (p.first !== undefined && p.first !== 'birth' && p.first !== 'project') return 'Choose a valid priority'
     const issue = placement(w, p.type, p)
     if (issue) return issue
     const def = buildings[p.type]
@@ -219,6 +224,10 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
       let index = 1
       while (taken.has(index)) index++
       site.name += ' ' + String(index).padStart(2, '0')
+    }
+    if (p.first) {
+      chooseNext(w, { kind: p.first, target: site.id })
+      mark(w, 'Next · ' + (p.first === 'birth' ? 'One birth' : site.name))
     }
     log(w, site.name + ' site marked', site.id, 'info', { subjects: buildingsPlural(site), action: 'marked for construction' })
     return ''
@@ -313,21 +322,25 @@ function pay(w: World, u: Entity, amount: number, starter = false) {
   if (!isGod(u)) return true
   const f = w.factions.p
   // Keep mixed payments and the last affordable work tick exact.
-  const charge = Math.round(f.charge * 40)
-  const reserve = Math.round(f.kindling * 40)
-  const cost = Math.round(amount * 40)
+  const charge = Math.round(f.charge * 80)
+  const reserve = Math.round(f.kindling * 80)
+  const cost = Math.round(amount * 80)
   if (savingForBirth(w, u, amount)) {
     u.status = 'Saving mana for auto-spawn'
     return false
   }
   if (charge + (starter ? reserve : 0) < cost) {
-    if (u.task) u.task.blockedMana = cost / 40
+    if (u.task) u.task.blockedMana = cost / 80
     u.status = canRekindle(w) ? 'Low mana · rekindle at the temple' : 'Low mana · assign a dot to prayer'
     return false
   }
   const fromCharge = Math.min(charge, cost)
-  f.charge = (charge - fromCharge) / 40
-  f.kindling = (reserve - (cost - fromCharge)) / 40
+  if (amount === divineWork.transfer) {
+    const paidByReserve=cost-fromCharge
+    mark(w, 'Transfer'+(paidByReserve?' · '+paidByReserve/80+' kindling':''), -fromCharge/80)
+  }
+  f.charge = (charge - fromCharge) / 80
+  f.kindling = (reserve - (cost - fromCharge)) / 80
   return true
 }
 
@@ -340,16 +353,9 @@ function travel(w: World, u: Entity, target: Point, range: number, starter = fal
   return isGod(u) ? move(u, target, divineWork.speed, range) : travelUnit(w, u, target, 55, range)
 }
 
-const dockRange = (u: Entity, b: Entity) => u.r + b.r + 1
-// Spread workers around the near side of a site instead of stacking an entire
-// crew on a single pixel. The same dot keeps its berth across saves and trips.
 function dock(w: World, u: Entity, b: Entity, starter = false) {
-  const range = dockRange(u, b)
-  const home = temple(w)
-  if (isGod(u) || b === home || dist(u, b) <= range + 0.0001) return travel(w, u, b, range, starter)
-  const offset = Math.sin(Number(u.id.slice(1)) * 2.4 || 0)
-  const angle = Math.atan2(home.y - b.y, home.x - b.x) + offset
-  return travel(w, u, { x: b.x + range * Math.cos(angle), y: b.y + range * Math.sin(angle) }, 0)
+  const { point, range } = dockApproach(w, u, b)
+  return travel(w, u, point, range, starter)
 }
 
 export function workRate(w: World, u: Entity, course: 'mining' | 'craft', withAdvice = true) {
@@ -379,12 +385,13 @@ function starterOre(w: World, u: Entity, e: Entity) {
 // Within each priority choose the closest destination. A processor can receive
 // ore directly, avoiding a trip through a warehouse in the opening.
 function destinationFor(
-  places: Entity[], u: Entity, g: Good, storageOnly = false, reserved?: (b: Entity, g: Good) => boolean,
+  w: World, places: Entity[], u: Entity, g: Good, storageOnly = false, reserved?: (b: Entity, g: Good) => boolean,
 ) {
   let best: Entity | undefined
   let score = Infinity
   for (const b of places) {
     if (b.frontier || b === u || (storageOnly && !storageCapacity(b)) || !room(b, g) || reserved?.(b, g)) continue
+    if (feedingPaused(w, b)) continue
     const priority = isPlant(b) ? 0 : b.dedicated ? 1 : b.type === 'storehouse' ? 2 : 3
     const d = dist(u, b)
     const rank = priority + d / (1 + d)
@@ -400,7 +407,7 @@ export function delivery(w: World, u: Entity) {
   const buildings = live(w, 'p').filter(operational)
   for (const g of contents(u.inv)) {
     if (!u.inv[g]) continue
-    const b = destinationFor(buildings, u, g)
+    const b = destinationFor(w, buildings, u, g)
     if (b) return b
   }
 }
@@ -418,6 +425,7 @@ export function unload(w: World, u: Entity, b = delivery(w, u)): boolean {
   for (const g of contents(u.inv)) {
     const n = Math.min(room(b, g), u.inv[g]!)
     if (!n) continue
+    delivered(w,b,g,n)
     b.inv[g] = (b.inv[g] ?? 0) + n
     u.inv[g]! -= n
     if (!u.inv[g]) delete u.inv[g]
@@ -477,6 +485,7 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   }
   t.progress = Math.max(0, progress - 1)
   e.stock--
+  departed(w, e, g, 1)
   u.inv[g] = (u.inv[g] ?? 0) + 1
   if (t.finishUnit && !u.assignment && !t.manual) return finish(u)
   if (starter && !starterOre(w, u, e)) return finish(u, 'Build and supply an Iron Processor')
@@ -522,6 +531,7 @@ function driveAssignment(w: World, u: Entity, t: Task) {
   if (!dock(w, u, b)) return
   const useful = a.site || usefulDelivery(w, b, g, a.kind === 'haul' ? w.entities[a.source] : undefined)
   const stock = a.site ? siteStock(b) : b.inv
+  delivered(w,b,g,n)
   stock[g] = (stock[g] ?? 0) + n
   u.inv[g]! -= n
   if (!u.inv[g]) delete u.inv[g]
@@ -580,6 +590,7 @@ export function tickEconomy(w: World) {
   for (const b of own) if (b.frontier) supplyFrontier(w, b)
   const places = own.filter(b => !b.frontier && operational(b))
   tickProduction(w, places)
+  updateRefills(w)
   const crew = own.filter((u) => isGod(u) || onWorkerDuty(u))
   const god = w.entities[w.factions.p.god]
   const resumeAt = god.task?.kind === 'hold' ? god.task.resumeAt : undefined
@@ -638,13 +649,14 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
   const g = t.good!
   const free = capacity(w, u) - total(u.inv)
   const exchange = !isGod(u) && !u.assignment && storageCapacity(source) && !source.dedicated && !source.pending
-  const stock = t.staging === 'caster' ? casterStock(w, source, g) : u.assignment ? haulable(source, g) : available(source, g)
+  const stock = t.staging === 'caster' ? casterStock(w, source, g) : u.assignment ? haulable(source, g, site ? b.id : undefined) : available(source, g, false, site ? b.id : undefined)
   const n = Math.min(stock, t.quantity ?? Infinity, exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
   if (n <= 0) return finish(u)
   u.status = 'Fetching ' + goods[g] + ' from ' + source.name + ' for ' + b.name
   const starter = b.type === 'ironPlant' && g === 'O' && opening(w, u)
   if (!dock(w, u, source, starter) || !pay(w, u, divineWork.transfer, starter)) return
   source.inv[g]! -= n
+  departed(w, source, g, n)
   // A full worker at a full general store can exchange its stranded cargo
   // for construction materials in one trip, keeping both inventories bounded.
   let swap = n - free
@@ -653,6 +665,7 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
     const count = Math.min(swap, u.inv[held]!)
     u.inv[held]! -= count
     source.inv[held] = (source.inv[held] ?? 0) + count
+    delivered(w,source,held,count)
     swap -= count
   }
   u.inv[g] = (u.inv[g] ?? 0) + n
@@ -708,6 +721,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     if (b.work < duration - 1e-9) return
     b.work = duration
     const upgrade = b.upgrade && upgradeName(b, b.upgrade)
+    for (const g of contents(siteCost(b))) consumed(w,g,siteCost(b)[g]!)
     completeAssignedSite(w, b)
     if (b.upgrading) {
       for (const advisor of live(w, 'p')) if (advisor.advicePin === b.id) delete advisor.advicePin
@@ -738,7 +752,8 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
       if (t.quantity && t.good !== g) continue
       const n = Math.min(needs(b, g), u.inv[g] ?? 0, t.quantity ?? Infinity)
       if (!n) continue
-      stock[g] = (stock[g] ?? 0) + n
+      delivered(w,b,g,n)
+  stock[g] = (stock[g] ?? 0) + n
       u.inv[g]! -= n
       if (!u.inv[g]) delete u.inv[g]
     }
@@ -759,7 +774,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
   }
   const places = live(w, 'p').filter(operational)
   const missing = contents(siteCost(b)).filter((g) => needs(b, g))
-  const source = places.find((s) => missing.some((g) => available(s, g)))
+  const source = places.find((s) => missing.some((g) => available(s, g, false, b.id)))
   if (!source) {
     u.status = 'Waiting for ' + goods[missing[0]]
     return
@@ -767,9 +782,10 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
   u.status = 'Fetching supplies from ' + source.name
   if (!dock(w, u, source, starter) || !pay(w, u, divineWork.transfer, starter)) return
   for (const g of missing) {
-    const n = Math.min(available(source, g), capacity(w, u) - total(u.inv), needs(b, g))
+    const n = Math.min(available(source, g, false, b.id), capacity(w, u) - total(u.inv), needs(b, g))
     if (!n) continue
     source.inv[g]! -= n
+    departed(w, source, g, n)
     u.inv[g] = (u.inv[g] ?? 0) + n
   }
 }
@@ -784,6 +800,7 @@ function haul(w: World, u: Entity, t: Task, b: Entity) {
     if (!n) return finish(u, 'Destination changed · cargo retained')
     u.status = 'Delivering ' + n + ' ' + goods[g] + ' to ' + b.name
     if (!dock(w, u, b)) return
+    delivered(w,b,g,n)
     b.inv[g] = (b.inv[g] ?? 0) + n
     u.inv[g]! -= n
     if (!u.inv[g]) delete u.inv[g]
@@ -825,7 +842,7 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   const { dots, beds } = population(w)
   const needBirth = solo && f.autoSpawn && dots < beds
   const { claimed, booked } = reservations(w, crew, gathering)
-  const sourceFor = (g: Good) => places.find((s) => available(s, g) && !booked(s, g))
+  const sourceFor = (g: Good, owner?: string) => places.find((s) => available(s, g, false, owner) && !booked(s, g))
   // The initial production run supplies two workers in case the first
   // goes straight to prayer. Rekindled mana may only cover the first.
   const openingSupplied = starter && needBirth && plants.some((b) => {
@@ -848,7 +865,7 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
         const need = needs(b, g)
         if (!need || claimed(b, g) || (needBirth && g === 'Fe')) continue
         const held = u.inv[g] ?? 0
-        const source = sourceFor(g)
+        const source = sourceFor(g, b.id)
         if (held && (held >= need || !free || source || !products[g]))
           return assign(u, { kind: 'assist', target: b.id, good: g, reason }, 'Supplying ' + b.name)
         if (free && source)
@@ -858,9 +875,11 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
       continue
     }
 
-    const { input, output, ratio } = recipe(b)
+    if (feedingPaused(w, b)) continue
+    const { input, output, quantity } = recipe(b)
+    const ratio = remainingInput(b)
     const space = room(b, input)
-    if (openingSupplied || !space || (b.inv[output] ?? 0) >= outputLimit || claimed(b, input)) continue
+    if (openingSupplied || !space || (b.inv[output] ?? 0) + quantity > outputLimit || claimed(b, input)) continue
     const held = u.inv[input] ?? 0
     const load = ratio * spawnIron
     if (held && (!free || held >= Math.min(space, load) || !u.task))
@@ -888,7 +907,7 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   if (total(u.inv)) {
     for (const good of contents(u.inv)) {
       if (!u.inv[good]) continue
-      const b = destinationFor(places.filter((p) => !claimed(p, good)), u, good)
+      const b = destinationFor(w, places.filter((p) => !claimed(p, good)), u, good)
       if (b) return assign(u, { kind: 'unload', target: b.id, good }, 'Delivering to ' + b.name)
     }
     return
@@ -907,7 +926,7 @@ function moveToStorage(w: World, u: Entity, places: Entity[], booked: (source: E
     for (const g of contents(from.inv)) {
       if (!available(from, g) || from.pending === g || booked(from, g)) continue
       if (isPlant(from) && awaitingCarrier(w, from, g)) continue
-      const to = destinationFor(places, from, g, true)
+      const to = destinationFor(w, places, from, g, true)
       if (to) {
         assign(u, { kind: 'unload', target: to.id, source: from.id, good: g }, 'Fetching ' + goods[g])
         return true
@@ -995,14 +1014,14 @@ function plan(
   if (total(u.inv)) {
     for (const g of contents(u.inv)) {
       if (!u.inv[g]) continue
-      const b = destinationFor(places, u, g, false, reserved)
+      const b = destinationFor(w, places, u, g, false, reserved)
       if (b) return assign(u, { kind: 'unload', target: b.id, good: g }, 'Delivering to ' + b.name)
     }
   }
-  const plants = places.filter(isPlant)
+  const plants = places.filter(b => isPlant(b) && !feedingPaused(w, b))
   for (const b of plants) {
-    const { input, output } = recipe(b)
-    if ((b.inv[input] ?? 0) < recipe(b).ratio || !room(b, input) || claimed(b, input) || (b.inv[output] ?? 0) >= outputLimit) continue
+    const { input, output, quantity } = recipe(b)
+    if ((b.inv[input] ?? 0) < remainingInput(b) || !room(b, input) || claimed(b, input) || (b.inv[output] ?? 0) + quantity > outputLimit) continue
     const from = sourceFor(input)
     if (from) return haulFrom(from, b, input)
   }

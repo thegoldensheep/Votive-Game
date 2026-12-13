@@ -1,3 +1,4 @@
+import { compareCasting } from './castingPolicies'
 import { afterAll, describe, expect, it } from 'vitest'
 import { castingOptions, countParts, destination, districts, forecastCost, need, sites, strain, type Site } from '../src/campaign'
 import { canCast } from '../src/divine'
@@ -23,7 +24,8 @@ const network = process.env.VOTIVE_NETWORK === '1'
 const path = process.env.VOTIVE_EXPEDITION ? 'expedition' : 'peace'
 const scenarios = Array.from({ length: count }, (_, i) => {
   const seed = process.env.VOTIVE_SEED || seeds[i] || 'votive-' + i
-  const choices = process.env.VOTIVE_MATRIX ? pairs :
+  const choices = process.env.VOTIVE_BRANCHES && process.env.VOTIVE_MATRIX ? pairs.filter(p=>p.doctrine==='forge') :
+    process.env.VOTIVE_MATRIX ? pairs :
     process.env.VOTIVE_PASSIVE === '1' ? pairs.filter(p => p.gift === 'scholar') : [pairs[i % pairs.length]]
   return choices.map((pair) => ({ seed, ...pair }))
 }).flat()
@@ -201,6 +203,7 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
     if (work.synced && !work.doctrine) {
       milestones.sync = w.tick / 20
       sample('Votive-Convergence')
+      if (process.env.VOTIVE_BRANCHES) compareCasting(w,merchant,network)
       order('work', { op: 'doctrine', doctrine, confirm: true })
     }
   }
@@ -250,7 +253,7 @@ describe.skipIf(!count)('Great Work playthroughs', () => {
     (scenario) => {
       rows.push(run(scenario))
     },
-    300_000,
+    process.env.VOTIVE_BRANCHES ? 1_200_000 : 300_000,
   )
 
   afterAll(() => {

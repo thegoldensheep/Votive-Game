@@ -1,3 +1,4 @@
+import { delivered } from './economicHistory'
 import { dist, live, log, type Encounter, type Entity, type World } from './model'
 import { earnAP } from './growth'
 import { useEnergy, unavailable } from './energy'
@@ -113,6 +114,7 @@ function deliverLoot(w: World) {
       const n = Math.min(f.loot[g]!, room(b, g))
       if (!n) continue
       b.inv[g] = (b.inv[g] ?? 0) + n
+      delivered(w, b, g, n)
       f.loot[g]! -= n
       if (!f.loot[g]) delete f.loot[g]
     }

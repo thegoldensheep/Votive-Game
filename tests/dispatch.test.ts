@@ -124,7 +124,7 @@ it('applies personal capacity and mining speed and keeps old saves at zero growt
   const d = worker()
   w.revision = 6
   const copy = decodeSnapshot(encodeSnapshot(w)).world
-  expect(copy.revision).toBe(9)
+  expect(copy.revision).toBe(14)
   expect(copy.entities[d.id].growth).toBeUndefined()
   w.revision = 7
   const ore = live(w).find(b => b.type === 'O')!

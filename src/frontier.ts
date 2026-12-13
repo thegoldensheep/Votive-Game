@@ -1,3 +1,4 @@
+import { consumed } from './economicHistory'
 import { serviceRadius } from './data'
 import { dist, live, type Entity, type Good, type Point, type World } from './model'
 
@@ -24,6 +25,7 @@ export function claimIssue(w: World, point: Point, claim: Frontier, self?: Entit
 export function supplyFrontier(w: World, b: Entity) {
   if (!b.frontier || !b.built || supplied(w, b) || !localStock(b, 'Fe')) return
   b.inv.Fe! -= 1
+  consumed(w,'Fe',1)
   b.frontier.until = w.tick + 120 * 20
 }
 

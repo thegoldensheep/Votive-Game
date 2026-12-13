@@ -1,3 +1,5 @@
+import { createWorld } from './sim'
+import { campaignSummary, compare, type Comparison } from './campaignHistory'
 import ascensionScenario from '../scenarios/Votive-Ascension.json?url'
 import districtScenario from '../scenarios/Votive-Districts.json?url'
 import convergenceScenario from '../scenarios/Votive-Convergence.json?url'
@@ -5,7 +7,9 @@ import type { World } from './model'
 import { esc } from './ui'
 import { bytes, decodeSnapshot, encodeSnapshot, inspectSnapshot, maxBytes, playable } from './snapshot'
 
+let comparing: { label:string; summary:Comparison }[]=[]
 export interface Summary {
+  comparison?: Comparison
   original?: boolean
   checkpoint?: string
   id: string
@@ -77,6 +81,7 @@ function checkpointTitle(w: World) {
 function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): Summary {
   const p = w.version === 4 ? w.factions.p : w
   return {
+    comparison:w.version===4?campaignSummary(w):undefined,
     id: entry.id,
     rev: entry.rev,
     time: entry.time,
@@ -361,6 +366,20 @@ export async function archiveAction(
 ): Promise<Loaded | undefined> {
   const [op, id, rev] = action.split(':')
   try {
+    if (op === 'compare') {
+      const selected=versions.find(v=>v.id===id&&v.rev===Number(rev))
+      if (!selected?.comparison) return
+      if(comparing.length===2) comparing=[]
+      comparing.push({label:selected.name+' · tick '+selected.tick,summary:selected.comparison})
+      return
+    }
+    if (op==='clearComparison') { comparing=[]; return }
+    if (op==='replay') {
+      const {world}=playable((await getEntry(id,Number(rev))).data)
+      if(beforeSwitch && !(await beforeSwitch())) return
+      const {name,color}=world.factions.p
+      return await fork(createWorld({seed:world.seed,name,color}),{})
+    }
     if (op === 'load') {
       // Capture the selected revision first. Saving the active session can
       // otherwise rotate the selected backup out of its three-copy window.
@@ -421,6 +440,7 @@ function revision(s: Summary, older = false) {
     ${elapsed} played · Tick ${s.tick}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       ${s.version === 4 ? open + retry : `<small>Version ${s.version}</small>`}
+      ${s.comparison?`<button data-archive="compare:${dest}">Compare</button><button data-archive="replay:${dest}">Replay same seed</button>`:''}
       <button data-archive="export:${dest}">Export</button>
     </div>`
 }
@@ -468,5 +488,10 @@ export function archivePanel(activeSlot?: string) {
       <div class="row"><button data-archive="scenario:test">Districts</button><small>Tune the supply network and synchronize two districts.</small></div>
       <div class="row"><button data-archive="scenario:doctrine">Convergence</button><small>Choose a doctrine and finish the wonder with 25 supply lines.</small></div>
     </details>
+    ${comparing.length?`<section id="comparison" aria-live="polite"><h3>Campaign comparison</h3>
+      <p>${comparing.map(s=>esc(s.label)).join(' / ')}</p>
+      ${comparing.length===1?'Choose Compare on another save from this seed.':compare(comparing[0].summary,comparing[1].summary)}
+      <button data-archive="clearComparison">Clear comparison</button></section>`:''}
+    ${list?'<small>Replay starts a new settlement with only your seed, name and color. Retry preserves the checkpoint in a new slot.</small>':''}
     ${list + older || '<p>No verified saves yet.</p>'}`
 }

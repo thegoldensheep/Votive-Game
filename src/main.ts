@@ -1,3 +1,7 @@
+import { selectMarker } from './economyUI'
+import { nextOverride } from './next'
+import { compareOpening } from './openingForecast'
+import { permanentReview } from './orderReview'
 import {editNetwork} from './networkUI'
 import './style.css'
 import './hud.css'
@@ -14,7 +18,7 @@ import { unitStation } from './units'
 import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
-import { planLabel, previewUpgrades } from './upgradePreview'
+import { planLabel, previewUpgrades, reviewPlans } from './upgradePreview'
 import { adjacentBlueprint } from './industryPanels'
 import { captureProjectScroll } from './projectPanels'
 import { eventGroups, visibleNotices, type VisibleNotice, type Notice } from './notices'
@@ -285,7 +289,19 @@ function action(type: string, p: any = {}) {
   const w = s.w!
   if (s.readOnly) return false
   const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto', 'hold'].includes(type)
-  const actor = w.entities[p.actor]
+  const planned = s.speed ? w : previewUpgrades(w,s.v.plans)
+  const override = nextOverride(planned,type,p)
+  if (override) {
+    if (!confirm(override)) return false
+    p = {...p,overrideNext:override}
+  }
+  const review = p.permanentReview ?? permanentReview(planned,type,p)
+  if (review) p = {...p,permanentReview:review}
+  const actor = planned.entities[p.actor]
+  if ((type === 'assign' || type === 'faithPrompt') && p.confirm && actor?.dotType === 'worker' && !p.consent) {
+    notify('Review this worker again before confirming a permanent change.')
+    return false
+  }
   if (order && actor?.assignment && actor.dotType === 'worker') {
     notify('Edit or clear this worker’s assignment to change its duties.')
     return false
@@ -293,7 +309,8 @@ function action(type: string, p: any = {}) {
   if (!s.speed) {
     const plan = { type, p }
     s.v.plans.push(plan)
-    notify('On resume · ' + planLabel(w, plan))
+    const issue=reviewPlans(w,s.v.plans).issues.at(-1)
+    notify(issue ? 'Plan blocked · '+issue : 'On resume · ' + planLabel(w, plan))
     if (type === 'setAssignment' || type === 'clearAssignment') void save()
   } else {
     const error = issueOrder(w, type, p)
@@ -303,7 +320,8 @@ function action(type: string, p: any = {}) {
     }
     if (
       [
-        'birth', 'work','fit','career','shiftMate','networkKeep','networkRoute','networkChange','networkRemove',
+        'networkSpace','networkGroup','networkCopy','networkMove','productionMode','productionTarget',
+        'restPolicy','coveredBirths','skipProject','next','templeAdvance','birth', 'work','fit','career','shiftMate','networkKeep','networkRoute','networkChange','networkRemove',
         'pinAdvice',
         'assign',
         'setAssignment',
@@ -364,7 +382,7 @@ function commit() {
     if (action('patrol', { actor: a.params.actor, ...a.pos })) s.aim = undefined
   } else {
     const { type, multiple } = a.params
-    const build = { type, ...a.pos, ...(a.params.beacon ? { beacon: a.params.beacon, fit: a.params.fit } : {}) }
+    const build = { type, ...a.pos, ...(a.params.first ? {first:a.params.first}:{}), ...(a.params.beacon ? { beacon: a.params.beacon, fit: a.params.fit } : {}) }
     const issue = placement(w, type, build, plannedSites(s.v.plans))
     if (issue) return notify(issue)
     if (!action('build', build)) return
@@ -684,6 +702,22 @@ async function handle(a: string, p: any = {}) {
       }
       if (['time', 'resume'].includes(v.panel)) panel()
       break
+    case 'economyMarker':
+      if(w) selectMarker(s.speed?w:previewUpgrades(w,v.plans),p.tick)
+      break
+    case 'compareOpening':
+      if (w) compareOpening(s.speed ? w : previewUpgrades(w,v.plans),p.target,update)
+      break
+    case 'productionTarget':
+      if(p.count===undefined) p={...p, destination:document.querySelector<HTMLSelectElement>('#production-destination')?.value,
+        count:document.querySelector<HTMLInputElement>('#production-count')?.valueAsNumber}
+      action(a,p)
+      break
+    case 'movePlan': {
+      const target=p.i+p.by
+      if(target>=0 && target<v.plans.length) v.plans.splice(target,0,...v.plans.splice(p.i,1))
+      break
+    }
     case 'remove':
       v.plans.splice(p.i, 1)
       break
@@ -812,6 +846,7 @@ app.addEventListener('click', async (e) => {
       const result = await archiveAction(d.archive, s.w && !s.readOnly ? () => save() : undefined)
       if (result) launch(result)
       update()
+      if (d.archive.startsWith('compare:')) document.querySelector('#comparison')?.scrollIntoView({block:'nearest'})
     } catch (err) {
       notify(String(err))
     }

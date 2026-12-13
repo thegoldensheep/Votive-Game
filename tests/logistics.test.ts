@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { activity } from '../src/economicHistory'
 import { canMine, capacity, constructionCrew, placement } from '../src/economy'
 import { dist, live, spawn, type Entity } from '../src/model'
 import { command, population, step } from '../src/sim'
@@ -118,6 +119,7 @@ it('charges only actual flight and cargo transfer and supports redirecting a wor
   expect(order('mine', ore, dot)).toBe('')
   step(w, 50)
   expect(dot.inv.O).toBe(1)
+  expect(activity(w, ore, 'O').departed).toBe(1)
   expect(command(w, 'move', { actor: dot.id, x: 180, y: 12 })).toBe('')
   step(w, 100)
   expect(dot).toMatchObject({ x: 180, y: 12, task: { kind: 'hold' }, inv: { O: 1 } })
@@ -160,11 +162,15 @@ it('supports a god-only supply run and 4× building, without double-charging the
   expect(f.charge).toBe(98.5)
   expect(home.inv.Fe).toBe(0)
   expect(site.inv.Fe).toBeUndefined()
+  expect(activity(w, home, 'Fe').departed).toBe(4)
+  expect(activity(w, site, 'Fe').delivered).toBe(0)
   god.x = site.x
   god.y = site.y
   step(w)
   expect(f.charge).toBe(97)
   expect(site.inv.Fe).toBe(4)
+  expect(activity(w, home, 'Fe').departed).toBe(4)
+  expect(activity(w, site, 'Fe').delivered).toBe(4)
   step(w, 15 * 20 - 1)
   expect(site.built).toBe(false)
   step(w)

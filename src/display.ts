@@ -1,3 +1,5 @@
+import { prayerTerms } from './nextUI'
+import { conversionReview } from './education'
 import {savingOffering} from './ascension'
 import {workPanel, horizon, branchPanel, ledger, workTabs} from './workUI'
 import {networkPanel} from './networkUI'
@@ -5,7 +7,7 @@ import { assignmentPanel, type AssignmentEditor } from './assignmentUI'
 import { dotName } from './military'
 import { eventGroups } from './notices'
 import { unitCounts, unitRoster, unitStatus } from './units'
-import { spareService } from './energy'
+import { placementService } from './peopleUI'
 import { energyMeter } from './inspectorParts'
 import { output } from './trainingPanels'
 import { agePanel, goalsButton } from './ages'
@@ -15,14 +17,14 @@ import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './u
 import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
-import { planLabel, previewUpgrades } from './upgradePreview'
+import { planLabel, previewUpgrades, reviewPlans } from './upgradePreview'
 import { type World, type Entity, type Point, type Good, type Formation, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { recipe, stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
 import { manaCap } from './faith'
 import { manaFlow, projects } from './progression'
-import { faithCandidate, prayerNeed } from './faithPrompt'
+import { faithCandidate, prayerCandidate, prayerNeed } from './faithPrompt'
 import {
   inspect,
   inspectorTitles,
@@ -159,7 +161,7 @@ export interface Session {
   speed: number
   assignment?: AssignmentEditor
   aim?: {
-    params: { type: string; redirect?: number; spell?: string; actor?: string; multiple?: boolean; beacon?: string; fit?: 'waystation' | 'depot' }
+    params: { type: string; first?: string; redirect?: number; spell?: string; actor?: string; multiple?: boolean; beacon?: string; fit?: 'waystation' | 'depot' }
     pos: Point
     placed?: boolean
     from?: Point
@@ -249,7 +251,7 @@ const titles: Record<string, string> = {
 }
 function content(s: Session): string {
   const { v, pref, o } = s
-  const w = s.w && !s.speed && v.plans?.length && ['inspect', 'ponder', 'research', 'work', 'branches', 'network'].includes(v.panel)
+  const w = s.w && !s.speed && v.plans?.length && ['inspect', 'ponder', 'research', 'work', 'branches', 'network', 'stock', 'people', 'assign', 'convert', 'dedication'].includes(v.panel)
     ? previewUpgrades(s.w, v.plans) : s.w
   switch (v.panel) {
     case 'new':
@@ -330,9 +332,12 @@ function content(s: Session): string {
       return `<div class="grid">${action('Navigation', 'Find God', 'focus', { id: f.god })}${action('Landmark', home.name, 'focus', { id: f.temple })}
       ${v.previousCamera ? btn('Previous view', 'backMap') : ''}${v.follow ? btn('Stop following', 'unfollow') : ''}${go('Users', 'Population', 'people')}${go('Home', 'Buildings', 'buildings')}${f.age === 2 ? go('Shield', 'Known ruins', 'ruins') : ''}</div>`
     case 'time':
+      const {issues} = reviewPlans(w,v.plans)
       return `<div class="between"><strong>${clock(w.tick)}</strong><small>Simulation speed</small></div>
       <div class="row">${[0, 1, 2, 4].map((value) => btn(value ? value + '×' : 'Pause', 'speed', { value }, s.speed === value ? 'primary' : '')).join('')}</div>
-      ${v.plans.length ? '<h3>On resume</h3>' + v.plans.map((plan, i) => `<div class="between">${esc(planLabel(w, plan))}${btn('Remove', 'remove', { i })}</div>`).join('') : '<p>Orders given while paused run in sequence when you resume.</p>'}`
+      ${v.plans.length ? '<h3>On resume</h3>' + v.plans.map((plan, i) => `<section class="card"><strong>${i+1} · ${esc(planLabel(w, plan))}</strong>
+        ${issues[i]?'<small class="warn">'+(issues.findIndex(Boolean)===i?'First conflict · ':'Blocked · ')+esc(issues[i])+'</small>':'<small>Ready</small>'}
+        <div class="row">${btn('Earlier','movePlan',{i,by:-1},'',i===0)}${btn('Later','movePlan',{i,by:1},'',i===v.plans.length-1)}${btn('Remove', 'remove', { i })}</div></section>`).join('') : '<p>Orders given while paused run in sequence when you resume.</p>'}`
     case 'resume':
       return `<h3>${esc(f.name)} · ${clock(w.tick)}</h3><p>${esc(eventGroups(w.events)[0]?.text || 'Your temple awaits.')}</p>${action('Play', 'Resume', 'resume', {}, 'primary')}`
     case 'history':
@@ -386,6 +391,7 @@ function hint(w: World) {
   }
   if (!own.some((d) => d.dotType === 'faith' && (d.post === f.temple || d.training?.post === f.temple)))
     return target('Triangle', 'Assign a dot to prayer', f.temple)
+  if (f.autoSpawn && status.autoBlocked.startsWith('Auto-spawn waits')) return go('Users', status.autoBlocked, 'people')
   if (f.autoSpawn && status.autoBlocked === 'Iron reserved for Ascension')
     return go('Star', status.autoBlocked, 'ages')
   if (f.autoSpawn && status.autoBlocked) return go('Hammer', status.autoBlocked, 'buildings')
@@ -418,19 +424,21 @@ function prayerOffer(w: World, v: View) {
   if (v.plans.some(({ type, p }) =>
     type === 'faithPrompt' || type === 'dismissFaithPrompt' || (type === 'assign' && p.target === w.factions.p.temple)
   )) return ''
-  const dot = faithCandidate(w, v.faithOffer)
+  const f = w.factions.p
+  const early = !f.faithPromptDone && f.lastSpawn !== null && live(w,'p').filter(d => d.kind === 'dot').length === 1
+  const dot = early ? prayerCandidate(w, v.faithOffer) : faithCandidate(w, v.faithOffer)
   v.faithOffer = dot?.id
   if (!dot) return ''
   const convert = dot.dotType === 'worker'
   return `<section class="faith-prompt glass" id="prayer-${esc(dot.id)}" aria-labelledby="prayer-title">
     <div role="status">
-      <h3 id="prayer-title">${icon('Droplet', 17)}${esc(prayerNeed(w))}</h3>
-      Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
-      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training and trade specialization. Energy upgrades carry over. Training takes 15s at the temple.</small>' : ''}
+      <h3 id="prayer-title">${icon('Droplet', 17)}${esc(prayerNeed(w) || 'Pray or keep mining?')}</h3>
+      Send <strong>${esc(dot.name)}</strong> to pray · ${prayerTerms(w, dot)}.
+      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training and trade specialization. Energy and sleep upgrades carry over.</small>' : ''}
     </div>
     <div class="row">
-      ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert }, 'primary')}
-      ${btn('Dismiss', 'dismissFaithPrompt')}
+      ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert, early, consent: convert ? conversionReview(w,dot).consent : undefined }, 'primary')}
+      ${btn(early ? 'Keep mining' : 'Dismiss', 'dismissFaithPrompt', { early })}
     </div>
   </section>`
 }
@@ -477,9 +485,10 @@ function hud(s: Session) {
     const issue = aim.placed ? 'Choose the next site' : placement(w, type, { ...aim.pos, ...aim.params }, plannedSites(v.plans))
     const label = aim.params.fit === 'waystation' ? 'Frontier Waystation' :
       aim.params.fit === 'depot' ? 'Frontier Exchange Depot' : buildings[type].name
-    return `<div class="aim glass"><strong>${label}${multiple ? ' · Place Multiple' : ''}</strong>
+    return `<div class="aim glass"><strong>${label}${multiple ? ' · Place Multiple' : ''}${aim.params.first ? ' · Next ' + aim.params.first : ''}</strong>
       <small>${esc(issue || (speed ? 'Ready to build' : 'Build on resume'))}</small>
-      ${type === 'house' ? '<small>Nearby rest service · ' + spareService(w, aim.pos) + ' spare places. Unserved residents sleep 25% longer.</small>' : ''}
+      ${type === 'house' ? placementService(w, aim.pos) : ''}
+      ${aim.params.beacon ? '<small>1 local iron every 120s to keep ' + (aim.params.fit === 'waystation' ? 'rest service' : 'the additional departure') + ' active.</small>' : ''}
       <small>Click to place, or tap a site and confirm.</small>
       <div class="row">${btn(multiple ? 'Done' : 'Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
   }
@@ -487,7 +496,7 @@ function hud(s: Session) {
   const { dots, beds } = spawn
   const mana = Math.floor(f.charge),
     cap = manaCap(f),
-    { generated, work, gates, net: rate } = manaFlow(w)
+    { generated, work, gates, assembly, repayment, net: rate } = manaFlow(w)
   const age = f.age === 1 ? 'I' : f.work?.synced?'III':'II'
   const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
   const hintAction = !v.panel && !offer && v.hints ? hint(w) : ''
@@ -497,7 +506,7 @@ function hud(s: Session) {
       <button class="stores" aria-label="Resources" ${attr('panel', { panel: 'stock' })}>${material('Fe', stored(w, 'Fe'))}${f.levels.copper ? material('Cu', stored(w, 'Cu')) : ''}</button>
       <button aria-label="Population" title="Population and beds" ${attr('panel', { panel: 'people' })}>${icon('Users', 16)}${dots}/${beds}</button>
     </div>
-    <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Prayer +${generated}/s · Work −${work}/s · Gates −${gates}/s">
+    <div class="mana ${mana < 20 ? 'low' : ''}"><button ${attr('panel', { panel: 'inspect', id: f.temple })} aria-label="Mana and prayer" title="Prayer +${generated}/s · Work −${work}/s · Gates −${gates}/s · Assembly −${assembly}/s · Advance −${repayment}/s">
       ${icon('Droplet', 17)}<span>${mana}<span class="max-mana">/${cap}</span><small>${f.kindling ? Math.ceil(f.kindling) + ' starter' : (rate >= 0 ? '+' : '') + rate + '/s'}</small></span><i style="width:${100 * f.charge / cap}%"></i></button></div>
     ${goalsButton(w)}
     <div class="objective">${hintAction ? '<div class="hint glass">' + hintAction + '</div>' : ''}</div>

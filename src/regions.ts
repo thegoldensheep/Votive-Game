@@ -8,7 +8,10 @@ const localReserve: Record<Raw, number> = { O: 240, C: 120, I: 90, R: 24, X: 24,
 const localRate: Record<Raw, number> = { O: 4, C: 8, I: 6, R: 30, X: 30, Z: 30, N: Infinity }
 const remoteRate: Record<Raw, number> = { O: 1, C: 3, I: 2, R: 8, X: 8, Z: 8, N: Infinity }
 const local = (e: Point) => Math.hypot(e.x, e.y) <= 360
-export const renewalSeconds = (e: Entity) => (local(e) ? localRate : remoteRate)[e.type as Raw]
+export function renewalSeconds(e: Entity) {
+  const seconds = (local(e) ? localRate : remoteRate)[e.type as Raw]
+  return e.favoredSeam ? Math.round(seconds * 0.8) : seconds
+}
 
 // Exploration hints use the nearest seam. Its stock stays hidden until survey.
 export function prospect(w: World, raw: Raw): Entity | undefined {
@@ -47,7 +50,7 @@ export function populate(w: World, cx = 0, cy = 0) {
     index = 0
   const rand = () => hash(w.seed + ':' + prefix + ++draw) / 4294967296
   const jitter = (n: number) => Math.round((rand() * 2 - 1) * n)
-  function add(type: Raw | 'ruin' | 'foreign', x: number, y: number, r: number) {
+  function add(type: Raw | 'ruin' | 'foreign', x: number, y: number, r: number, favored = false) {
     const base = {
       id: prefix + index++,
       type,
@@ -64,7 +67,8 @@ export function populate(w: World, cx = 0, cy = 0) {
       spawn(w, { ...base, kind: 'landmark', name, color })
     } else {
       const cap = local(base) ? localReserve[type] : Math.round(reserve[type] * (0.8 + 0.4 * rand()))
-      spawn(w, { ...base, kind: 'resource', name: goods[type], stock: cap, cap })
+      const seam = spawn(w, { ...base, kind: 'resource', name: goods[type], stock: cap, cap })
+      if (favored) seam.favoredSeam = true
     }
   }
   if (!cx && !cy) {
@@ -77,7 +81,7 @@ export function populate(w: World, cx = 0, cy = 0) {
     add('C', -85 + jitter(13), 239 + jitter(12), 19)
     const advanced: Raw[] = ['I', 'R', 'X', 'Z']
     const [x, y] = [[64, 86], [-198, -44], [167, -98], [25, -208]][hash(w.seed + ':site') % 4]
-    add(advanced[hash(w.seed + ':near') % 4], x + jitter(7), y + jitter(6), 16)
+    add(advanced[hash(w.seed + ':near') % 4], x + jitter(7), y + jitter(6), 16, true)
     add('N', 293 + jitter(8), -50 + jitter(25), 15)
     add('ruin', -105 + jitter(8), -251 + jitter(12), 29)
     add('foreign', 177 + jitter(7), -245 + jitter(11), 28)

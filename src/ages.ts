@@ -1,3 +1,5 @@
+import { nextPanel } from './nextUI'
+import { savingOffering } from './ascension'
 import type { World } from './model'
 import { attr, btn, icon, nav } from './ui'
 import { gifts, milestones, trialsRequired } from './ascension'
@@ -57,6 +59,7 @@ export function agePanel(w: World) {
     <h3>Rite and offering · both required</h3>
     ${checklist(required, choices.length)}
     </section>
+    ${savingOffering(w) ? nextPanel(w) : ''}
     <h3>Choose a permanent gift</h3>
     <p>Ascending consumes 20 iron and 10 copper ingots. Choosing one gift closes the other two for this world.</p>
     <div class="inspect-grid gifts">${Object.entries(gifts)

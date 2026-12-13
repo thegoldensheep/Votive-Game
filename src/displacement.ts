@@ -3,7 +3,7 @@ import { goods, schools } from './data'
 import { buildingsPlural } from './notices'
 import { science } from './curriculum'
 import { canEnroll, nextCourse, openSeat, queueRole, release, send, staff } from './education'
-import { vacantBeds } from './energy'
+import { pruneRest, vacantBeds } from './energy'
 import { invalidate, live, log, type Entity, type Faction, type World } from './model'
 import { contents, operational, refreshPledges, room, storageCapacity } from './production'
 import { accepts, trimScientistQueue } from './projectQueue'
@@ -76,6 +76,7 @@ export function restoreDisplaced(w: World) {
     const beds = vacantBeds(w)
     const moving = q.homes.splice(0, beds.length)
     moving.forEach((id, i) => { w.entities[id].home = beds[i] })
+    if (moving.length) pruneRest(w)
   }
   if (q.classes.length || q.jobs.length) {
     const buildings = live(w, f.id).filter(operational)
@@ -131,6 +132,7 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
     }
     if (d.craftStreak?.site === b.id) delete d.craftStreak
     if (d.advicePin === b.id) delete d.advicePin
+    if (d.outputTarget?.destination === b.id) d.outputTarget.missing = true
     if (d.task?.source === b.id || d.task?.target === b.id) {
       delete d.task
       if (d.rest === undefined) d.status = 'Idle'

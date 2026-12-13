@@ -1,3 +1,7 @@
+import { manaReserve } from './economyUI'
+import { nextPanel, recoveryPanel } from './nextUI'
+import { conversionReview } from './education'
+import { birthCommitment, peopleOverview, housingComparison, nextShift, restPanel, porterWarning } from './peopleUI'
 import { bonus, growthPanel } from './growth'
 import {careerPanel} from './careers'
 import {fittingPanel} from './fittings'
@@ -100,7 +104,7 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
       if (b.type === 'station' && seat !== undefined && isWingSeat(seat)) return wingStaffing(w, b, seat, candidate)
       return ''
     case 'dedication':
-      return dedication(b, candidate as Good | undefined)
+      return dedication(b, candidate as Good | undefined,w)
     case 'specialize':
       return improvements(w, b, candidate)
     case 'batch':
@@ -117,7 +121,7 @@ function surveyReport(w: World, e: Entity, actor: Entity) {
     live(w, 'p').find(d => d.kind === 'dot' && d.dotType === 'worker')
   const renewal = renewalSeconds(e)
   const rate = 60 / renewal
-  const refill = '<small>Renews 1 every ' + renewal + 's · ' + rate + ' units/min</small>'
+  const refill = '<small>' + (e.favoredSeam ? 'Favored seam · ' : '') + 'Renews 1 every ' + renewal + 's · ' + rate + ' units/min</small>'
   if (!dot) return refill + '<small>Spawn a worker for hauling estimates.</small>'
   const load = capacity(w, dot)
   const mining = load / workRate(w, dot, 'mining')
@@ -163,7 +167,7 @@ function manaStatus(w: World) {
   const { generated, work, gates, net } = manaFlow(w)
   const { mana, cooldown } = prayerDiscounts(w)
   return `<strong>${Math.floor(f.charge)} / ${cap} mana · ${net > 0 ? '+' : ''}${net}/s net</strong>
-    ${meter(f.charge, cap)}
+    ${meter(f.charge, cap)}${manaReserve(w)}
     <small>Prayer +${generated}/s · Work ${work ? '−' + work : 0}/s${gates ? ' · Gates −' + gates + '/s' : ''}</small>
     ${mana ? '<small class="good">Intercession · ' + mana + '% less mana per spell</small>' : ''}
     ${cooldown ? '<small class="good">Sacred Rhythm · ' + cooldown + '% shorter spell cooldowns</small>' : ''}`
@@ -216,6 +220,7 @@ function unit(w: World, e: Entity) {
     ${waiting?.classes.includes(e.id) ? '<small class="warn">Priority to resume class</small>' : ''}
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${Number((workRates[f.levels.efficiency || 0] * bonus(e, 'mining')).toFixed(3))}× mining · ${Number((speeds[f.levels.movement || 0] * bonus(e, 'movement')).toFixed(3))}× movement</p>` : ''}
     ${god ? '' : energyMeter(e, w) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e, w)) / 20)} / ${maxEnergy(e, w) / 20}s of activity · Sleep ${sleepTicks(e,w) / 20}s</small>
+    ${nextShift(w, e)}
     ${restCoverage(w).covered.has(e.id) ? '' : '<small class="warn">Home lacks rest service · +25% sleep</small>'}
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${god ? '' : assignmentControls(w, e)}
@@ -234,12 +239,13 @@ function unit(w: World, e: Entity) {
   if (god)
     return `<div class="inspect-grid">${status}<section>
     <h3>Spawn a worker</h3><strong>${spawnIron} iron ingots · ${spawnMana} mana · ${duration}s cooldown</strong>
+    ${birthCommitment(w, false)}
     <small>${iron} ingots available · ${near ? 'Cargo and settlement' : 'Cargo only outside temple range'}</small>
     ${remaining ? meter(duration * 20 - remaining, duration * 20) : ''}
     <div class="row">${btn('Spawn dot', 'birth', { target: e.id }, 'primary', !!blocked)}
     <button role="switch" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>Auto-spawn · ${f.autoSpawn ? 'On' : 'Off'}</button></div>
     <small>${esc(blocked || (f.autoSpawn && autoBlocked) || 'Ready to spawn')}</small></section>
-    <section><h3>Mana</h3>${manaStatus(w)}
+    ${nextPanel(w)}${recoveryPanel(w)}<section><h3>Mana</h3>${manaStatus(w)}
     <h4>Work costs</h4>
     <small>Flight ${divineWork.flightPerSecond}/s · Building ${divineWork.constructionPerSecond}/s</small>
     <small>Mining ${divineWork.miningPerUnit * divineWork.miningRate}/s · Surveying ${divineWork.survey / divineWork.surveySeconds}/s</small>
@@ -339,6 +345,7 @@ function institution(w: World, e: Entity) {
     ${station ? wingSupplies(w, e) : e.type === 'hall' ? researchTeam(w, e) : ''}</section>
     <section><h3>${prayer ? 'Prayer seats' : station ? 'Military garrison' : 'Staff'} · ${list.length}/${count}</h3><div class="seats">${seats.join('')}</div></section>
     ${station ? wingRoster(w, e) : '<section>' + projectSummary(w, e) + '</section>'}
+    ${prayer ? nextPanel(w) + recoveryPanel(w) : ''}
   </div>${improvements(w, e)}</div>`
 }
 export function staffing(w: World, b: Entity, candidate?: string, seat?: number) {
@@ -353,15 +360,19 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     const dot = eligible.find((d) => d.id === candidate)
     if (!dot) return '<p>This dot is no longer available.</p>' + details(b)
     const convert = dot.dotType === 'worker'
+    const review = convert ? conversionReview(w, dot, b, seat) : undefined
     return (
       header +
       `<div class="card"><h4>${icon(roles[role])} ${esc(dotName(w, dot))} → ${title(role)}</h4>
       <p>${convert ? 'This permanently replaces the worker’s level, specialization and trade courses with a level I specialist. Personal growth, AP, energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
+      ${porterWarning(w, dot)}
+      ${review ? '<small>' + esc(review.message) + '</small>' : ''}
+      ${review?.vacancy ? nav('Review delivery vacancy', 'inspect', review.vacancy) : ''}
       ${dot.assignment ? `<p class="warn" role="alert"><strong>This dot has an active assignment.</strong>
         Converting ${esc(dotName(w, dot))} permanently deletes the assignment and all ${dot.assignment.actions.length} assigned actions.</p>` : ''}
       <div class="row">${btn(dot.assignment ? 'Keep assignment' : 'Cancel', 'prev')}
       ${btn(dot.assignment ? 'Convert & delete assignment' : convert ? 'Confirm permanent change' : 'Assign to post',
-        'assign', { target: b.id, actor: dot.id, seat, confirm: true, confirmAssignment: dot.assignment?.revision },
+        'assign', { target: b.id, actor: dot.id, seat, confirm: true, consent: review?.consent, confirmAssignment: dot.assignment?.revision },
         dot.assignment ? 'danger' : 'primary')}</div></div>`
     )
   }
@@ -400,7 +411,7 @@ function housingPanel(w: World, e: Entity) {
   return '<h3>' + (e.upgraded ? 12 : 6) + ' beds</h3>' +
     (e.fit === 'retreat' ? '<small>Rest service · ' + (loads.get(e.id) ?? 0) + '/12</small>' : '') +
     (delayed ? '<small class="warn">' + delayed + ' without service · +25% sleep. Build a Retreat or Waystation within 150 units.</small>' : '') +
-    '<div class="row">' + residents.map(d => dotDetails(w, d)).join('') + '</div>' + locate(e) + improvements(w, e)
+    '<div class="row">' + residents.map(d => dotDetails(w, d)).join('') + '</div>' + locate(e) + housingComparison(w, e) + improvements(w, e)
 }
 
 export function inspect(w: World, e: Entity, actor: Entity) {
@@ -417,11 +428,11 @@ export function inspect(w: World, e: Entity, actor: Entity) {
   else if (e.type === 'storehouse') body = storehouse(w, e, actor)
   else if (e.type === 'house') body = housingPanel(w, e)
   else body = institution(w, e)
-  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + (e.type==='temple'?nav('The Great Work','work'):'') + body + fittingPanel(w,e) + (e.type==='storehouse'?nav('Supply network','network'):'') + deletion
+  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + (e.type==='temple'?nav('The Great Work','work'):'') + body + restPanel(w,e) + fittingPanel(w,e) + (e.type==='storehouse'?nav('Supply network','network'):'') + deletion
 }
 export function people(w: World) {
   const all = roster(w)
-  return (Object.keys(roles) as DotType[])
+  return peopleOverview(w) + (Object.keys(roles) as DotType[])
     .map((role) => {
       const group = all.filter((d) => d.dotType === role)
       return `<div class="card"><h4>${icon(roles[role])}${title(role)} · ${group.length}</h4>

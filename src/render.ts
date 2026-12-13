@@ -35,7 +35,7 @@ import { buildings, spawnIron, divineWork, colors, serviceRadius, processors, sc
 import { placement, plannedSites, siteTime } from './economy'
 import { canCast, canConsecrate, consecrationRadius, spellRadius } from './divine'
 import { spellParams } from './divineUI'
-import { conversionTicks } from './energy'
+import { conversionTicks, restCoverage, restRange, restSlots } from './energy'
 import { trainingFraction } from './education'
 import { recipe, storageCapacity, total } from './production'
 import { researchBars } from './progression'
@@ -521,7 +521,7 @@ function renderMap(s: Session, t: number, alpha: number) {
     supplyLines(w, at, t, z, !!v.networkOverlay, sel)
     tideMark(w, z, at, t)
   }
-  orrery(f, base, Math.max(8, home.r * z), t)
+  orrery(f, base, Math.max(8, home.r * z), t, v.castPicks)
   const opening = !editor && f.lastSpawn === null && v.hints && !aim && !regional
   const needsOre =
     opening &&
@@ -751,7 +751,7 @@ function renderMap(s: Session, t: number, alpha: number) {
       }
     }
     if (district && e !== foe)
-      districtSeal(district, x, y, regional ? 6 : r, t, z > 0.46 && x > 54 && x < W - 54)
+      districtSeal(district, x, y, regional ? 6 : r, t, z > 0.46 && x > 54 && x < W - 54, f.work?.sites[district].cold)
     if (squad?.has(e) && e !== sel) outline(x, y, r + 3, ivory)
     if (e === sel || v.pin === e.id) outline(x, y, r + 8, e === sel ? ivory : gold)
     if (v.hover === e.id && !aim) outline(x, y, r + 12, f.color)
@@ -820,6 +820,17 @@ function renderMap(s: Session, t: number, alpha: number) {
       if (actor) dashed(at(w.entities[actor.post ?? ''] ?? actor), { x, y }, f.color)
       outline(x, y, 12, gold)
     } else if (buildings[type] && !aim.placed) {
+      if (type === 'house' || aim.params.fit === 'waystation') {
+        const { facilities, loads } = restCoverage(w)
+        for (const b of facilities) {
+          const p = at(b)
+          const used = loads.get(b.id) ?? 0
+          const color = used >= restSlots ? danger : f.color
+          arc(p.x, p.y, restRange * z, color, 1.5)
+          label(p.x, p.y - b.r * z - 10, 'REST ' + used + '/' + restSlots, color)
+        }
+        if (aim.params.fit === 'waystation') arc(x, y, restRange * z, gold, 1)
+      }
       const invalid = placement(w, type, { ...aim.pos, ...aim.params }, planned)
       const beacon = aim.params.beacon && w.entities[aim.params.beacon]
       if (beacon) {

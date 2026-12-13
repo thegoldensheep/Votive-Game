@@ -1,3 +1,4 @@
+import { confirmed } from './orderReview'
 import { dist, live, log, type DotType, type Entity, type Faction, type World } from './model'
 import { maxEnergy, unavailable, useEnergy } from './energy'
 import { travelUnit, walkingSeconds } from './gates'
@@ -227,7 +228,7 @@ export function careerPanel(w: World, d: Entity) {
           '</h4><p>' +
           option.effect +
           '</p>' +
-          btn('Choose ' + option.name, 'career', { actor: d.id, path }, '', !!busy) +
+          btn('Choose ' + option.name, 'career', confirmed(w,'career',{actor:d.id,path}), '', !!busy) +
           '</div>',
       )
       .join('') +

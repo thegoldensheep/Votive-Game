@@ -1,3 +1,4 @@
+import { assemblyDrain } from './economicHistory'
 import { enoughTrials } from './ascension'
 import {interference} from './gates'
 import { understudies } from './careers'
@@ -15,7 +16,7 @@ import { spells } from './divine'
 import { spendStock, stored } from './production'
 import {
   accepts, isHall, prerequisite, price, projectName, requirement, subject, crystalIssue, assignedTier, followsHall,
-  laneFor, setQueue, switchedQueue, projectQueueOrder, trimScientistQueue, crystalBudget, readyQueues, type Budget,
+  laneFor, setQueue, switchedQueue, projectQueueOrder, skipProjectOrder, trimScientistQueue, crystalBudget, readyQueues, type Budget,
 } from './projectQueue'
 import {
   assignedScience, canSplit, finishNotes, type Researcher, researchProgress, resolveTeam, scientistProject,
@@ -119,12 +120,18 @@ export function researchBars(w: World, own: Entity[]) {
 }
 
 export const manaRate = (w: World) => rates(w, live(w, 'p')).mana
+// Show the amount actually withheld on the last tick, even on a final
+// fractional installment. A newly loaded world shows the next payment.
+const lastPayment = new WeakMap<World, {tick:number,amount:number}>()
 export function manaFlow(w: World) {
   const generated = manaRate(w)
   const work = godDrain(w)
   const f=w.factions.p
   const gates = (f.gates?.filter((g) => g.active).length ?? 0)+(f.gates?.[0]?.active?interference(f,w.tick):0)
-  return { generated, work, gates, net: generated - work - gates }
+  const assembly = assemblyDrain(w)
+  const recent=lastPayment.get(w)
+  const repayment = recent?.tick===w.tick ? recent.amount : Math.min(generated / 2, (f.advanceDebt ?? 0) * 20)
+  return { generated, work, gates, assembly, repayment, net: generated - work - gates - assembly - repayment }
 }
 export const ponderRate = (w: World) => rates(w, live(w, 'p')).ponder
 export const scienceRate = (w: World) =>
@@ -308,6 +315,7 @@ export function cmdProgression(w: World, f: Faction, a: string, p: any, automati
     if (!issue) trimScientistQueue(w, w.entities[p.actor])
     return issue
   }
+  if (a === 'skipProject') return skipProjectOrder(w, p)
   if (a === 'queueProject' || a === 'editProjectQueue') return projectQueueOrder(w, a, p)
   if (a === 'research') return researchOrder(w, p, automatic)
   if (a === 'ponder') {
@@ -551,16 +559,28 @@ export function crystalNeeds(w: World): Partial<Record<Good, number>> {
 // projects using other materials or resume tiers which were already paid.
 function startQueued(w: World, seated: Map<string, Entity[]>) {
   let saving: Set<Good> | undefined
+  let pending: Map<string, NonNullable<ReturnType<typeof price>>> | undefined
   for (const [postId, staff] of seated) {
     const post = w.entities[postId]
     if (post.autoPaused || (!post.projectQueue && !post.juniorQueue && !staff.some((d) => d.projectQueue))) continue
-    for (const { lane, id, tier, level, fee } of readyQueues(w, post, staff)) {
+    for (const { lane, id, tier, level, fee, index, reserve } of readyQueues(w, post, staff)) {
+      if (fee && reserve) {
+        (pending ??= new Map()).set(id, fee)
+        continue
+      }
       if (fee && saving?.has(fee.crystal)) continue
+      if (fee && pending?.size) {
+        let required = fee.count
+        for (const [project, held] of pending)
+          if (project !== id && held.crystal === fee.crystal) required += held.count
+        if (stored(w, fee.crystal, true) < required) continue
+      }
       if (!payUnlock(w, { id, level })) {
         if (fee) (saving ??= new Set()).add(fee.crystal)
         continue
       }
-      setQueue(lane, lane.queue.slice(1))
+      pending?.delete(id)
+      setQueue(lane, lane.queue.filter((_, i) => i !== index))
       if (lane.dot) lane.dot.override = id
       else if (lane.junior) post.fallback = id
       else if (post.id === w.factions.p.temple) w.factions.p.ponder = id
@@ -627,7 +647,30 @@ export function tickProgression(w: World) {
     workAP(actor, d.dotType === 'faith' ? 'pray' : 'research')
     useEnergy(actor)
   }, relief)
-  if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
+  if (mana) {
+    // Gross prayer is a multiple of 0.5 mana/s. Eightieths exactly preserve
+    // half a tick of that rate, even with simultaneous gate and work drains.
+    const owed = Math.round((f.advanceDebt ?? 0) * 80)
+    const payment = Math.min(owed, Math.round(mana * 2))
+    if (payment) {
+      lastPayment.set(w,{tick:w.tick,amount:payment/4})
+      if (owed === payment) {
+        delete f.advanceDebt
+        log(w, 'Temple advance repaid · full prayer income restored', f.temple)
+      } else f.advanceDebt = (owed - payment) / 80
+    }
+    f.charge = Math.min(manaCap(f), accrue(f.charge, mana - payment / 4))
+    if (f.prayerWatch) {
+      const d = praying.find(d => d.id === f.prayerWatch)
+      if (d) {
+        const flow = manaFlow(w)
+        log(w, d.name + ' began praying · +' + faithMana(d) + ' mana/s gross · ' +
+          Number(flow.net.toFixed(3)) + ' net · birth needs 8 mana', f.god, 'prayer')
+        delete f.prayerWatch
+      }
+    }
+  }
+  if (f.prayerWatch && w.entities[f.prayerWatch]?.post !== f.temple) delete f.prayerWatch
   let finished = contribute(w, own, prayer, ponder)
   const completed: string[] = []
   for (const [id, rate] of research) {

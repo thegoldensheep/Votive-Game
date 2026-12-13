@@ -20,7 +20,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 function sample(): World {
   const w: World = {
     version: 4,
-    revision: 9,
+    revision: 14,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,
@@ -449,3 +449,28 @@ it.each([1, 2, 3])(
     }
   },
 )
+
+it('D49 N45 · compares two immutable revisions and replays without inheriting orders, debt or totals', async () => {
+  const id=newSlot()
+  const w=createWorld({seed:'first-light'})
+  step(w,200)
+  await saveCheckpoint(id,w)
+  step(w,200)
+  await saveWorld(id,w)
+  await initArchive()
+  await archiveAction('compare:'+id+':1')
+  expect(archivePanel(id)).toContain('Choose Compare')
+  await archiveAction('compare:'+id+':2')
+  expect(archivePanel(id)).toContain('campaign-comparison')
+  const saved=await archiveAction('load:'+id+':1')
+  expect(saved?.world.tick).toBe(200)
+  expect(saved?.slot).not.toBe(id)
+  const replay=await archiveAction('replay:'+id+':2')
+  expect(replay?.world.seed).toBe('first-light')
+  expect(replay?.world.tick).toBe(0)
+  expect(replay?.slot).not.toBe(id)
+  expect(replay?.world.campaignTotals).toBeUndefined()
+  expect(replay?.world.economy).toBeUndefined()
+  expect((await loadWorld(id)).world.tick).toBe(400)
+  await archiveAction('clearComparison')
+})

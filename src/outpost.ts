@@ -1,4 +1,5 @@
 import { serviceRadius } from './data'
+import { delivered, departed } from './economicHistory'
 import { maxEnergy, unavailable, useEnergy } from './energy'
 import { travelUnit, walkingSeconds } from './gates'
 import { fieldCosts, fieldCourses, fieldUnlock, stationOf } from './military'
@@ -255,6 +256,7 @@ function returnSurplus(w: World, d: Entity, station: Entity, own: Entity[]) {
     const n = Math.min(returning(d, g), room(store, g))
     if (!n) continue
     store.inv[g] = (store.inv[g] ?? 0) + n
+    delivered(w, store, g, n)
     d.pouch![g]! -= n
     if (!d.pouch![g]) delete d.pouch![g]
   }
@@ -335,6 +337,7 @@ export function tickOutposts(w: World) {
       surplus[g][pool(source)] -= n
       if (!docked || !n) continue
       source.inv[g]! -= n
+      departed(w, source, g, n)
       d.pouch ??= {}
       d.pouch[g] = (d.pouch[g] ?? 0) + n
     }

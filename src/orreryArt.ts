@@ -1,7 +1,8 @@
 // The same inks identify a district, its shipping lane and its stars on the orrery.
 import { c, W, H, arc, glow, line, fill, poly, star, sin, cos, ta, ivory, gold } from './art'
 import { colors } from './data'
-import { districts, sites as keys, type Site } from './campaign'
+import { districts, sites as keys, previewSites, socketLayout, type Site } from './campaign'
+import { assemblyTicks } from './dispatch'
 import { effectivePriority } from './network'
 import type { Entity, Faction, Point, World } from './model'
 
@@ -182,8 +183,9 @@ export function tideMark(w: World, z: number, at: (p: Point) => Point, t: number
   c.restore()
 }
 
-export function districtSeal(key: Site, x: number, y: number, r: number, t: number, detailed: boolean) {
+export function districtSeal(key: Site, x: number, y: number, r: number, t: number, detailed: boolean, cold = false) {
   const color = tint[key]
+  if (cold) star(x + r, y - r, 6, colors.Ice)
   if (r < 9) {
     arc(x, y, 8, color, 1.5)
     return
@@ -205,7 +207,7 @@ export function districtSeal(key: Site, x: number, y: number, r: number, t: numb
   if (detailed) {
     c.font = '500 11px "IBM Plex Mono", monospace'
     c.textAlign = 'center'
-    const name = districts[key].name.toUpperCase()
+    const name = districts[key].name.toUpperCase() + (cold ? ' · COLD' : '')
     c.strokeStyle = ink
     c.lineWidth = 3.5
     c.lineJoin = 'round'
@@ -218,7 +220,7 @@ export function districtSeal(key: Site, x: number, y: number, r: number, t: numb
 
 // Keep the playable footprint and selection point on the original Temple.
 // A thin astronomical plate in the background makes room for the eight returns.
-export function orrery(f: Faction, base: Point, r: number, t: number) {
+export function orrery(f: Faction, base: Point, r: number, t: number, choice?: { batch: string; cycle: number }) {
   const w = f.work
   if (!w || (!w.blueprint && f.age < 2)) return
   const { wonAt } = w
@@ -241,12 +243,13 @@ export function orrery(f: Faction, base: Point, r: number, t: number) {
       star(cos(a) * r * 1.09, sin(a) * r * 1.09, 0.095 * r, ivory)
     }
   }
-  // Draw the two queues as opposite half circles for the Living Temple.
+  // Reserve one arc for every part, even while it waits for a chamber.
   w.cycle?.parts.forEach((part, i) => {
     if (part.stage !== 'assembly') return
-    const a = i * Math.PI - ta / 4
-    arc(0, 0, r * 1.52, ink, 4, a, a + Math.PI)
-    arc(0, 0, r * 1.52, tint[part.site], 2, a, a + (Math.PI * part.progress) / 600)
+    const span = ta / w.cycle!.parts.length
+    const a = i * span - ta / 4
+    arc(0, 0, r * 1.52, ink, 4, a, a + span)
+    arc(0, 0, r * 1.52, tint[part.site], 2, a, a + span * part.progress / assemblyTicks(w.cycle!.grand))
   })
   const gift = f.gift
   c.save()
@@ -298,25 +301,32 @@ export function orrery(f: Faction, base: Point, r: number, t: number) {
     arc(0, 0, radius, gold + '62')
     // Reserve two seats for each component so excess deliveries cannot visually
     // complete the diadem while the missing component is still being made.
-    const stars: (Site | undefined)[] = []
-    for (const key of w.installed) {
-      const i = keys.indexOf(key)
-      if (!stars[i]) stars[i] = key
-      else if (!stars[i + 4]) stars[i + 4] = key
-      else if (!stars[3]) stars[3] = key
-      else stars[7] = key
-    }
+    const stars = socketLayout(w, previewSites(w, choice))
     for (let i = 0; i < 8; i++) {
-      const key = stars[i],
+      const slot = stars.get(i), key = slot?.site,
         color = key ? tint[key] : '#a0907a'
       const size = Math.max(2, radius * 0.105)
       arc(0, 0, radius - 0.8 * size, color + (key ? 'bb' : '55'), 1.4, -0.26, 0.26)
-      if (key) {
+      if (key && !slot?.outline) {
         glow(radius, 0, size * 3.6, color, 0.85)
         arc(0, 0, radius, color, 1.3, -0.29, 0.29)
       }
       lozenge(radius, 0, size, color)
-      if (key) star(radius, 0, size, ivory)
+      if (key && !slot?.outline) star(radius, 0, size, ivory)
+      if (key && slot?.outline && r >= 24) {
+        c.save()
+        c.translate(radius + size * 2, 0)
+        const angle = t * 0.04 - ta / 4 + i * ta / 8
+        c.rotate(-angle)
+        c.textAlign = cos(angle) > 0 ? 'left' : 'right'
+        c.font = '500 10px "IBM Plex Mono", monospace'
+        c.strokeStyle = ink
+        c.lineWidth = 3
+        c.strokeText(districts[key].name, 0, 3)
+        c.fillStyle = color
+        c.fillText(districts[key].name, 0, 3)
+        c.restore()
+      }
       c.rotate(ta / 8)
     }
   }

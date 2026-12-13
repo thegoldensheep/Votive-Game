@@ -1,3 +1,4 @@
+import { interference } from './gates'
 import { formations, nextWave, ruinRank, ruinStats, wounded } from './encounters'
 import { expeditionForecast } from './expeditionForecast'
 import { energyFraction, unavailable } from './energy'
@@ -97,7 +98,8 @@ export function spellbook(w: World) {
     .map(
       (g, index) =>
         `<div class="between gate-control"><div><strong>Gate ${index + 1} · ${g.active ? 'Active' : g.enabled ? 'Dormant' : 'Off'}</strong>
-      <small>${coordinates(g.entrance)} → ${coordinates(g.exit)}</small></div>
+      <small>${coordinates(g.entrance)} → ${coordinates(g.exit)}</small>
+      <small>${g.active ? 'Paying' : 'Idle · when active'} ${1 + (index === 0 ? interference(f,w.tick) : 0)} mana/s${index === 0 && interference(f,w.tick) ? ' · Interference' : ''}</small></div>
       <div class="row">${btn('Locate', 'locateGate', { index })}${btn(g.enabled ? 'Deactivate' : 'Activate', 'toggleGate', { index })}
       ${f.gift === 'gates' ? btn(redirectSpent(f) ? 'Redirect next cycle' : 'Redirect exit', 'aim',
         { type: 'spell', spell: 'gate', redirect: index }, '', redirectSpent(f)) : ''}
@@ -305,6 +307,8 @@ export function aimPanel(w: World, aim: Aim) {
         ? entrance ? 'Choose the entrance.' : 'Choose the one-way exit.'
         : aim.target ? w.entities[aim.target].name : spells[spell].description
   return `<div class="aim glass"><strong>${spell ? spells[spell].name : 'Set patrol route'}</strong>
-    <small>${esc(desc)}</small>${issue ? '<small class="warn">' + esc(issue) + '</small>' : ''}
+    <small>${esc(desc)}</small>
+    ${spell === 'gate' ? '<small>1 mana/s while active' + (interference(w.factions.p, w.tick) ? ' · Interference adds 1 mana/s to the first gate' : '') + '</small>' : ''}
+    ${issue ? '<small class="warn">' + esc(issue) + '</small>' : ''}
     <div class="row">${btn('Cancel', 'cancelAim')}${btn(entrance ? 'Set entrance' : 'Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
 }

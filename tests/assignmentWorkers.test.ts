@@ -1,5 +1,6 @@
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { expect, it } from 'vitest'
+import { activity } from '../src/economicHistory'
 import { constructionCrew } from '../src/economy'
 import { live, spawn, type AssignmentAction, type Entity, type World } from '../src/model'
 import { outputLimit, total } from '../src/production'
@@ -81,6 +82,8 @@ it('clears blocked output before mining and avoids mining more than the named pl
   box.inv = {}
   until(w, () => !!dot.inv.Fe)
   expect(dot.assignment?.activeActionId).toBe(haul.id)
+  expect(activity(w, plant, 'Fe').departed).toBe(dot.inv.Fe)
+  expect(activity(w, box, 'Fe').delivered).toBe(0)
   step(w, 850)
   expect(box.inv.Fe).toBeGreaterThanOrEqual(outputLimit)
   expect(ore.stock).toBeLessThan(initial)
@@ -142,6 +145,7 @@ it('reserves a source once across workers and rechecks both ends before pickup',
   expect(plant.inv.Fe).toBe(1)
   expect(dot.inv).toEqual({})
   expect(box.inv).toEqual({})
+  expect(activity(w, plant, 'Fe').departed).toBe(0)
 })
 
 it('does not turn a supply trip into unauthorized construction or follow it into another upgrade', () => {

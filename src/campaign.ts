@@ -1,10 +1,14 @@
-import { offers, rotateBoard, suppliers, supplierBlocker, validTrade, type TradeState, type Supplier } from './trade'
+import { totals as campaignTotals } from './campaignHistory'
+import { delivered, departed, consumed, payAssembly } from './economicHistory'
+import { allowance, contracts, offers, principal, rotateBoard, suppliers, supplierBlocker, validTerms,
+  validTrade, type TradeState, type Supplier, type TradeTerms } from './trade'
+import { advanceImports, beginImport, validImports } from './imports'
 export { offers, contracts, migrateTrade9 } from './trade'
 import { dist, live, log, type Cost, type Entity, type Good, type Task as WorkerTask, type World } from './model'
 import { collectible, refreshPledges, available, contents, room, spendStock, total } from './production'
 import { travelUnit, walkingSeconds } from './gates'
 import { effectiveTide } from './tides'
-import { assemblyRate, castCrew, patrolForecast, pressRate, pressTicks, restedCourier, returnSpeed } from './dispatch'
+import { assemblyRate, assemblyTicks, castCrew, chamberOrder, patrolForecast, pressRate, pressTicks, restedCourier, returnSpeed, type CrewPicks } from './dispatch'
 export { returnSpeed } from './dispatch'
 import { earnAP, workAP } from './growth'
 import { shipmentClaims } from './logistics'
@@ -52,6 +56,7 @@ type Tide = { site: Site; kind: (typeof hazards)[number]; start: number; end: nu
 type District = { id: string; open: boolean; cold?: boolean; committed?: boolean }
 type Task = 'offer' | 'survey' | 'peace' | 'expedition' | 'contract' | 'supplier' | 'ward' | 'salvage' | 'stage' | 'scout'
 export type Mission = {
+  protectedCycle?: number
   site: Site
   kind: Task
   cost: Cost
@@ -60,6 +65,8 @@ export type Mission = {
   duration: number
   deadline?: number
   ticket?: number
+  terms?: TradeTerms
+  legacyContract?: true
   supplier?: Supplier
   reward?: Cost
   vow?: boolean
@@ -73,6 +80,8 @@ export type Mission = {
   forecastEnd?: number
 }
 export type Part = {
+  timing?: PartTiming
+  socket?: number
   site: Site
   stage: 'supply' | 'press' | 'return' | 'assembly' | 'installed'
   crew: string[]
@@ -82,7 +91,29 @@ export type Part = {
   swift?: boolean
   cost: Cost
 }
+type PartTiming = {
+  paid?: number
+  pressed?: number
+  arrived?: number
+  installed?: number
+  shortages: Cost
+  rests: number
+  restTicks: number
+  resting?: boolean
+  blockedTicks: number
+}
+export type CastReport = {
+  index: number
+  start: number
+  end: number
+  grand: boolean
+  test: boolean
+  intervention?: Site
+  crosswind?: Site
+  parts: Pick<Part, 'site' | 'cost' | 'stage' | 'timing'>[]
+}
 type Cycle = {
+  grand?: true
   start: number
   parts: Part[]
   strain: Site
@@ -117,6 +148,11 @@ export type GreatWork = TradeState & {
   expires: number
   pressPass?: boolean
   scouted?: Site
+  sockets?: number[]
+  recovery?: { index: number; until?: number }
+  missedCycles?: number
+  grandAttempts?: number
+  reports?: CastReport[]
 }
 export function initWork(w: World, legacy = false) {
   const f = w.factions.p
@@ -217,7 +253,8 @@ function release(w: World, order: Mission | Part) {
   }
   order.crew = []
 }
-function debit(inv: Cost, cost: Cost) {
+function debit(w:World, inv: Cost, cost: Cost) {
+  for (const g of contents(cost)) consumed(w,g,cost[g]!)
   for (const g of contents(cost)) inv[g] = (inv[g] ?? 0) - cost[g]!
 }
 const isSite = (key: unknown): key is Site => typeof key === 'string' && Object.hasOwn(districts, key)
@@ -227,14 +264,98 @@ export function strain(a: GreatWork) {
 }
 // Two sockets per district plus two flexible sockets. Never consume a
 // shipment that cannot fit, even on a retry after a partially successful cast.
+export function fitsSockets(a: GreatWork, batch: readonly Site[]) {
+  return a.installed.length + batch.length <= 8 && new Set(batch).size === batch.length &&
+    batch.every(isSite) && sites.reduce((n, s) =>
+      n + Math.max(0, countParts(a, s) + Number(batch.includes(s)) - 2), 0) <= 2
+}
 export function castingOptions(a: GreatWork): Site[][] {
-  const flexible = 2 - sites.reduce((n, s) => n + Math.max(0, countParts(a, s) - 2), 0)
-  const fits = (batch: Site[]) => batch.filter((s) => countParts(a, s) >= 2).length <= flexible
+  const fits = (batch: Site[]) => fitsSockets(a, batch)
   const pairs = sites.map((skip) => sites.filter((s) => s !== skip)).filter(fits)
   return pairs.length ? pairs : sites.map((site) => [site]).filter(fits)
 }
 export function forecastCost(w: World, site: Site): Cost {
   return w.factions.p.work!.sites[site].cold ? { Ice: 1 } : { ...districts[site].recipe }
+}
+export const localCrystal = { exchange: 'Lime', reliquary: 'Purple', crucible: 'Orange' } as const
+export function grandCost(site: Site): Cost {
+  const price: Cost = { ...districts[site].recipe }
+  price[localCrystal[site]]!++
+  return price
+}
+function socketFor(taken: number[], site: Site) {
+  const i = sites.indexOf(site)
+  return [i, i + 4, 3, 7].find(slot => !taken.includes(slot))!
+}
+function occupiedSockets(a: GreatWork) {
+  if (a.sockets) return [...a.sockets]
+  const taken: number[] = []
+  for (const site of a.installed) taken.push(socketFor(taken, site))
+  return taken
+}
+// Map and panel share the same reservation order even when a later part arrives first.
+export function socketLayout(a: GreatWork, preview: readonly Site[] = []) {
+  const occupied = occupiedSockets(a)
+  const result = new Map<number, { site: Site; outline: boolean }>()
+  occupied.forEach((slot, i) => result.set(slot, { site: a.installed[i], outline: false }))
+  if (!a.synced) return result
+  const pending = a.cycle ? a.cycle.parts.filter(p => p.stage !== 'installed') :
+    fitsSockets(a, preview) ? preview.map(site => ({ site, socket: undefined })) : []
+  for (const { site, socket } of pending) {
+    const slot = socket ?? socketFor(occupied, site)
+    occupied.push(slot)
+    result.set(slot, { site, outline: true })
+  }
+  return result
+}
+export function previewSites(a: GreatWork, choice?: { batch: string; cycle: number }) {
+  const selected = choice?.cycle === a.cycleIndex ? choice.batch : undefined
+  if (!selected) return []
+  return [...castingOptions(a), [...sites]].find(batch => batch.join('-') === selected) ?? []
+}
+export function grandProposal(w: World, picks: CrewPicks = {}) {
+  const a = w.factions.p.work!
+  const crew = castCrew(w, [...sites], picks)
+  if (!crew) return
+  return {
+    op: 'grand' as const, cycle: a.cycleIndex, doctrine: a.doctrine, pass: !!a.pressPass,
+    sites: [...sites], targets: sites.map(s => a.sites[s].id), bills: sites.map(grandCost),
+    crew: Object.fromEntries(sites.map((s, i) => [s, crew.workers[i].dot.id])),
+  }
+}
+function exactCost(bill: Cost, expected: Cost) {
+  return !!bill && typeof bill === 'object' && !Array.isArray(bill) &&
+    Object.keys(bill).length === Object.keys(expected).length &&
+    contents(expected).every(g => bill[g] === expected[g])
+}
+export function grandIssue(w: World, proposal?: Record<string, any>): string {
+  const a = w.factions.p.work!
+  if (!a.synced || !a.doctrine) return 'Synchronize and choose a doctrine first'
+  if (a.wonAt || a.cycle || !fitsSockets(a, sites)) return 'Three matching sockets are required'
+  if ((a.recovery?.until ?? 0) > w.tick) return 'Protected restaging in progress'
+  if (!proposal) return 'Choose three free operators'
+  if (proposal.cycle !== a.cycleIndex || proposal.doctrine !== a.doctrine || proposal.pass !== !!a.pressPass)
+    return 'The cycle, doctrine or machinery changed. Review the forecast.'
+  if (![proposal.sites, proposal.targets, proposal.bills].every(list => Array.isArray(list) && list.length === 3))
+    return 'Review the three districts and bills'
+  const claims = shipmentClaims(w, live(w, 'p'))
+  for (const [i, site] of sites.entries()) {
+    const b = destination(w, site), name = districts[site].name, cost = grandCost(site)
+    if (proposal.sites[i] !== site || proposal.targets[i] !== b.id || !exactCost(proposal.bills[i], cost))
+      return name + ' or its price has changed'
+    if (!a.sites[site].open || a.jobs.some(j => j.site === site)) return name + ' is unavailable'
+    if (a.sites[site].cold) return 'Reheat the cold part at ' + name + ' first'
+    if (guarded(w, site)) return 'Guardian blocks the ' + name
+    for (const g of contents(cost)) {
+      const short = cost[g]! + claims.outgoing(b, g) - (b.inv[g] ?? 0)
+      if (short > 0) return name + ' needs ' + short + ' more uncommitted ' + goods[g]
+    }
+  }
+  const free = new Set(readyCrew(w).map(d => d.id))
+  if (!proposal.crew || typeof proposal.crew !== 'object' || Array.isArray(proposal.crew) ||
+      Object.keys(proposal.crew).length !== 3 || !sites.every(s => free.delete(proposal.crew[s])))
+    return 'Choose three distinct free operators with empty cargo'
+  return ''
 }
 // Reserve the sockets of components currently abroad when offering future charts.
 export function scoutable(a: GreatWork, site: Site) {
@@ -304,6 +425,33 @@ export function siteChangeIssue(w: World, site: Site, target?: Entity) {
     return 'Finish using deliveries at this site first'
   return ''
 }
+// The payment preview releases only the shortfall at the named store.
+// Rebuild prior pledges on a private copy before testing the full price.
+export function wardRelease(w: World, id: string) {
+  const b=w.entities[id]
+  if (!b?.keep || b.frontier || !b.built || b.dead || b.owner!=='p' ||
+      !['temple','storehouse'].includes(b.type)) return
+  const after={...b.keep}
+  const before={...b.keep}
+  const quote:Cost={}
+  for (const g of ['Ice','Cu'] as const) {
+    const short=Math.max(0,2-live(w,'p').reduce((n,e)=>n+available(e,g),0))
+    if (!short) continue
+    const floor=before[g]??0
+    const next=Math.min(floor,b.inv[g]??0)-short
+    if(next<0) return
+    quote[g]=floor-next
+    if(next===0) delete after[g]
+    else after[g]=next
+  }
+  if(!total(quote)) return
+  const test=structuredClone(w)
+  test.entities[id].keep=after
+  refreshPledges(test)
+  if(!spendStock(test,{Ice:2,Cu:2})) return
+  return {id,before,after,quote}
+}
+
 export function cmdWork(w: World, p: Record<string, any>): string {
   const f = w.factions.p,
     a = f.work!,
@@ -320,7 +468,13 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     extra: Partial<Mission> = {},
   ) {
     if (busy(s)) return 'This district is already committed'
-    const crew = readyCrew(w, army).slice(0, count)
+    const free = readyCrew(w, army)
+    let crew = free.slice(0, count)
+    if ((kind==='survey'||kind==='offer') && p.crew!==undefined) {
+      if (!Array.isArray(p.crew)||p.crew.length!==count||new Set(p.crew).size!==count||
+          !p.crew.every((id:unknown)=>free.some(d=>d.id===id))) return 'Review the available crew again'
+      crew=p.crew.map((id:string)=>w.entities[id])
+    }
     if (crew.length < count)
       return army
         ? 'Recall and seat ' + count + ' available soldiers'
@@ -342,6 +496,7 @@ export function cmdWork(w: World, p: Record<string, any>): string {
   }
   if (op === 'relieve' && isSite(site)) {
     const task = a.jobs.find((j) => j.site === site) ?? a.cycle?.parts.find((pt) => pt.site === site)
+    if (task && 'protectedCycle' in task && task.protectedCycle !== undefined) return 'This restaging pass is for the original courier'
     if (!task || !task.crew.length || ('stage' in task && task.stage === 'return'))
       return 'This crew cannot transfer its work'
     const index = task.crew.indexOf(p.actor)
@@ -368,6 +523,20 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     return op === 'offer' ? start('exchange', op, { Fe: 4 }, 0) : start('reliquary', op, {}, 45, 2)
   }
   if (!a.blueprint) return 'Complete the First Offering'
+  if (op === 'favor') {
+    const j = a.jobs.find(j => j.kind === 'contract')
+    if (!j?.terms || j.ticket !== p.ticket || j.terms.slot !== p.index || j.deadline !== p.deadline)
+      return 'Choose the current contract and deadline'
+    const saved = j.ticket === a.offerIndex ? a.accepted?.[j.terms.slot] : undefined
+    if (!a.favor || j.vow || j.terms.extended || saved?.spent || w.tick > j.deadline!)
+      return 'A favor can only extend a live ordinary contract once'
+    j.deadline! += allowance
+    j.terms.extended = true
+    if (saved) saved.spent = true
+    delete a.favor
+    record(w, 'Temple favor · ' + j.terms.name + ' extended by 20s', j.site)
+    return ''
+  }
   if (op === 'contract') {
     if (![0, 1].includes(p.index) || (p.ticket !== undefined && p.ticket !== a.offerIndex))
       return 'Choose a current contract'
@@ -388,12 +557,18 @@ export function cmdWork(w: World, p: Record<string, any>): string {
         service: c.service,
         lots: c.service === 'relay' ? 3 : undefined,
         ticket: a.offerIndex,
+        terms: { name: c.name, slot: index, start: c.start, bonus: c.bonus },
         deadline,
         reward: c.reward,
         vow: !!p.vow,
       },
     )
-    if (!error) (a.quoteStarts ??= {})[index] ??= w.tick
+    if (!error) {
+      ;(a.quoteStarts ??= {})[index] ??= w.tick
+      ;(a.accepted ??= {})[index] ??= {
+        name: c.name, site: c.site, serviceSeconds: c.serviceSeconds, bonus: c.bonus,
+      }
+    }
     return error
   }
   if (op === 'salvage') return start('reliquary', 'salvage', {}, 75, 2, false, { reward: { Fe: 4, Cu: 1 } })
@@ -446,7 +621,20 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     }
     if (t.suppressedUntil !== undefined) return 'Already suppressed once this tide'
     if (p.early === true && w.tick >= t.start) return 'Full protection requires an early ward'
-    if (!spendStock(w, { Ice: 2, Cu: 2 })) return 'Need 2 Pure Ice and 2 copper'
+    if (p.release !== undefined) {
+      const release=typeof p.release?.id==='string' && wardRelease(w,p.release.id)
+      if (!release || p.forecast!==t.start || p.early!==(w.tick<t.start) ||
+          JSON.stringify(release)!==JSON.stringify(p.release)) return 'Review protected ward stock again'
+      const store=w.entities[release.id]
+      store.keep=release.after
+      refreshPledges(w)
+      if (!spendStock(w,{Ice:2,Cu:2})) {
+        store.keep=release.before
+        refreshPledges(w)
+        return 'Ward payment changed'
+      }
+      log(w,store.name+' · Ward paid · Keep now '+(release.after.Ice??0)+' Ice, '+(release.after.Cu??0)+' copper',store.id)
+    } else if (!spendStock(w, { Ice: 2, Cu: 2 })) return 'Need 2 Pure Ice and 2 copper'
     if (w.tick < t.start) t.warded = true
     else t.suppressedUntil = Math.min(t.end, w.tick + 300)
     clearObsoleteOrders(w, a)
@@ -462,9 +650,24 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     return start(site, 'scout', {}, 35, 2, true)
   }
   if (op === 'stage' && isSite(site) && a.sites[site].open) {
-    const cost = forecastCost(w, site)
+    if (p.grand && (!a.synced || !a.doctrine || a.sites[site].cold || !fitsSockets(a, sites)))
+      return 'A Grand Cast requires a warm press and three matching sockets'
+    const cost = p.grand ? grandCost(site) : forecastCost(w, site)
     if (!total(need(destination(w, site).inv, cost))) return 'Already supplied'
     return start(site, 'stage', cost, 0)
+  }
+  if (op === 'restage' && isSite(site)) {
+    const miss = a.recovery
+    if (a.cycle || !miss || miss.index !== p.cycle || miss.until !== undefined)
+      return 'No unused restaging window for that cycle'
+    if (!a.sites[site].cold || (destination(w, site).inv.Ice ?? 0) >= 1)
+      return 'Choose a cold district that needs Ice'
+    const issue = start(site, 'stage', { Ice: 1 }, 0, 1, false, { protectedCycle: miss.index })
+    if (issue) return issue
+    miss.until = w.tick + 600
+    campaignTotals(w).recoveryTicks += 600
+    record(w, 'Protected restaging · one Ice courier · casting paused 30s', site)
+    return ''
   }
   if (
     op === 'doctrine' &&
@@ -478,11 +681,16 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     record(w, 'Convergence · ' + doctrines[a.doctrine!][0])
     return ''
   }
-  if (op === 'cycle') {
+  if (op === 'cycle' || op === 'grand') {
+    const grand = op === 'grand'
     if (a.cycle || a.wonAt) return 'Cycle unavailable'
+    if ((a.recovery?.until ?? 0) > w.tick) return 'Protected restaging in progress'
     if (!sites.every((s) => a.sites[s].open)) return 'Connect all three districts'
     if (a.synced && !a.doctrine) return 'Choose a doctrine'
-    if (
+    if (grand) {
+      const issue = grandIssue(w, p)
+      if (issue) return issue
+    } else if (
       !Array.isArray(p.sites) ||
       !castingOptions(a).some((batch) => batch.length === p.sites.length && batch.every((s) => p.sites.includes(s)))
     )
@@ -491,24 +699,35 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     const plan = castCrew(w, p.sites, p.crew)
     if (!plan) return 'Choose a different free worker with empty cargo for each press'
     const slow = strain(a)
+    const slots = socketLayout(a, p.sites)
     const parts: Part[] = p.sites.map((s: Site, i: number) => ({
       site: s,
+      socket: [...slots].find(([, slot]) => slot.outline && slot.site === s)?.[0],
       crew: occupy(s, [plan.workers[i].dot]),
-      cost: forecastCost(w, s),
+      cost: grand ? grandCost(s) : forecastCost(w, s),
       progress: 0,
-      stage: 'supply',
+      stage: grand ? 'press' : 'supply',
+      timing: { ...emptyTiming(), paid: grand ? w.tick : undefined },
       reheating: !!a.sites[s].cold,
       duration: pressTicks(a, s),
     }))
+    if (grand) {
+      for (const part of parts) {
+        endDistrictTrips(w, part.site)
+        debit(w,destination(w, part.site).inv, part.cost)
+      }
+      a.grandAttempts = (a.grandAttempts ?? 0) + 1
+    }
     if (a.pressPass && parts.some((part) => part.site === slow && !part.reheating)) {
       delete a.pressPass
       record(w, 'Restored machinery · strain bypassed', slow)
     }
-    a.cycle = { start: w.tick, parts, strain: slow, vow: !!p.vow }
+    delete a.recovery
+    a.cycle = { start: w.tick, parts, strain: slow, vow: !!p.vow, grand: grand || undefined }
     a.cycleIndex++
     record(
       w,
-      (a.synced ? 'Casting' : 'Synchronization') + ' · ' + parts.map((part) => districts[part.site].name).join(' + '),
+      (grand ? 'Grand Cast paid' : a.synced ? 'Casting' : 'Synchronization') + ' · ' + parts.map((part) => districts[part.site].name).join(' + '),
     )
     return ''
   }
@@ -519,9 +738,12 @@ export function cmdWork(w: World, p: Record<string, any>): string {
     if (a.doctrine === 'forge') {
       const inv = destination(w, site).inv
       if (part.duration !== 1100 || !['press', 'supply'].includes(part.stage)) return 'Select the strained press'
-      if ((inv.Ice ?? 0) < 2 + (part.stage === 'supply' ? (part.cost.Ice ?? 0) : 0))
+      const claimed = shipmentClaims(w, live(w, 'p')).outgoing(destination(w, site), 'Ice')
+      if ((inv.Ice ?? 0) < claimed + 2 + (part.stage === 'supply' ? (part.cost.Ice ?? 0) : 0))
         return 'Stage two extra Ice at this district'
       inv.Ice! -= 2
+      consumed(w,'Ice',2)
+      campaignTotals(w).ice+=2
       part.duration = 800
     }
     if (a.doctrine === 'temple') {
@@ -540,7 +762,7 @@ export function cmdWork(w: World, p: Record<string, any>): string {
 function connect(w: World, s: Site) {
   const a = w.factions.p.work!
   a.sites[s].open = true
-  if (s === 'exchange' || a.suppliers?.astral) delete a.quoteStarts
+  if (!a.accepted && (s === 'exchange' || a.suppliers?.astral)) delete a.quoteStarts
   record(w, districts[s].name + ' connected', s)
 }
 export function activeTide(w: World) {
@@ -635,6 +857,7 @@ export function driveDistrict(
     d.status = 'Fetching ' + goods[g] + ' for ' + name
     if (!dock(w, d, from)) return
     from.inv[g]! -= n
+    departed(w, from, g, n)
     d.inv[g] = (d.inv[g] ?? 0) + n
     t.quantity = n
     delete t.source
@@ -645,6 +868,7 @@ export function driveDistrict(
   if (!n) return done('Shipment unavailable')
   d.status = 'Delivering ' + goods[g] + ' to ' + name
   if (!dock(w, d, request.target)) return
+  delivered(w,request.target,g,n)
   const stock = request.target.inv
   stock[g] = (stock[g] ?? 0) + n
   d.inv[g]! -= n
@@ -664,7 +888,10 @@ function supply(w: World, o: Part | Mission) {
   const site = destination(w, o.site),
     d = w.entities[o.crew[0]]
   if (d.rest !== undefined) return false
-  if (guarded(w, o.site) && d.dotType !== 'military') {
+  const miss = w.factions.p.work?.recovery
+  const protectedTrip = 'kind' in o && o.kind === 'stage' && miss && miss.index === o.protectedCycle &&
+    (miss.until ?? 0) >= w.tick
+  if (guarded(w, o.site) && d.dotType !== 'military' && !protectedTrip) {
     d.status = 'Route blocked by guardian'
     return false
   }
@@ -677,9 +904,11 @@ function supply(w: World, o: Part | Mission) {
       return false
     }
     site.inv[cargo] = (site.inv[cargo] ?? 0) + d.inv[cargo]!
+    delivered(w,site,cargo,d.inv[cargo]!)
     delete d.inv[cargo]
     earnAP(d, 'delivery')
-    return false
+    // A zero-service recovery order can finish on the final protected tick.
+    return !!protectedTrip && !total(need(site.inv, o.cost))
   }
   if (total(missing)) {
     const shipments = shipmentClaims(w, live(w, 'p'))
@@ -693,6 +922,7 @@ function supply(w: World, o: Part | Mission) {
       if (travel(w, d, b, 'Collecting ' + goods[g] + ' at ' + b.name)) {
         const n = Math.min(amount, (priority ? collectible : available)(b, g), capacity(w, d))
         b.inv[g]! -= n
+        departed(w, b, g, n)
         d.inv[g] = n
       }
       return false
@@ -710,6 +940,7 @@ function supply(w: World, o: Part | Mission) {
 function honor(w: World) {
   const a = w.factions.p.work!
   a.vows++
+  a.favor = true
   record(w, 'Vow fulfilled · Star ' + a.vows)
 }
 function advanceJobs(w: World, a: GreatWork) {
@@ -750,7 +981,7 @@ function advanceJobs(w: World, a: GreatWork) {
         j.progress += fast ? 1.25 : 1
       }
       if (j.progress < j.duration) continue
-      if (j.kind !== 'stage') debit(site.inv, j.cost)
+      if (j.kind !== 'stage') debit(w,site.inv, j.cost)
       if (j.service === 'relay' && j.lots! > 1) {
         j.lots = j.lots! - 1
         j.progress = 0
@@ -771,17 +1002,25 @@ function advanceJobs(w: World, a: GreatWork) {
         const key = j.supplier!
         const partner = suppliers[key]
         ;(a.suppliers ??= {})[key] = true
-        delete a.quoteStarts
+        if (!a.accepted) delete a.quoteStarts
         record(w, partner.name + ' · ' + partner.good + ' contracts unlocked', j.site)
       }
       if (j.kind === 'contract') {
+        campaignTotals(w).contracts++
         if (j.site === 'exchange' && a.sites.exchange.open)
           a.exchangeContracts = (a.exchangeContracts ?? 0) + 1
+        a.lastExport = principal(j.cost)
+        if (j.terms?.extended && w.tick > j.deadline! - allowance)
+          record(w, 'Temple favor saved ' + j.terms.name + ' · ' + priceTag(j.reward!), j.site)
         // Timed rotation may have already retired the accepted board.
         if (j.ticket === a.offerIndex) rotateBoard(a, w.tick)
       }
       if (!['stage', 'ward', 'scout', 'supplier'].includes(j.kind)) a.completed++
-      if (j.reward) for (const g of contents(j.reward)) a.rewards[g] = (a.rewards[g] ?? 0) + j.reward[g]!
+      const quote = j.terms && contracts.find(c => c.name === j.terms!.name)
+      if (quote?.supplier) beginImport(w, j)
+      else if (j.reward && (j.kind !== 'contract' || j.legacyContract || quote)) {
+        for (const g of contents(j.reward)) a.rewards[g] = (a.rewards[g] ?? 0) + j.reward[g]!
+      }
       if (j.vow) honor(w)
       if (j.kind === 'stage' || j.kind === 'contract' || j.kind === 'salvage')
         record(
@@ -800,6 +1039,7 @@ function advanceJobs(w: World, a: GreatWork) {
         const n = Math.min(room(b, g), a.rewards[g]!)
         if (n) {
           b.inv[g] = (b.inv[g] ?? 0) + n
+          delivered(w,b,g,n)
           a.rewards[g]! -= n
         }
         if (!a.rewards[g]) delete a.rewards[g]
@@ -808,7 +1048,10 @@ function advanceJobs(w: World, a: GreatWork) {
 }
 
 export function won(a: GreatWork) {
-  return a.installed.length >= 8 && sites.every((s) => countParts(a, s) >= 2)
+  return a.installed.length === 8 && sites.every((s) => countParts(a, s) >= 2)
+}
+function emptyTiming(): PartTiming {
+  return { shortages: {}, rests: 0, restTicks: 0, blockedTicks: 0 }
 }
 function advanceCycle(w: World, a: GreatWork, c: Cycle) {
   const f = w.factions.p,
@@ -833,25 +1076,43 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
     if (p.stage === 'installed' || p.stage === 'assembly') continue
     const d = w.entities[p.crew[0]],
       target = destination(w, p.site)
-    if (d.rest !== undefined) continue
+    const timing = p.timing ??= emptyTiming()
+    if (p.stage === 'supply') {
+      const missing = need(target.inv, p.cost)
+      for (const g of contents(missing))
+        timing.shortages[g] = Math.max(timing.shortages[g] ?? 0, missing[g]!)
+      if (guarded(w, p.site)) timing.blockedTicks++
+    }
+    if (d.rest !== undefined) {
+      if (!timing.resting) timing.rests++
+      timing.resting = true
+      timing.restTicks++
+      continue
+    }
+    delete timing.resting
     if (p.stage === 'supply') {
       if (!supply(w, p)) continue
       endDistrictTrips(w, p.site)
-      debit(target.inv, p.cost)
+      debit(w,target.inv, p.cost)
       delete a.sites[p.site].cold
+      timing.paid = w.tick
       p.stage = 'press'
     }
     if (p.stage === 'press') {
       if (!travel(w, d, target, 'Casting ' + districts[p.site].component)) continue
       const t = activeTide(w)
       if (t?.site === p.site && t.kind === 'Thermal surge' && !(a.doctrine === 'forge' && c.intervention === p.site)) {
-        if (w.tick % 2) continue
+        if (w.tick % 2) {
+          timing.blockedTicks++
+          continue
+        }
       }
       workAP(d, 'build')
       p.progress = Math.round((p.progress + pressRate(w, d, p.site)) * 20) / 20
       if (p.progress < p.duration) continue
       p.progress = 0
       p.stage = 'return'
+      timing.pressed = w.tick
       if (restedCourier(w, d)) p.swift = true
       log(w, d.name + ' returning with ' + districts[p.site].component, d.id, 'work')
     }
@@ -859,12 +1120,14 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
       const speed = returnSpeed(a, p.site)
       if (!travel(w, d, home, 'Returning · ' + districts[p.site].component, speed)) continue
       p.stage = 'assembly'
+      timing.arrived = w.tick
       if (a.scouted === p.site) delete a.scouted
       release(w, p)
+      record(w, (a.synced ? 'Arrived · ' : 'Test returned · ') + districts[p.site].component + ' · courier released', p.site)
     }
   }
   // Preserve chamber occupancy even if the second part in the list arrived first.
-  const queue = c.parts.filter((p) => p.stage === 'assembly').sort((x, y) => y.progress - x.progress)
+  const queue = chamberOrder(c.parts).slice(0, 2)
   for (const [i, p] of queue.entries()) {
     if (i) {
       if (
@@ -875,12 +1138,16 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
         f.charge < 0.05
       )
         break
-      f.charge = Math.round((f.charge - 0.05) * 40) / 40
+      payAssembly(w)
+      f.charge = Math.round((f.charge - 0.05) * 80) / 80
     }
     p.progress = Math.round((p.progress + (i ? 1 : assemblyRate(w))) * 20) / 20
-    if (p.progress < 600) continue
+    if (p.progress < assemblyTicks(c.grand)) continue
     p.stage = 'installed'
+    ;(p.timing ??= emptyTiming()).installed = w.tick
     if (a.synced) {
+      a.sockets ??= occupiedSockets(a)
+      a.sockets.push(p.socket ?? socketFor(a.sockets, p.site))
       a.installed.push(p.site)
       clearObsoleteOrders(w, a)
     }
@@ -888,7 +1155,24 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
   }
   const success = c.parts.every((p) => p.stage === 'installed')
   if (!success && w.tick < c.start + 2400) return
+  const summary=campaignTotals(w)
+  for(const p of c.parts) {
+    if(p.stage!=='installed') summary.missed++
+    summary.crewTicks+=(p.timing?.arrived??w.tick)-c.start
+    if(p.stage==='supply') continue
+    summary.ice+=p.cost.Ice??0
+    summary.crystals+=(p.cost.Lime??0)+(p.cost.Orange??0)+(p.cost.Purple??0)
+  }
+  const reports = a.reports ??= []
+  reports.unshift({
+    index: a.cycleIndex, start: c.start, end: w.tick, grand: !!c.grand, test: !a.synced,
+    intervention: c.intervention, crosswind: c.crosswind,
+    parts: c.parts.map(({ site, stage, cost, timing }) => ({ site, stage, cost, timing })),
+  })
+  reports.length = Math.min(8, reports.length)
   if (!success) {
+    a.missedCycles = (a.missedCycles ?? 0) + 1
+    a.recovery = { index: a.cycleIndex }
     for (const p of c.parts) {
       if (p.stage !== 'supply' && (!a.synced || p.stage !== 'installed')) a.sites[p.site].cold = true
       release(w, p)
@@ -904,6 +1188,7 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
     if (c.vow && !c.usedGod) honor(w)
     if (!a.synced) {
       a.synced = true
+      ;(w.milestones ??= {}).sync = w.tick
       record(w, 'Age III · Convergence. Choose a final doctrine.')
     }
   }
@@ -914,6 +1199,7 @@ function advanceCycle(w: World, a: GreatWork, c: Cycle) {
   delete a.cycle
   if (won(a)) {
     a.wonAt = w.tick
+    ;(w.milestones ??= {}).victory = w.tick
     delete a.tide
     clearObsoleteOrders(w, a)
     record(w, 'The Great Work is complete · Your civilization endures.')
@@ -955,9 +1241,13 @@ export function tickWork(w: World) {
   if (a.blueprint && w.tick >= a.expires) rotateBoard(a, w.tick)
   updateTide(w, a)
   if (a.jobs.some((j) => j.kind === 'ward' && !currentPatrol(j, a.tide, w.tick))) clearObsoleteOrders(w, a)
+  if (a.imports?.length) advanceImports(w, a)
   if (a.jobs.length || total(a.rewards)) {
     advanceJobs(w, a)
     refreshPledges(w)
+  }
+  if (a.recovery?.until === w.tick) {
+    for (const job of a.jobs) if (job.protectedCycle === a.recovery.index) delete job.protectedCycle
   }
   if (a.cycle) advanceCycle(w, a, a.cycle)
 }
@@ -973,6 +1263,20 @@ export function validWork(w: World) {
     typeof v === 'object' &&
     !Array.isArray(v) &&
     Object.entries(v).every(([g, n]) => Object.hasOwn(goods, g) && g !== 'N' && natural(n))
+  function validTiming(t: PartTiming | undefined, start: number, end: number) {
+    if (t === undefined) return true // Older casts have no observations before migration.
+    if (!t || !cost(t.shortages) || !flag(t.resting) ||
+        ![t.rests, t.restTicks, t.blockedTicks].every(n => natural(n) && n <= end - start) ||
+        t.rests > t.restTicks) return false
+    let previous = start
+    for (const tick of [t.paid, t.pressed, t.arrived, t.installed]) {
+      if (tick === undefined) continue
+      if (!natural(tick) || tick < previous || tick > end) return false
+      previous = tick
+    }
+    return true
+  }
+  const stages = ['supply', 'press', 'return', 'assembly', 'installed']
   if (
     !a ||
     !flag(a.pressPass) ||
@@ -1010,6 +1314,23 @@ export function validWork(w: World) {
     a.installed.length > 8 ||
     sites.reduce((n, s) => n + Math.max(0, countParts(a, s) - 2), 0) > 2 ||
     !a.installed.every(isSite) ||
+    (a.sockets !== undefined && (!Array.isArray(a.sockets) || a.sockets.length !== a.installed.length ||
+      new Set(a.sockets).size !== a.sockets.length || !a.sockets.every((slot, i) =>
+        natural(slot) && slot < 8 && (slot % 4 === 3 || sites[slot % 4] === a.installed[i])))) ||
+    ![a.grandAttempts, a.missedCycles].every(n => n === undefined || (natural(n) && n <= a.cycleIndex)) ||
+    (a.reports !== undefined && (!Array.isArray(a.reports) || a.reports.length > 8 ||
+      !a.reports.every((r, i) => r && natural(r.index) && r.index <= a.cycleIndex && r.index > 0 &&
+        natural(r.start) && natural(r.end) && r.start <= r.end && r.end <= w.tick && r.end <= r.start + 2400 &&
+        (!i || (r.index < a.reports![i - 1].index && r.end <= a.reports![i - 1].start)) &&
+        typeof r.grand === 'boolean' && typeof r.test === 'boolean' &&
+        (r.crosswind === undefined || isSite(r.crosswind)) && (r.intervention === undefined || isSite(r.intervention)) &&
+        Array.isArray(r.parts) && (r.grand ? !r.test && r.parts.length === 3 : [1, 2].includes(r.parts.length)) &&
+        r.parts.every(p => p && isSite(p.site) && stages.includes(p.stage) && cost(p.cost) &&
+          validTiming(p.timing, r.start, r.end)) && new Set(r.parts.map(p => p.site)).size === r.parts.length))) ||
+    (a.recovery !== undefined && (!a.recovery || a.cycle || a.wonAt || a.recovery.index !== a.cycleIndex ||
+      a.reports?.[0]?.index !== a.recovery.index || !a.reports[0].parts.some(p => p.stage !== 'installed') ||
+      (a.recovery.until !== undefined && (!natural(a.recovery.until) || a.recovery.until > w.tick + 600 ||
+        a.recovery.until < a.reports[0].end + 600)))) ||
     (a.installed.length && !a.doctrine) ||
     (a.wonAt !== undefined && (!natural(a.wonAt) || a.wonAt > w.tick || !won(a) || a.cycle)) ||
     !Array.isArray(a.history) ||
@@ -1069,10 +1390,15 @@ export function validWork(w: World) {
   }
   if (
     !Array.isArray(a.jobs) ||
+    a.jobs.filter(j => j?.kind === 'contract').length > 1 ||
+    !validImports(w, a, members) ||
     !a.jobs.every(
       (j) =>
         j &&
         ['offer', 'survey', 'peace', 'expedition', 'contract', 'supplier', 'ward', 'salvage', 'stage', 'scout'].includes(j.kind) &&
+        (j.protectedCycle === undefined || (j.kind === 'stage' && isSite(j.site) && a.sites[j.site].cold &&
+          exactCost(j.cost, { Ice: 1 }) && j.protectedCycle === a.recovery?.index &&
+          (a.recovery?.until ?? 0) > w.tick)) &&
         (j.kind === 'ward' ? legacy || currentPatrol(j, t, w.tick) :
           j.forecastStart === undefined && j.forecastEnd === undefined) &&
         (j.ticket === undefined || (j.kind === 'contract' && natural(j.ticket) && j.ticket <= a.offerIndex)) &&
@@ -1082,7 +1408,7 @@ export function validWork(w: World) {
             !total(need(j.cost, suppliers[j.supplier].cost)) && !total(need(suppliers[j.supplier].cost, j.cost))
           : j.supplier === undefined) &&
         (j.service === undefined || ['repair', 'reserve', 'relay'].includes(j.service)) &&
-        validCrucible(j, w.tick) &&
+        validCrucible(j, w.tick) && validTerms(w, j) &&
         (j.lots === undefined || [1, 2, 3].includes(j.lots)) &&
         flag(j.vow) &&
         (j.deadline === undefined || natural(j.deadline)) &&
@@ -1098,6 +1424,7 @@ export function validWork(w: World) {
     )
   )
     return false
+  if (a.jobs.filter(j => j.protectedCycle !== undefined).length > 1) return false
   const c = a.cycle
   if (
     c !== undefined &&
@@ -1110,28 +1437,48 @@ export function validWork(w: World) {
       (c.crosswind !== undefined && !isSite(c.crosswind)) ||
       (c.intervention !== undefined && !isSite(c.intervention)) ||
       !Array.isArray(c.parts) ||
-      (c.parts.length !== 2 && !(a.synced && c.parts.length === 1)) ||
+      (c.grand !== undefined ? c.grand !== true || !a.synced || !a.doctrine || c.parts.length !== 3 ||
+        w.tick - c.start >= 2400 || !a.grandAttempts :
+        c.parts.length !== 2 && !(a.synced && c.parts.length === 1)) ||
       !c.parts.every(
         (p) =>
           p &&
           flag(p.reheating) &&
           flag(p.swift) &&
           (!p.swift || (a.doctrine === 'passage' && p.stage !== 'press' && p.stage !== 'supply')) &&
-          ['supply', 'press', 'return', 'assembly', 'installed'].includes(p.stage) &&
+          stages.includes(p.stage) &&
+          validTiming(p.timing, c.start, w.tick) &&
           order(p, ['installed', 'assembly'].includes(p.stage) ? 0 : 1) &&
+          (p.socket === undefined || (a.synced && natural(p.socket) && p.socket < 8 &&
+            (p.socket % 4 === 3 || sites[p.socket % 4] === p.site))) &&
+          (!c.grand || (p.stage !== 'supply' && p.timing?.paid === c.start && !p.reheating &&
+            !a.sites[p.site].cold && exactCost(p.cost, grandCost(p.site)) && p.socket !== undefined &&
+            p.crew.every(id => w.entities[id].dotType === 'worker' && !total(w.entities[id].inv)) &&
+            (p.duration === 800 || (p.duration === 1100 && p.site === c.strain)) &&
+            (p.stage === 'press' ? p.progress < (a.doctrine === 'forge' && c.intervention === p.site &&
+              c.strain === p.site ? 1100 : p.duration) :
+              p.stage === 'return' ? p.progress === 0 : p.stage === 'assembly' ? p.progress < assemblyTicks(true) :
+              p.progress >= assemblyTicks(true) && p.progress < assemblyTicks(true) + 1.2))) &&
           a.sites[p.site].open,
       ))
   )
     return false
   if (c) {
     const before = a.installed.slice()
+    const taken = occupiedSockets(a)
     for (const p of c.parts) {
+      if (p.socket !== undefined && p.stage !== 'installed') {
+        if (taken.includes(p.socket)) return false
+        taken.push(p.socket)
+      }
       if (p.stage !== 'installed' || !a.synced) continue
+      if (p.socket !== undefined && a.sockets?.[a.installed.lastIndexOf(p.site)] !== p.socket) return false
       const i = before.lastIndexOf(p.site)
       if (i === -1) return false
       before.splice(i, 1)
     }
     if (
+      c.grand ? !fitsSockets({ ...a, installed: before }, sites) :
       !castingOptions({ ...a, installed: before }).some(
         (batch) => batch.length === c.parts.length && batch.every((s) => c.parts.some((p) => p.site === s)),
       )

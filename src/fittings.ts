@@ -1,11 +1,13 @@
+import { confirmed } from './orderReview'
 import { startUpgrade, universityConflict } from './construction'
 import { science } from './curriculum'
 import { numerals } from './data'
 import { fittings, fittingOptions, hasAdvancedPlant, isFitting, type Fitting } from './fittingRules'
 import { manifest } from './inspectorParts'
 import type { Entity, World } from './model'
-import { operational, storageCapacity, total } from './production'
+import { operational, policyVolume, storageCapacity, total } from './production'
 import { btn, esc, icon } from './ui'
+import { fittingForecast } from './batchForecast'
 
 function fittingIssue(w: World, b: Entity, fit: Fitting) {
   if (!operational(b) || !fittingOptions(b).includes(fit)) return 'Choose a compatible completed building'
@@ -15,7 +17,7 @@ function fittingIssue(w: World, b: Entity, fit: Fitting) {
   if (fit === 'waystation' || fit === 'depot') {
     const limit = storageCapacity({ ...b, fit })
     if (total(b.inv) > limit) return 'Move ' + (total(b.inv) - limit) + ' items out first'
-    if (b.keep && total(b.keep) > limit) return 'Reduce protected stock to ' + limit + ' items first'
+    if (policyVolume(b) > limit) return 'Reduce protected stock and reserved space to ' + limit + ' items first'
   }
   const { tech, rank } = fittings[fit]
   const label = science[tech].name
@@ -86,10 +88,11 @@ export function fittingPanel(w: World, b: Entity) {
       const locked = b.type === 'hall' ? 'Industrial, Military'
         : options.filter((f) => f !== fit).map((f) => fittings[f].name).join(', ')
       return `<section class="card"><h4>${name}</h4><p>${effect}</p>
+        ${fittingForecast(w, b, fit)}
         <strong>${manifest(cost)}</strong><small>Builder ${numerals[level - 1]} · ${time}s</small>
         ${issue ? `<small>${esc(issue)}</small>` : `<details><summary>Choose ${name}</summary>
           <p>Locks out ${locked} at this building permanently.</p>
-          ${btn('Confirm ' + name, 'inspectOrder', { action: 'fit', target: b.id, fit, confirm: true }, 'primary')}</details>`}
+          ${btn('Confirm ' + name, 'inspectOrder', confirmed(w,'fit',{target:b.id,fit}), 'primary')}</details>`}
       </section>`
     }).join('')}</div>
     ${known.length < options.length ? btn('View required research', 'panel', { panel: 'research', candidate: category }) : ''}`

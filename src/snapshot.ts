@@ -1,3 +1,9 @@
+import { validTotals } from './campaignHistory'
+import { validHistory } from './economicHistory'
+import { validRest } from './energy'
+import { validNext, migrateNext } from './next'
+import { validProductionState } from './production'
+import { migrateTrade13 } from './trade'
 import { capacity } from './economy'
 import { validGrowth } from './growth'
 import { initWork, migrateCampaign9, migrateCombat9, validWork } from './campaign'
@@ -744,7 +750,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 9)), 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 14)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -930,6 +936,27 @@ function checkWorld(w: World) {
     migrateLogistics9(w)
     w.revision = 9
   }
+  // Leave unknown milestones blank. Never infer times from the current tick.
+  if (w.revision === 9) {
+    w.milestones = {legacy:true}
+    delete w.economy
+    w.revision = 10
+  }
+  if (w.revision === 10) {
+    migrateNext(w)
+    w.revision = 11
+  }
+  // Absent refill policies use Supply minus one and preserve old route identities.
+  if (w.revision === 11) w.revision = 12
+  if (w.revision === 12) {
+    migrateTrade13(w)
+    w.revision = 13
+  }
+  if (w.revision === 13) w.revision = 14
+  requireValid(validTotals(w) && validHistory(w), 'economic history')
+  requireValid(validRest(w), 'rest coverage')
+  requireValid(validNext(w), 'next allocation')
+  requireValid(validProductionState(w), 'processing policy')
   requireValid(validWork(w),'Great Work')
   requireValid(validNetwork(w),'network')
   refreshPledges(w)

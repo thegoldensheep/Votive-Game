@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { activity } from '../src/economicHistory'
 import { command, step } from '../src/sim'
 import { destination } from '../src/campaign'
 import { spawn, type Entity } from '../src/model'
@@ -65,6 +66,8 @@ it('prioritizes competing demands, suspends new loads and preserves a delivery a
   expect(d.inv.Fe).toBe(4)
   expect(d.task?.target).toBe(high.id)
   expect(high.inv.Fe).toBeUndefined()
+  expect(activity(w, home, 'Fe').departed).toBe(4)
+  expect(activity(w, high, 'Fe').delivered).toBe(0)
   const id = d.task!.route
   expect(command(w, 'networkChange', { id, suspended: true })).toBe('')
   expect(validNetwork(w)).toBe(true)
@@ -72,6 +75,9 @@ it('prioritizes competing demands, suspends new loads and preserves a delivery a
   step(loaded, 400)
   expect(loaded.entities[high.id].inv.Fe).toBe(4)
   expect(loaded.entities[low.id].inv.Fe).toBe(3)
+  expect(activity(loaded, home, 'Fe').departed).toBe(7)
+  expect(activity(loaded, high, 'Fe').delivered).toBe(4)
+  expect(activity(loaded, low, 'Fe').delivered).toBe(3)
   expect(f.network!.routes[1].suspended).toBe(true)
 })
 
@@ -108,6 +114,8 @@ it('routes output before God tidies it and recovers cargo when a destination is 
   expect(d.inv.Fe).toBe(4)
   expect(command(w, 'deleteBuilding', { target: to.id, confirm: true })).toBe('')
   expect(d.inv.Fe).toBe(4)
+  expect(activity(w, from, 'Fe').departed).toBe(4)
+  expect(activity(w, to, 'Fe').delivered).toBe(0)
   expect(d.task).toBeUndefined()
   expect(f.network?.routes).toEqual([])
   step(w, 50)

@@ -1,3 +1,5 @@
+> These findings predate revision 14. See the [resource management guide and current measurements](resource-management.md) for the new rules.
+
 # Great Work balance runs
 
 The simulator plays from a new settlement through first victory and checks the resulting save. See [the gameplay review](review.md) for the individual rule checks.

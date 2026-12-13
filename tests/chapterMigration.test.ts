@@ -14,7 +14,7 @@ for (const dir of ['scenarios', ...(process.env.VOTIVE_LEGACY ? [process.env.VOT
       const original = JSON.parse(input).world
       const { world: w, view } = decodeSnapshot(input)
       const f = w.factions.p
-      expect(w.revision).toBe(9)
+      expect(w.revision).toBe(14)
       expect(w.tick).toBe(original.tick)
       expect(w.entities).toEqual(original.entities)
       expect(f.network).toEqual(original.factions.p.network)

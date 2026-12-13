@@ -166,7 +166,7 @@ it('migrates legacy faith study and school improvements without losing progress 
   d.training = { course: 'sleep', progress: 912, post: d.home, seat: 0 }
   d.energyRank = 1
   const copy = decodeSnapshot(encodeSnapshot(w)).world
-  expect(copy.revision).toBe(9)
+  expect(copy.revision).toBe(14)
   expect(copy.entities[d.id].post).toBeUndefined()
   expect(copy.entities[d.id].energyRank).toBe(1)
   expect(copy.entities[d.id].training).toEqual(d.training)

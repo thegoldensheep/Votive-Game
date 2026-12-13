@@ -154,7 +154,7 @@ export function planAssignment(
     // source. The same task owns both legs until the chosen delivery succeeds.
     const source = w.entities[a.source]
     if (!free || d.inv[g] || (!a.site && backedUp(b))) return
-    if (!haulable(source, g) || claims.booked(source, g)) {
+    if (!haulable(source, g, a.site ? b.id : undefined) || claims.booked(source, g)) {
       waiting ||= 'Waiting for ' + goods[g] + ' from ' + source.name
       return
     }

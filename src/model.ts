@@ -105,6 +105,7 @@ export interface Entity extends Point {
   waitingSince?: Cost
   mission?: string
   keep?: Cost
+  minSpace?: Cost
   id: ID
   kind: Kind
   name: string
@@ -140,6 +141,7 @@ export interface Entity extends Point {
   advicePin?: ID
   craftStreak?: { site: ID; since: number; last: number }
   conversion?: number
+  restResident?: ID
   rest?: number // -1 while walking home, then remaining sleep time
   completedAt?: number
 
@@ -162,6 +164,8 @@ export interface Entity extends Point {
   branch?: 'industrial' | 'military'
   project?: string
   fallback?: string
+  skipProject?: boolean
+  skipJunior?: boolean
   projectQueue?: QueuedProject[]
   juniorQueue?: QueuedProject[]
   override?: string
@@ -173,6 +177,11 @@ export interface Entity extends Point {
   pending?: Good
   improvements?: Record<string, number>
   batch?: number
+  productionMode?: 'recovery' | 'conserve' | 'pair'
+  heat?: true
+  lockedBatch?: import('./production').BatchRecipe
+  outputTarget?: { destination: ID; count: number; missing?: true }
+  favoredSeam?: true
   order?: { good: Good; count: number; substitute?: boolean; catalytic?: true }
   upgrade?: string
   upgradeQueue?: UpgradeOrder[]
@@ -224,7 +233,11 @@ export interface Faction {
   temple: ID
   charge: number
   kindling: number
+  coveredBirths?: boolean
   autoSpawn: boolean
+  next?: import('./next').Next
+  advanceDebt?: number
+  prayerWatch?: string
   schoolQueue?: ID[]
   displaced?: {
     homes: ID[]
@@ -262,8 +275,11 @@ export interface HistoryEvent {
   group?: ID
 }
 export interface World {
+  campaignTotals?: import('./campaignHistory').CampaignTotals
   version: 4
-  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14
+  economy?: import('./economicHistory').EconomicHistory
+  milestones?: { legacy?: true; copper?:number; spendable?:number; ascension?:number; sync?:number; victory?:number }
   seed: string
   tick: number
   serial: number
@@ -323,9 +339,20 @@ export function recordMilestone(w: World, text: string, id: ID) {
   work.history.unshift({ tick: w.tick, text, id })
   if (work.history.length > 120) work.history.pop()
 }
+// Informational prayer notices cannot consume a simulation identifier.
+// A future worker's berth is derived from its ID, so advancing serial for
+// this notification would change trip durations and the opening outcome.
+function prayerNoticeId(w: World) {
+  const occupied = new Set(w.events.map(e => e.id))
+  for (let index = 0; ; index++) {
+    const id = 'prayer-' + w.tick + '-' + index
+    if (!occupied.has(id) && !w.entities[id]) return id
+  }
+}
 export function log(w: World, text: string, target?: ID, kind = 'info', summary?: EventSummary) {
   if (kind === 'age' && target) recordMilestone(w, text, target)
-  const event: HistoryEvent = { id: uid(w), tick: w.tick, text, target, kind, summary }
+  const id = kind === 'prayer' ? prayerNoticeId(w) : uid(w)
+  const event: HistoryEvent = { id, tick: w.tick, text, target, kind, summary }
   const now = performance.now()
   if (kind !== 'alert' && kind !== 'age') {
     const match = w.events.find((e) =>

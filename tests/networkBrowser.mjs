@@ -42,6 +42,7 @@ async function run(width, height, touch) {
     const plant = Object.values(entities).find((b) => b.type === 'ironPlant')
     Object.assign(plant, { built: true, status: 'Complete', inv: {} })
     entities.hub = { ...plant, improvements: undefined, id: 'hub', name: 'Storehouse', type: 'storehouse', x: 125, y: -80, inv: {} }
+    entities.east = { ...entities.hub, id: 'east', name: 'East Store', x: -180, inv: {} }
     entities.dot = {
       ...entities[f.god],
       id: 'dot',
@@ -70,12 +71,15 @@ async function run(width, height, touch) {
     const form = page.locator('.net-setup')
     await form.getByLabel('From').selectOption(f.temple)
     await form.getByLabel('Material').selectOption('Fe')
+    await form.getByLabel('Minimum space').fill('4')
+    await press('Set space')
     await form.getByLabel('Keep').fill('5')
     await press('Set keep')
     await button('Release').waitFor()
     await form.getByRole('combobox', { name: 'To' }).selectOption('hub')
     await form.getByLabel('Priority').selectOption('3')
     await form.getByLabel('Supply').fill('6')
+    await form.getByLabel('Refill at').fill('2')
     await capture('edit')
     await press('Connect supply line')
     const line = page.locator('.net-leg')
@@ -88,7 +92,20 @@ async function run(width, height, touch) {
     await line.getByLabel('Priority').selectOption('1')
     await line.getByLabel('Supply').fill('7')
     await line.getByLabel('Supply').blur()
+    await press('Apply to this line')
     await line.getByText('6 / 7', { exact: true }).waitFor()
+    await press('Undo policy')
+    await line.getByText('6 / 6', { exact: true }).waitFor()
+    await press('Undo policy')
+    await line.getByText('6 / 7', { exact: true }).waitFor()
+    await press('Select line')
+    await page.getByLabel('New destination').selectOption('east')
+    await press('Create independent lines')
+    await line.nth(1).getByText('0 / 7', { exact: true }).waitFor()
+    await press('Select line')
+    await press('Suspend selected')
+    await press('Clear selection')
+    await press('Down')
     await capture('result')
     assert.deepEqual(
       await page
@@ -100,6 +117,9 @@ async function run(width, height, touch) {
     const saved = (await snapshot()).world
     assert.equal(saved.entities[home.id].keep.Fe, 5)
     assert.equal(saved.entities.hub.inv.Fe, 6)
+    assert.equal(saved.entities[home.id].minSpace.Fe, 4)
+    assert.deepEqual(saved.factions.p.network.routes.map(r => r.target), ['east', 'hub'])
+    assert(saved.factions.p.network.routes.every(r => r.low === 2 && r.supply === 7 && r.suspended))
     assert.equal(saved.factions.p.network.routes[0].priority, 1)
     assert.equal(saved.factions.p.network.routes[0].suspended, true)
     assert.deepEqual(errors, [])

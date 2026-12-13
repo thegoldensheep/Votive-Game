@@ -1,3 +1,4 @@
+import { mark } from './economicHistory'
 import { activePrayer, manaCap, prayerDiscounts } from './faith'
 import { goods, serviceRadius } from './data'
 import { cmdEncounter, damageGuardian, engaged, wounded, tickEncounters } from './encounters'
@@ -121,7 +122,8 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
   const s = spells[id]
   if (s.crystal && !spendStock(w, { [s.crystal]: s.count }, true)) return 'Insufficient crystals'
   const { mana, cooldown } = spellTerms(w, id)
-  f.charge = Math.round((f.charge - mana) * 40) / 40
+  if (mana) mark(w,s.name,-mana)
+  f.charge = Math.round((f.charge - mana) * 80) / 80
   f.cooldowns ??= {}
   f.cooldowns[id] = w.tick + Math.round(20 * cooldown)
   const point = { x: p.x, y: p.y }
@@ -166,7 +168,9 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
 function refuel(w: World, f: Faction) {
   if (f.charge >= manaCap(f)) return 'Mana already full'
   if (!spendStock(w, { Ice: 1 }, true)) return 'Store Pure Ice in the temple or a storehouse'
+  const before=f.charge
   f.charge = Math.min(manaCap(f), f.charge + 25)
+  mark(w,'Pure Ice',Math.round((f.charge-before)*80)/80)
   return ''
 }
 

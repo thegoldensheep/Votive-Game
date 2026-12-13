@@ -209,6 +209,7 @@ export function finishUpgrade(b: Entity) {
   const key = b.upgrade!
   if (isFitting(key)) {
     b.fit = key
+    if (key === 'precision' && b.productionMode === 'conserve') delete b.productionMode
     if (key === 'overdrive' || key === 'precision' || key === 'catalytic') {
       b.improvements ??= {}
       b.improvements[fittings[key].tech] = 2

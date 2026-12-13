@@ -1,0 +1,1889 @@
+[
+  {
+    "id": "D01",
+    "phase": 4,
+    "page": 7,
+    "score": 1,
+    "guideline": "Give each core resource a distinct job.",
+    "resolver": "Give each advanced line a reason to occupy a different site. In production.ts add optional processing modes for local raw inputs. Orange can recover heat from consecutive batches, Purple can save ore by taking longer, and Lime can run paired batches that need two free output slots. Keep ordinary recipes available. Display the extra output, space or delay beside the district bill that will consume it.",
+    "check": "Give each mode identical starting stock. Verify its actual completion ticks, ore debit and dock occupancy against the displayed recipe.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N01",
+    "phase": 4,
+    "page": 7,
+    "score": 3,
+    "guideline": "Don't let a single currency bypass every constraint.",
+    "resolver": "Keep the new uses for iron narrowly defined. In cmdProduction retain the existing research checks, substitution cost and single active substitution limit. Restrict the Temple advance to low charge and an empty debt balance. Let locally made and imported crystals enter the same district inventory through ordinary delivery. Every player must still provide labor, available sockets and the right materials at each destination.",
+    "check": "Start with abundant iron and no crystal discovery, suppliers or eligible operators. Neither substitution nor a Grand Cast should bypass its prerequisites.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D02",
+    "phase": 2,
+    "page": 8,
+    "score": 2,
+    "guideline": "Make two attractive actions compete for one scarce input.",
+    "resolver": "With a marked Science Hall and a worker available, offer one more birth or faster construction. If the sole worker converts, guarantee replacement first. Add a single optional target to Faction in model.ts. In spawning.ts and logistics.ts let that choice direct the next uncommitted ingots until the next birth occurs or the project is funded. Compare the likely sixth birth and first copper on the selection panel. Keep normal priorities when the player declines.",
+    "check": "Replay all 30 opening seeds with each choice. Compare copper and sixth birth times, and verify neither path consumes pledged iron.",
+    "tests": [
+      "tests/nextOpening.test.ts",
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N02",
+    "phase": 5,
+    "page": 8,
+    "score": 2,
+    "guideline": "Don't let a positive balance compound into automatic victory.",
+    "resolver": "Require an explicit choice of sites, operators and spending before a Grand Cast. In cmdWork validate the exact displayed proposal again, including quantity, district IDs, free workers, doctrine and cycle index. A stale selection should return the changed condition, leaving all materials untouched. Retain the option of a slower pair. Even a fully stocked city must commit its workers and decide whether to expose all three lines.",
+    "check": "Run a full settlement unattended through two tide windows. No new cast starts. Submit an outdated proposal and verify a clean rejection.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D03",
+    "phase": 1,
+    "page": 9,
+    "score": 3,
+    "guideline": "Tie spending to a concrete objective the player can name.",
+    "resolver": "Add a read-only bill for the selected objective in workUI.ts. Start from forecastCost, then break each material into quantities at the district, arriving and still needed. Follow one missing good back to the selected source, its recipe and its blocked task. Use the same view for a building through siteCost and needs. The player can now trace a missing Lens to a particular shipment.",
+    "check": "Stage four Purple in two deliveries. The Lens shortfall must fall exactly twice, and opening the bill must never reserve inventory.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/workUI.ts",
+      "src/industryPanels.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N03",
+    "phase": 4,
+    "page": 9,
+    "score": 2,
+    "guideline": "Don't demand an input before the player has a way to obtain it.",
+    "resolver": "Build a reachability test from the prerequisites in trade.ts, regions.ts and curriculum.ts. Start with ordinary iron, copper and the First Offering. Expand only inputs and agreements obtainable under each play style. Confirm Bridge repairs provides Ice before the first specialist supplier agreement and that a local industry route can ignore contracts. Make every processing mode optional, including on an unfavorable map.",
+    "check": "Generate 100 seeds. Flag any missing advanced input or any supplier sequence that requires its own reward to become eligible.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D04",
+    "phase": 2,
+    "page": 10,
+    "score": 1,
+    "guideline": "Make reinvestment compete with meeting today's needs.",
+    "resolver": "Make the D02 choice visible when a blueprint first competes with births. In the build preview show the amount construction would protect and which automatic birth would wait. Let the player keep the normal construction preference or earmark just one birth first. Preserve the first worker guarantee in spawnStatus and introduce no tax on changing the choice before pickup. Already delivered metal stays on site.",
+    "check": "Mark a hall, choose one birth, then cancel that choice. Verify construction priority returns and no staged iron moves.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N04",
+    "phase": 4,
+    "page": 10,
+    "score": 2,
+    "guideline": "Don't leave an essential resource with no use after its first unlock.",
+    "resolver": "For each material in industryPanels.ts show its next verified uses from active research fees, eligible quotes and district recipes. When forecasting a larger cast, display its additional crystals separately. A player considering a Purple export can see whether this would delay a Lens. Link to the destination and show what is actually there. Suggestions should never reserve stock by themselves.",
+    "check": "After unlocking all research, verify every advanced material still leads to an applicable district use and that viewing the list changes no claims.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D05",
+    "phase": 2,
+    "page": 11,
+    "score": 1,
+    "guideline": "Give the first allocation an observable payoff within one decision cycle.",
+    "resolver": "Offer the Temple seat when the first dot becomes eligible. Reuse faithCandidate eligibility independently of its shortage trigger. Show the permanent conversion, walk, 15 seconds of training and resulting prayer output beside the option to keep mining. Route consent through the existing confirmed assignment. On the first productive prayer tick point back to the birth forecast and highlight the actual change in mana flow.",
+    "check": "On first-light, compare accepting and declining. The first prayer gain must follow seating and training, and declining must leave the worker unchanged.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N05",
+    "phase": 4,
+    "page": 11,
+    "score": 3,
+    "guideline": "Don't create an unlimited profit loop from buying and immediately reselling.",
+    "resolver": "Keep D22 rewards in time only. Extend trade.test.ts to enumerate reciprocal material trades across supplier states, rotation, favor use and Analyst service reductions. Count all relay installments and any reward awaiting pickup as part of total wealth. Treat the eight-mana advance as consuming iron and creating debt. A recall or a save boundary must never issue a second reward for the same ticket.",
+    "check": "Repeat charter and Copper tools trades across a reload. Twelve iron converted through four copper still returns eight iron before transport costs.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D06",
+    "phase": 1,
+    "page": 12,
+    "score": -2,
+    "guideline": "Show gains and drains in the same time unit.",
+    "resolver": "Record the actual parallel assembly payment inside advanceCycle. Reset a transient per-world counter at the start of each simulation tick. Include twenty times that tick’s payment in manaFlow as a named assembly drain alongside work and gates. Keep one-time transfers and births in a separate transaction list. Clear the counter on load and report a fresh rate after the next simulated tick.",
+    "check": "Run the Living Temple fixture at 90 mana. Confirm 90 paid ticks at one mana per second, 85.5 remaining and zero assembly drain afterward.",
+    "tests": [
+      "tests/economicHistory.test.ts",
+      "tests/historyParity.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/progression.ts",
+      "src/divine.ts",
+      "src/campaign.ts",
+      "src/economyUI.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N06",
+    "phase": 1,
+    "page": 12,
+    "score": 2,
+    "guideline": "Don't report gross production as usable output.",
+    "resolver": "In industryPanels.ts split the readout into physical stock, protected units, spendable units and cargo. Derive the first three from inventory, collectible and available so plant inputs and inaccessible locations are clear. Separate receipts from production in the history. Count a unit as produced only at batch completion and as transferred when unloaded. Moving it from plant to store must never raise cumulative production.",
+    "check": "Produce one ingot, haul it twice and apply Keep. Confirm one production, two transfers and zero freely spendable ingots.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "D07",
+    "phase": 1,
+    "page": 13,
+    "score": 0,
+    "guideline": "Express a critical reserve in time or actions remaining.",
+    "resolver": "Use the corrected manaFlow in inspectors.ts to estimate seconds until the next protected mana threshold. Show births affordable from current charge separately from actual spawn readiness, which still depends on beds, cooldown and iron. For negative flow round the remaining time down and name the drains assumed constant. If flow is stable, show that state and the price of the next planned action.",
+    "check": "Toggle a gate, interrupt assembly and spend mana on a birth. The estimate must change on each event without negative or infinite time.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/progression.ts",
+      "src/divine.ts",
+      "src/campaign.ts",
+      "src/economyUI.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N07",
+    "phase": 1,
+    "page": 13,
+    "score": 2,
+    "guideline": "Don't present a noisy short sample as a dependable forecast.",
+    "resolver": "Require at least two completed delivery intervals before estimating a delivery rate from D10 history. Display the observed window and shipment count. For a new route show a mechanical trip estimate using walkingArrival and current capacity instead. Mark forecasts provisional when fatigue, an approaching tide or missing inputs can change service. Keep these estimates outside the ordering code so they cannot affect dispatch.",
+    "check": "Compare one large delivery followed by a long pause with steady small loads. Only the supported observation should display a measured cadence.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "D08",
+    "phase": 1,
+    "page": 14,
+    "score": 2,
+    "guideline": "Show the causes behind a changing condition.",
+    "resolver": "Extract the status decisions in tickProduction into a shared pure function returning a reason and the relevant good. Have industryPanels.ts translate that result into an action. A full output points to the waiting carrier or full destination. An empty input points to the seam or incoming task. Show a tide multiplier separately so that it cannot obscure a stopped machine. Reuse these reasons in D16.",
+    "check": "Block a plant with full output during Resonance. Clearing the dock must reveal the slowdown and restore production at the correct rate.",
+    "tests": [
+      "tests/productionPolicy.test.ts",
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N08",
+    "phase": 1,
+    "page": 14,
+    "score": 1,
+    "guideline": "Don't count committed or inaccessible items as free to spend.",
+    "resolver": "Create a shared read-only breakdown per intended use. Start with production.ts availability after Keep and refreshPledges. Apply crystalBudget only when evaluating automatic research and related protected uses. Show settlement stores, plant output, frontier stock, district stock and loads separately. Treat shipmentClaims as expected movement. Do not subtract a loaded item from its former source again or withhold a crystal twice for one tier.",
+    "check": "Queue the same tier at two halls, load a courier and reload. The displayed usable total must match each corresponding payment check.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "D09",
+    "phase": 1,
+    "page": 15,
+    "score": 2,
+    "guideline": "Show which local recipient is short of supply.",
+    "resolver": "Build a shortage list from site needs, district bills and shipmentClaims. Add district courierCargo separately, deduplicate by carrier ID, distinguish loaded from merely assigned and sort by the first projected deadline miss. Put undated projects after urgent ones and break ties by stable destination ID. In workUI.ts let a row focus the actual recipient and reveal its carrier. Recalculate on demand while paused.",
+    "check": "Send the same material to two sites with just one carrier. Only the intended recipient should show that delivery in its forecast.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/workUI.ts",
+      "src/industryPanels.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N09",
+    "phase": 1,
+    "page": 15,
+    "score": 2,
+    "guideline": "Don't encode an urgent state by color alone.",
+    "resolver": "Give every urgent row in workUI.ts a text state, remaining time and destination link. Use a distinct outline for a warning and a filled mark for a missed deadline. Mirror the labels in the accessible name and announce transitions once. A paused player should be able to read the same cause in the shortage list without searching a moving map.",
+    "check": "Disable color, navigate by keyboard and inspect the mobile layout. Identify site, loss, time remaining and response without relying on hover.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/workUI.ts",
+      "src/industryPanels.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "D10",
+    "phase": 1,
+    "page": 16,
+    "score": -3,
+    "guideline": "Let players inspect a trend after changing policy.",
+    "resolver": "At the end of each twentieth simulation tick, append one sample per good to a bounded five-minute history on World. Record spendable stock, completed output, consumption and deliveries separately. Mark priority changes at their command tick. In industryPanels.ts compare equal windows before and after the selected marker, including idle time. Validate ordered ticks and bounded amounts in snapshot.ts. Older worlds begin with empty history.",
+    "check": "Reverse a route priority midway through a run. Save, reload and compare the chart and totals with uninterrupted play at all game speeds.",
+    "tests": [
+      "tests/economicHistory.test.ts",
+      "tests/historyParity.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N10",
+    "phase": 2,
+    "page": 16,
+    "score": 2,
+    "guideline": "Don't bury a consequential restriction until after confirmation.",
+    "resolver": "Use the same preflight in the confirmation panel and command path for conversion, dedication and specialization. Display displaced tasks, protected inventory conflicts, lost courses and the permanent scope of the choice. Attach the reviewed actor, target and relevant prior state to the order. If the player changes an assignment while paused, reject outdated consent and offer a refreshed comparison before any mutation.",
+    "check": "Review a conversion, change the worker’s assignment and submit the original order. Confirm the new assignment and all learned skills survive rejection.",
+    "tests": [
+      "tests/next.test.ts",
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/orderReview.ts",
+      "src/main.ts",
+      "src/education.ts",
+      "src/industryPanels.ts",
+      "src/fittings.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "D11",
+    "phase": 1,
+    "page": 17,
+    "score": -1,
+    "guideline": "Put foreseeable shortages on a planning calendar.",
+    "resolver": "Expand the horizon in workUI.ts into a short list ordered by simulation tick. Merge contract deadlines, the scheduled tide, active casting cutoff and any selected project’s estimated funding time. Walk commitments in time order against one temporary balance per location. Mark a ward as optional until chosen, so its two Ice appear as a competing scenario. Keep the existing headline for the earliest actionable conflict.",
+    "check": "Overlap a ward and a cast that both need the same Ice. The list must expose one shortage and remove it after delivery.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/dispatch.ts",
+      "src/campaign.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N11",
+    "phase": 4,
+    "page": 17,
+    "score": 1,
+    "guideline": "Don't make waiting the strongest move indefinitely.",
+    "resolver": "At a tide warning, compare waiting until the known end tick with paying for protection now. In workUI.ts identify which current contract deadline, crew availability or discounted delivery window would be lost by waiting. Use only existing commitments and D22’s published clock. Keep waiting harmless when the settlement made no conflicting promise. This creates pressure through the opportunity the player chose to pursue.",
+    "check": "Set a delivery deadline inside Resonance and another after it. The warning must distinguish the threatened order from the one with sufficient margin.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D12",
+    "phase": 2,
+    "page": 18,
+    "score": 2,
+    "guideline": "Make time itself compete with other inputs.",
+    "resolver": "At the First Offering, use readyCrew and walkingArrival to compare the four-iron courier against the two-person survey. Estimate time away from normal work for each named dot, including rest and survey service of 45 seconds or 36 with an Engineer or Ranger. Crew release occurs on site. Show which earmarked delivery loses that worker. Accept through cmdWork using the reviewed crew or require a fresh choice if someone has since departed.",
+    "check": "With three dots, two free workers and four spare iron, start each alternative from the same save. Check the predicted workers, debit and release times.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/dispatch.ts",
+      "src/campaign.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N12",
+    "phase": 2,
+    "page": 18,
+    "score": -1,
+    "guideline": "Don't fill processing delays with mandatory idle time.",
+    "resolver": "During the automatic starter build, let the player mark a Science Hall and schedule a preference for the iron after the guaranteed first birth. Show the next two ingots moving either to a new worker or toward the twelve-ingot hall. Keep the preference dormant until a worker remains available and confirm any conversion separately. Reuse Next so the opening teaches the same control used later.",
+    "check": "With a marked hall, choose each priority before the first ingot on separate runs. First birth timing stays fixed while the destination of the following iron changes.",
+    "tests": [
+      "tests/nextOpening.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "D13",
+    "phase": 5,
+    "page": 19,
+    "score": 1,
+    "guideline": "Alternate periods of gathering and spending.",
+    "resolver": "Before committing to a cast, let the player compare a reliable pair with a Grand Cast using all three districts. Build the optional larger bill from forecastCost plus one extra local crystal per press. Show preparation as the number of fully provisioned districts, then replace it with the running 120-second clock. Keep routes working throughout. Surplus can now buy a shorter campaign at greater exposure to shortages.",
+    "check": "A player with a ready pair and an understocked third site must be able to begin the pair immediately or prepare the larger cast.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N13",
+    "phase": 4,
+    "page": 19,
+    "score": 2,
+    "guideline": "Don't make the same purchase optimal at every stage.",
+    "resolver": "Add a break-even comparison to upgradePreview.ts. Estimate completed batches before the selected deadline with and without Mastery using the hall’s research rate, ore availability, transport and current queue. Highlight the first tick when the investment catches up, or explain which bottleneck prevents it. Keep the player free to prioritize immediate contract materials over a speed increase that will pay off later.",
+    "check": "Repeat short and sustained Mastery runs using identical research orders. Confirm the preview identifies the faster path in both controlled cases.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D14",
+    "phase": 4,
+    "page": 20,
+    "score": 0,
+    "guideline": "Offer a time-limited opportunity worth changing plans for.",
+    "resolver": "Give the next two visible orders a reason to compete. In trade.ts mark the offer meeting underserved demand with the extra deadline allowance from D22. Show the exact advantage and when the board rotates. Preserve the old terms when a courier leaves. Taking an easy order now can forfeit an unusually safe window for a distant supplier, while declining it never removes the underlying recipe.",
+    "check": "Advance a board boundary during an accepted delivery. The mission retains its original deadline and only unaccepted quotes change.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "N14",
+    "phase": 5,
+    "page": 20,
+    "score": 2,
+    "guideline": "Don't make every reward arrive at the same cadence.",
+    "resolver": "Show the moment an individual component arrives, releases its courier and joins assembly. In advanceCycle record each installation immediately, even if another component is still returning. Let released workers resume resupply and keep the running clock visible beside the next candidate bill. Use separate messages for synchronization tests so a completed test part is never mistaken for one of the eight permanent installations.",
+    "check": "Stagger three returns and verify three separate receipts, available workers before cycle end and no extra installed component from synchronization.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/orreryArt.ts",
+      "src/render.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D15",
+    "phase": 2,
+    "page": 21,
+    "score": 2,
+    "guideline": "Provide planning time when several demands collide.",
+    "resolver": "In main.ts replay queued orders against an isolated copy of the paused world. Rebuild transient pledges before calling command and after each accepted order. Show the first conflict beside the affected action and allow reordering. Keep this preview free of archive writes and audio. On resume validate again in sequence, reporting any rejection and continuing with independent orders under the existing execution rules.",
+    "check": "Queue two spends against the same metal and a valid route change. Preview and resume must agree, and the route edit must still apply.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/upgradePreview.ts",
+      "src/main.ts",
+      "src/sim.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N15",
+    "phase": 4,
+    "page": 21,
+    "score": 2,
+    "guideline": "Don't make slow commitments pay as though delivery were instant.",
+    "resolver": "Extend each contract card with a payment schedule. Use outstandingCost and the mission’s remaining lots to show stock at risk, paid installments, deliveries underway and the last safe dispatch. Include D22’s deadline allowance and the Vow adjustment. Keep reward issuance tied to the final completed service in advanceJobs. A player recalling a late relay must see which already-consumed metal is irrecoverable.",
+    "check": "Stop a relay after two paid lots and reload. Verify no reward, no duplicated payment and a visible outstanding final lot.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D16",
+    "phase": 1,
+    "page": 22,
+    "score": 1,
+    "guideline": "Make the limiting step in a production chain visible.",
+    "resolver": "For the selected chain, join the surveyed seam estimate, observed carrier receipts and the plant’s effective batch rate. Convert all three to finished goods per minute using the current recipe. In industryPanels.ts highlight the lowest supported rate and show time spent waiting by D08 reason. An empty delivery history should prompt observation. Show when a slower, efficient plant would save scarce ore.",
+    "check": "Hold ore constant and restrict carriers. The diagnosis must switch to transport, then return to processing when sufficient carriers resume.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/economicHistory.ts",
+      "src/economyUI.ts",
+      "src/industryPanels.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N16",
+    "phase": 3,
+    "page": 22,
+    "score": 1,
+    "guideline": "Don't let one blocked order stall unrelated work.",
+    "resolver": "Offer a per-lane option to skip a temporarily blocked research project. In projectQueue.ts find a later independent tier using projectBlocker and prerequisite. Forbid skipping into a dependent tier, spending the protected fee of another project or silently changing the skipped item’s position. Use the same candidate selection for execution and display. Reconsider the head before every new project. Preserve strict order by default.",
+    "check": "Block the first tier on a fee. A later independent free project can start. Its dependent successor must wait until requirements are met.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/projectQueue.ts",
+      "src/projectPanels.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D17",
+    "phase": 2,
+    "page": 23,
+    "score": 1,
+    "guideline": "Let players decide which use gets scarce supply first.",
+    "resolver": "Implement the single Next choice as a discriminated target for one birth, one active build or the Ascension offering. Derive missing amounts after arrivals and existing protections. Feed the result into spawnStatus, automatic pickups and local dispatch before routine spending. Respect Keep, accepted jobs and loaded cargo. Explicit conflicting orders require an override preview. Clear Next when satisfied, invalidated or cancelled, logging the reason without refunding consumed goods.",
+    "check": "Run same-tick birth, build and ritual commands in both orders. Each unit can fund one use and the winning claim must be visible.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/spawning.ts",
+      "src/ascension.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N17",
+    "phase": 3,
+    "page": 23,
+    "score": 0,
+    "guideline": "Don't let identical states resolve differently because of hidden processing order.",
+    "resolver": "Make equal-priority contention visible in networkUI.ts. Preserve route order as an explicit tie rank and let the player move a line up or down within that rank. In tickNetwork apply effectivePriority first, visible position second and stable ID for an exact worker score tie. Keep sorting independent of locale. Never resequence deliveries already underway. Persist the approved route order through existing array serialization.",
+    "check": "Compete for one source across repeated saves with reordered entity storage. The same route and worker should win until the player changes precedence.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D18",
+    "phase": 2,
+    "page": 24,
+    "score": 2,
+    "guideline": "Offer a way to bank surplus for a known interruption.",
+    "resolver": "Add a one-use action beside Keep for the existing material ward. Preview precisely which protected Ice and copper must be released at the chosen settlement store. In cmdWork verify the current tide and full payment first, then lower those floors and debit the chosen units together with free stock in a single command. Leave unrelated floors and all ongoing courier promises intact. Record the new floor explicitly.",
+    "check": "Attempt a ward one copper short. Neither Keep nor inventory changes. Supply the copper and confirm one payment and one ward.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/dispatch.ts",
+      "src/campaign.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N18",
+    "phase": 3,
+    "page": 24,
+    "score": 2,
+    "guideline": "Don't hide a throughput problem by expanding every buffer.",
+    "resolver": "At a full output dock, compare the last interval’s admitted loads with outgoing deliveries. In the upgrade preview estimate how long additional capacity would delay the next blockage at that net rate. If outboundLimit, a busy carrier or the destination is the constraint, link to that cause and show its release time when known. Keep physical dispatch limits independent of inventory size except for existing upgrades.",
+    "check": "Double capacity without adding departures in a transport-limited fixture. Predict a later blockage and verify unchanged sustained throughput once both buffers fill.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D19",
+    "phase": 4,
+    "page": 25,
+    "score": -2,
+    "guideline": "Let a byproduct become a useful input at a cost.",
+    "resolver": "Give Orange plants a recoverable byproduct. In tickProduction let an ordinary Orange batch leave one local heat charge. In recovery mode the next batch can spend it at startup to cut processing time by 25 percent for one additional raw unit. That accelerated batch produces no heat. Persist the charge and paid batch status. No route can haul heat, and a full heat slot never blocks ordinary output.",
+    "check": "Complete three supplied batches with recovery enabled. Expect normal, fast, normal timing, one extra ore spent and identical results after a mid-batch reload.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N19",
+    "phase": 3,
+    "page": 25,
+    "score": 2,
+    "guideline": "Don't silently cancel in-flight work when a limit changes.",
+    "resolver": "When Supply shrinks below the cargo underway, preview how much can still be accepted. In driveRoute unload only the admissible quantity and show the retained balance beside the carrier. Offer an explicit compatible return destination through normal hauling controls. Use room and shipmentClaims again at delivery. Suspension may release empty pickup tasks, while loaded goods remain attached to their carrier until physically deposited.",
+    "check": "Lower Supply below a loaded quantity, suspend the route and reload. Sum source, destination and carried goods before and after the final delivery.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D20",
+    "phase": 3,
+    "page": 26,
+    "score": 2,
+    "guideline": "Make delivery commitments depend on available capacity.",
+    "resolver": "In cmdNetwork calculate a hard upper bound from storageCapacity, the recipe’s input limit or the district’s 100-unit capacity. Reject new Supply values above that bound. Show temporary shortfalls caused by mixed inventory and inbound cargo separately. Use shipmentClaims and routeDemand when dispatching. If an upgrade shrinks capacity, preserve the requested target, cap effective demand and tell the player which promise can no longer fit.",
+    "check": "Shrink an active store into a Depot. Existing cargo remains accounted for, and an impossible new target fails before committing a route.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "N20",
+    "phase": 3,
+    "page": 26,
+    "score": -1,
+    "guideline": "Don't let a common item crowd out every essential use of limited space.",
+    "resolver": "Add optional minimum space per good to mixed stores. In room reserve the unfilled portions of other goods’ allocations before admitting a delivery. Account for incoming loads once across all planners. Keep still protects existing units. Validate totals against capacity when changing a fitting or dedicating a store. Never evict existing iron to create a newly requested slot.",
+    "check": "Reserve four copper slots in the Temple. With no other goods, iron stops at 36 while four copper can still arrive.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D21",
+    "phase": 4,
+    "page": 27,
+    "score": 3,
+    "guideline": "Reward specialization with a way to obtain missing inputs.",
+    "resolver": "Give a player inspecting a missing advanced input a supplier path alongside the local plant. Resolve agreements through supplierBlocker, show outstanding Exchange deliveries and list the next eligible quote with its service time. Keep the merchant route independent of crystal research, including the proposed Grand Cast surcharge. Track imports as physical receipts so a district can put them to work without a second duplicate reward.",
+    "check": "Extend the merchant campaign to win with all three suppliers and zero advanced extraction research, then repeat with one delayed import.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "N21",
+    "phase": 4,
+    "page": 27,
+    "score": 2,
+    "guideline": "Don't let one flexible buyer absorb unlimited surplus.",
+    "resolver": "Retain one active external contract and the existing finite quote pool. In offers expose the next board rotation and the principal export that receives normal terms. A popular buyer still requires another service trip, available labor and a new ticket. Keep the board independent of how often its panel is opened. Neither a favor nor extra warehouse capacity creates another concurrent buyer.",
+    "check": "Accept one order and attempt the other while paused. Reject the second without advancing the board, changing the first clock or spending a favor.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D22",
+    "phase": 4,
+    "page": 28,
+    "score": -2,
+    "guideline": "Let demand change the relative value of outputs.",
+    "resolver": "In TradeState retain the principal good of the last completed contract, determined by largest input quantity and stable good ID on ties. After Exchange opens, offers requesting a different principal good get 20 extra seconds. Repeat exports retain normal terms. Use the adjusted duration before applying the Vow reduction. Snapshot the preference at board rotation and preserve existing quotes through recall. This makes a neglected output valuable on a long route.",
+    "check": "Complete a copper order. On the next board verify extra time for iron, normal time for copper and unchanged material rewards.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "N22",
+    "phase": 4,
+    "page": 28,
+    "score": 3,
+    "guideline": "Don't make a random vendor the only path to a basic necessity.",
+    "resolver": "In the shortage list distinguish a primary production path from a convenient trade opportunity. When a requested quote is unavailable, inspect the discovered deposits and existing research options. If no source has been surveyed, offer an exploration task without revealing undiscovered coordinates. For an import-only settlement show the next eligible board rotation and missing supplier conditions. Keep ordinary routes open while waiting.",
+    "check": "Start without a suitable quote or local advanced discovery. Reach the needed good through exploration and separately through the deterministic supplier path.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D23",
+    "phase": 4,
+    "page": 29,
+    "score": 3,
+    "guideline": "Make efficiency upgrades target different constraints.",
+    "resolver": "Extend upgradePreview.ts to compare successful batches over a selected interval under the current ore supply. Use recipe and smeltingRate, including the player’s proposed processing mode. Show when a faster fitting empties the input bin and when Precision leaves enough ore for another batch. Label mutually exclusive options. Keep Overdrive and Precision working under their published rates whenever the new modes are off.",
+    "check": "Feed equal ore to both fittings and compare actual output after a short rush and a longer interval with no replenishment.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N23",
+    "phase": 4,
+    "page": 29,
+    "score": -1,
+    "guideline": "Don't let interchangeable production methods differ only by name.",
+    "resolver": "When starting a batch lock input count, output count and work required. Prototype Purple using one less ore, minimum two, for 50 percent longer. Lime can take two batches of ore together and deliver two outputs in 1.75 batch periods. Pair these with Orange recovery from D19. Keep standard operation as the default and apply edits only at the next boundary. Validate saved progress against the locked terms.",
+    "check": "Change modes during production and reload at 99 percent completion. Debit the original inputs once and refuse a paired batch with one dock slot.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D24",
+    "phase": 3,
+    "page": 30,
+    "score": 2,
+    "guideline": "Let one well-planned investment improve several systems.",
+    "resolver": "In upgradePreview.ts join storageCapacity with outboundLimit and the candidate hub’s waiting routes. Show how one extra departure would affect named customers before the player pays. Use current carrier availability when estimating the earliest possible pickup. Include the effect of a Depot losing frontier supply. This makes a capacity upgrade comparable to freeing a trained Porter or redesigning the route.",
+    "check": "Upgrade a hub with two waiting lines, first with one available worker and then with two. Extra departures require actual staff.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "N24",
+    "phase": 4,
+    "page": 30,
+    "score": 2,
+    "guideline": "Don't balance alternatives using face value alone.",
+    "resolver": "Add a comparison beside a missing district input. Use the local batch quote, a legal cmdProduction conversion and the current trade offer to estimate time to the recipient. Show key costs separately, including courier absence, pledged materials, competing crystal fees and local storage. Never collapse them into a universal exchange rate. A slower import may free a plant needed for urgent iron.",
+    "check": "In matched saves make local production faster, then occupy the local plant. The recommended arrival order should reverse without any change to quote prices.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D25",
+    "phase": 3,
+    "page": 31,
+    "score": 2,
+    "guideline": "Give placement or assignment a lasting opportunity cost.",
+    "resolver": "In the housing preview calculate two alternate layouts on copies using beds, nextHome and restCoverage. Mark residents helped or displaced by a Retreat versus a Tenement. Preserve existing home assignments when either completes, and warn if the planned worker conversion takes the only Porter from a nearby line. Keep building and career commitments local so another neighborhood can support a different strategy.",
+    "check": "Place identical houses on opposite sides of the service boundary. The predicted coverage must change, while sleeping residents keep their original wake ticks.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N25",
+    "phase": 4,
+    "page": 31,
+    "score": 1,
+    "guideline": "Don't let imports bypass all the risks of local production.",
+    "resolver": "For new supplier contracts, replace the automatic award into settlement storage with a return manifest at the trading district. Keep earned goods outside spendable totals until a courier physically unloads them into a compatible store. Use an independent return task for repeat trips and delays when stores fill. Save remaining and loaded quantities separately. Preserve existing settlement rewards for starter trades, salvage and already accepted legacy missions.",
+    "check": "Fill all compatible stores before delivery. Reload with a loaded courier, free capacity and verify one complete reward with no duplicated or lost units.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D26",
+    "phase": 2,
+    "page": 32,
+    "score": 2,
+    "guideline": "Supply a working default that experts can refine.",
+    "resolver": "Keep createWorld’s starter improvements and automatic labor intact. Use the Next control to suggest a plan without stopping the opening or taking over a worker. If mana stalls, offer the currently eligible faith worker, an informed conversion, or D40 relief. Leave custom assignments under player control. A dismissed tutorial should never be necessary to discover these choices through the Temple inspector.",
+    "check": "Repeat the unattended five-minute baseline and verify the same first birth and two-dot outcome. Recover from that save without restarting.",
+    "tests": [
+      "tests/nextOpening.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N26",
+    "phase": 3,
+    "page": 32,
+    "score": -2,
+    "guideline": "Don't make routine replenishment oscillate around a single threshold.",
+    "resolver": "Add a low refill threshold below Supply. Begin restocking at or below that level, then continue until the high target is reached. Save the route’s active refill state and update it on simulation ticks, never while rendering. Use this state to start pickups only. Allow loaded couriers to finish. Default old routes to Supply minus one, preserving their current behavior until edited.",
+    "check": "Set thresholds to four and ten. One withdrawal from ten triggers no trip. At four, refill across several trips and reload halfway.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D27",
+    "phase": 3,
+    "page": 33,
+    "score": 1,
+    "guideline": "Let players set a target and stop routine spending there.",
+    "resolver": "Give ordinary plants an optional output target tied to one compatible destination. Use current inventory and named inbound quantities there, plus unbooked product at the source, to decide whether another batch is needed. At batch boundaries apply one stop check in logistics.ts, God’s automatic feeding planner in economy.ts and tickProduction. Keep transmutation counts authoritative. If a destination disappears, pause this policy and offer a new target or unrestricted operation.",
+    "check": "Fill a target during a running batch. The batch completes once, new feeding stops and drawing stock below the target restarts production.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionControls.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N27",
+    "phase": 3,
+    "page": 33,
+    "score": 3,
+    "guideline": "Don't let automation consume protected inputs indiscriminately.",
+    "resolver": "Treat refreshPledges as the authority on accepted delivery promises and Keep as the hard storage floor. Compute Next from what remains. Give the controlling order access to its own allocation without exposing it to unrelated automation. In production, network and local dispatch test both booking and pickup time. Keep every unpaid relay lot protected and release only the portion actually paid or recalled.",
+    "check": "Run Keep, an active relay, an automatic birth and a new route against one store. All protected amounts must reconcile after each pickup.",
+    "tests": [
+      "tests/supplyPolicies.test.ts",
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D28",
+    "phase": 3,
+    "page": 34,
+    "score": 3,
+    "guideline": "Let players suspend a recurring commitment without losing its setup.",
+    "resolver": "Extend Network suspension to a selected group of routes using one command over explicit IDs. Validate every ID before changing any route. Preserve priority, refill thresholds and overflow. Release workers still heading for pickup and finish loaded deliveries under the normal destination rules. On resume recompute demand from actual stock, including outstanding loads, so a paused district can restart safely after a cast.",
+    "check": "Suspend three routes with one loaded trip and one empty pickup. Save and resume. Exactly one old shipment should complete.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "N28",
+    "phase": 3,
+    "page": 34,
+    "score": 2,
+    "guideline": "Don't propagate a local edit to every linked plan without warning.",
+    "resolver": "Give copied routes independent IDs and values. In networkUI.ts distinguish editing this route from applying changes to a selected list. Display the exact destinations, old and new amounts, overflow choices and newly suspended departures. Validate that the reviewed members still exist when the group command runs. An unselected line cannot inherit a new threshold simply because its source matches the selected ones.",
+    "check": "Duplicate a plan twice, edit the original and delete one group member during pause. Only a freshly confirmed selection may receive group edits.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D29",
+    "phase": 3,
+    "page": 35,
+    "score": -2,
+    "guideline": "Allow a successful plan to be reused at scale.",
+    "resolver": "In networkUI.ts add Copy supply plan. Read existing routes into a temporary draft that maps sources, goods and target amounts to another district. Offer its recipe as a replacement for incompatible inputs. Validate the entire proposed graph, including assignments, suspended links and overflow, before allocating fresh route IDs. Show every changed destination and conflicting edge. A failed copy leaves both networks as they were.",
+    "check": "Copy an Exchange plan to the Reliquary. Verify Purple replaces Lime where requested, then introduce a circular haul and reject the entire copy.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "N29",
+    "phase": 3,
+    "page": 35,
+    "score": 1,
+    "guideline": "Don't force a player to scan unrelated help to find one rule.",
+    "resolver": "Put the full logistics trial rule beside routeTrialHint. Show the 120-unit minimum, three receipts within 120 seconds and the two distinct destinations required. Link the two best qualifying lines and mark any proposed route that repeats a destination. Explain how low refill thresholds can slow receipt cadence. Keep recordTrialDelivery authoritative so the editor and trial never use different success rules.",
+    "check": "Deliver three times on two routes to one destination. Show only one qualifying target until a second destination meets the same test.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D30",
+    "phase": 2,
+    "page": 36,
+    "score": 2,
+    "guideline": "Teach a new rule when the player can use it.",
+    "resolver": "Connect prayerNeed and the inspectors to a small set of contextual lessons keyed by actual blockers. The first mana shortage explains why full iron storage cannot fund another birth. Respect faithPromptDone after dismissal and expose an always-available explanation beside the disabled action. Recompute candidates each time it opens, so an older offer cannot silently convert a newly trained worker.",
+    "check": "Dismiss prayer help, train the former candidate, then reopen the explanation. Check that no unsolicited prompt returns and confirmation names the current candidate.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/openingForecast.ts",
+      "src/nextUI.ts",
+      "src/spawning.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N30",
+    "phase": 4,
+    "page": 36,
+    "score": 1,
+    "guideline": "Don't make effective play depend on an external formula table.",
+    "resolver": "Build a contract forecast from sourceFor, walkingArrival, free courier capacity and service duration. Model each relay trip against a temporary copy of available quantities. Include Analyst reductions, the six-iron reserve condition when applicable and the adjusted deadline. Distinguish time to complete the contract from time to receive the imported goods. Flag unproduced inputs as missing and withhold the estimate.",
+    "check": "Compare predicted and observed finish for a stocked three-lot relay without interference. Remove a required input and verify the firm estimate disappears.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D31",
+    "phase": 3,
+    "page": 37,
+    "score": 2,
+    "guideline": "Make allocation choices affect identifiable beneficiaries.",
+    "resolver": "Let a player reserve the next available local rest slot for a named resident. Add an optional resident ID to a Retreat or Waystation and process valid nominations before ordinary distance ties in restCoverage. Keep the first six residents’ Temple service intact. Show who loses a place and how much longer that worker would sleep. Remove stale nominations when a worker moves outside range.",
+    "check": "Fill all twelve slots, nominate an uncovered resident and verify exactly one swap. Remove the nomination and recover the original allocation.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N31",
+    "phase": 5,
+    "page": 37,
+    "score": 2,
+    "guideline": "Don't treat every worker as equally suited to every task.",
+    "resolver": "Generalize castCrew in dispatch.ts to keep the best eligible candidates per site up to the number of presses. For triples enumerate at most 27 combinations, discard repeated worker IDs and honor manual picks. Score the projected final installation, then total arrival ticks and stable IDs. Include Engineer speed, energy and Passage bonuses. Explain the recommended assignment by naming which leg would otherwise finish late.",
+    "check": "Make one Engineer the best candidate everywhere. The solver must find three distinct operators and match exhaustive search under fixed serial assembly assumptions.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D32",
+    "phase": 3,
+    "page": 38,
+    "score": 3,
+    "guideline": "Let adequate care improve productive potential.",
+    "resolver": "Show the productive time saved by a proposed rest allocation. Compare sleepTicks with coverage on and off for each affected resident and project the next shift’s actual availability. Carry that estimate into pressForecast and the route preview. Preserve the correction for a Retreat home and any education benefits. Make the choice between more beds and more productive hours visible before construction.",
+    "check": "Replay the equal-cost housing comparison in frontier.test.ts. Projected waking order and measured productive time must agree for covered and uncovered residents.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N32",
+    "phase": 3,
+    "page": 38,
+    "score": 1,
+    "guideline": "Don't make population growth an unconditional reward.",
+    "resolver": "Add an optional auto-spawn rule that waits for a covered bed after the first six residents. In spawnStatus consult nextHome and spareService and display the opportunity cost of another birth in rest time and iron. Keep manual births available under normal requirements. Ignore this preference when restoring the only worker. This lets a compact settlement keep labor productive without repeatedly toggling automation.",
+    "check": "At six residents with spare beds and no service, compare default and covered-only spawning. A manual birth remains possible and reports the longer sleep.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/spawning.ts",
+      "src/peopleUI.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D33",
+    "phase": 3,
+    "page": 39,
+    "score": 1,
+    "guideline": "Give affected people a way to reveal unmet needs.",
+    "resolver": "Group unmet needs in Population by the action that could resolve them. Join displaced homes, vacant posts, failed assignment targets and uncovered rest service using resident IDs. Each row should open the worker’s inspector with the affected duty, estimated delay and nearest eligible facility. Derive the list when the panel opens so an old notice cannot continue blaming a building that was repaired.",
+    "check": "Remove a Waystation and a worker’s destination. Restore each separately and verify only the corresponding names leave the affected lists.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N33",
+    "phase": 3,
+    "page": 39,
+    "score": 1,
+    "guideline": "Don't let unhappy dependents be a cosmetic warning with no behavioral effect.",
+    "resolver": "Make the Population warning predict a lost shift. Derive a projected return tick with sleepTicks and show which queued delivery or class would wait. Suggest reassignment, a service nomination or restoring Waystation supply. On actual sleep entry store the quoted duration as today. Do not recalculate a sleeping worker’s wake time when the player changes coverage. This gives the warning a visible effect on planning.",
+    "check": "Remove coverage immediately before and after sleep begins in separate runs. Only the first resident receives the additional sleep penalty.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D34",
+    "phase": 4,
+    "page": 40,
+    "score": 2,
+    "guideline": "Connect economic actions to the fiction of the game.",
+    "resolver": "Let a fulfilled Vow earn a single favor from the neighboring temple. In honor keep the Chronicle star and add a capped flag to GreatWork. Spend it voluntarily to extend one active contract under D37. Record the beneficiary and the saved shipment if it completes. This turns a historic promise into a future decision without adding a currency that can buy materials.",
+    "check": "Fulfill two Vows, then request help twice. Retain both stars but grant exactly one deadline extension and one named Chronicle entry.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "N34",
+    "phase": 3,
+    "page": 40,
+    "score": 2,
+    "guideline": "Don't make sustained overwork a free source of extra output.",
+    "resolver": "Route new work through useEnergy, including later supplier return trips and Grand Cast press work. Preserve the once-per-tick activity rule even when a courier unloads and receives another assignment on the same tick. Carry fatigue across reassignment, suspension and save boundaries. Continue to honor existing infinite-energy graduates while keeping that path unavailable to new students. Feed actual rest interruptions into the history.",
+    "check": "Run two successive long trips, switching duties while nearly exhausted. The worker must still sleep and cannot spend or restore energy twice on handoff.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D35",
+    "phase": 2,
+    "page": 41,
+    "score": 2,
+    "guideline": "Make a sacrifice matter beyond its numerical price.",
+    "resolver": "Before permanent conversion, summarize the dot’s active route, training and last productive responsibility in education.ts. Preserve a short account of the relinquished role in the existing personal history. When a line loses its only trained carrier, link to the vacancy in the same confirmation. Use the established conversion cleanup to remove qualifications and assignments. A record of past expertise must never grant its bonuses.",
+    "check": "Convert a named specialist worker after confirming the lost route. Verify its old bonuses vanish while history and retained personal upgrades survive reload.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/divine.ts",
+      "src/divineUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N35",
+    "phase": 3,
+    "page": 41,
+    "score": 0,
+    "guideline": "Don't reduce every preference to demand for more of the same good.",
+    "resolver": "Show a nominated resident’s individual opportunity cost. A Porter risks a missed collection, a worshipper takes mana income offline and an Engineer may miss the next press. Combine role, current duty and rest path in the coverage comparison. Rank affected residents by the nearest scheduled obligation while allowing manual selection. This makes the same service slot worth different things without adding a second needs simulation.",
+    "check": "Offer one slot to an Engineer and a worshipper. Change the next commitment and verify the displayed consequences differ while the player retains control.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D36",
+    "phase": 1,
+    "page": 42,
+    "score": 2,
+    "guideline": "Signal an incoming threat while a countermeasure remains affordable.",
+    "resolver": "Use the scheduled tide’s start in campaign.ts to calculate when obtaining two copper and two Ice becomes urgent. Combine current material forecasts with patrolForecast and display the last estimated safe departure for either response. Retain the normal 90-second alert. If data is insufficient, show the missing units and let the player plan around the affected site. Never promise a ward after its window closes.",
+    "check": "Start with no Ice and a long patrol route. Show the warning before the final feasible departure and update it when a gate closes.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/forecast.ts",
+      "src/dispatch.ts",
+      "src/campaign.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/economyBrowser.mjs"
+  },
+  {
+    "id": "N36",
+    "phase": 5,
+    "page": 42,
+    "score": 2,
+    "guideline": "Don't base escalating pressure solely on accumulated wealth.",
+    "resolver": "Keep updateTide’s seed and progression schedule independent of inventory value. Show which planned commitment intersects the known disruption, using active district destinations and expected travel. An expanded three-site operation should expose more shipments to the same tide. Do not accelerate the schedule for holding spare crystals or delaying a cast. Preserve suppression and ward timestamps across reloads.",
+    "check": "Compare worlds differing only in stored wealth. Their next tide must match exactly. Add another exposed destination and verify only the warning changes.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D37",
+    "phase": 4,
+    "page": 43,
+    "score": 1,
+    "guideline": "Offer a voluntary risk with a recognizable upside.",
+    "resolver": "Keep the existing 40 percent deadline reduction for a Vow. Let a previously earned favor add 20 seconds to an ordinary active contract. In cmdWork verify the mission ticket, original deadline and unused favor together. Forbid extending a Vow, repeated extensions or reviving an expired order. Record the extended deadline on the mission and consume the favor even if the player later recalls it.",
+    "check": "Spend a favor on the last eligible tick, save and reload. A second spend must fail, and the adjusted mission must expire exactly once.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "N37",
+    "phase": 5,
+    "page": 43,
+    "score": 2,
+    "guideline": "Don't let recovery erase every consequence of overextension.",
+    "resolver": "When a paid part misses its deadline, show both the lost investment and the reduced retry bill. Keep the one-Ice charge and 300-tick press from forecastCost and pressTicks. Mark the cold site unavailable for a Grand Cast until ordinary reheating clears it. Preserve its prior payment during recall and do not return surplus crystals even if all three parts failed.",
+    "check": "Fail a fully paid triple and retry two districts. Verify two Ice spent, normal reheat work performed and the third district still cold.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D38",
+    "phase": 3,
+    "page": 44,
+    "score": 2,
+    "guideline": "Let players mitigate a risk created by their own growth.",
+    "resolver": "Draw the current restRange and used service slots on the housing placement preview. Include the local iron upkeep needed to keep a frontier Waystation in service. If the projected next resident would be uncovered, offer a route to supply the Waystation or an alternate house location. Keep overcrowding’s effect tied to future sleep. A new building never cancels a resident’s current rest.",
+    "check": "Compare house placement just inside and outside coverage. Interrupt the supplying route and verify only subsequent sleep durations change.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N38",
+    "phase": 2,
+    "page": 44,
+    "score": 3,
+    "guideline": "Don't turn the first exhausted resource into immediate total failure.",
+    "resolver": "Keep Rekindle available for a stranded opening and preserve the renewable starter seam. In the blocked request panel compare time to the next local renewal against a surveyed alternative’s round trip. Recheck actual stock at pickup, respecting committed workers. Never require the D40 iron advance to recover before the first birth. If regeneration is sufficient, waiting remains a legitimate low-risk option.",
+    "check": "Exhaust the starting deposit with low mana and no worker. Confirm the next renewal and starter recovery still lead to a first birth.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/divine.ts",
+      "src/divineUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "D39",
+    "phase": 5,
+    "page": 45,
+    "score": 1,
+    "guideline": "Leave a recovery interval after a major setback.",
+    "resolver": "After a miss, offer 30 seconds of protected restaging. Block new casting for that time while deliveries continue. In exchange, authorize a single staging courier for one Ice to a chosen cold district. Bypass guarded only in supply for this named mission during the interval. Do not move the tide, refresh contracts or protect other traffic. Limit acceptance to once per miss.",
+    "check": "Miss a paid piece during Guardian. Check that one Ice delivery can pass, ordinary routes remain blocked and the next cast waits 600 ticks.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N39",
+    "phase": 2,
+    "page": 45,
+    "score": -1,
+    "guideline": "Don't force a single response to a common crisis.",
+    "resolver": "In prayerNeed distinguish a one-time shortfall from continuing drain. Show the Temple advance for immediate needs, the existing assignment for lasting income and a way to suspend optional gate spending when upkeep is the cause. Preview any resulting route delay. Use the existing toggleGate command so gateUpkeep and travel both respect the decision. Preserve prior gate placement.",
+    "check": "With net mana falling, suspend gate upkeep, verify travel recalculates and compare the result with a paid advance and a permanent prayer assignment.",
+    "tests": [
+      "tests/next.test.ts",
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/divine.ts",
+      "src/divineUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "D40",
+    "phase": 2,
+    "page": 46,
+    "score": -1,
+    "guideline": "Offer emergency liquidity with an explicit future cost.",
+    "resolver": "Offer a Temple advance after the first birth when charge falls below eight. Consume four uncommitted iron for eight immediate mana and record four mana owed against future prayer. Until repaid, divert half of each prayer gain in tickProgression, preserving precise fractions and showing the deduction in manaFlow. Allow only one outstanding advance. Preview the reduced income and protect the iron promised to other jobs.",
+    "check": "Take an advance, save and reload. Reject another advance until eight gross prayer mana have repaid four, then restore full prayer earnings.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/divine.ts",
+      "src/divineUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N40",
+    "phase": 5,
+    "page": 46,
+    "score": 2,
+    "guideline": "Don't make a setback feed an unchecked chain of stronger setbacks.",
+    "resolver": "Keep D39 recovery separate from the global Black Tide schedule. Store a single missed cycle index and one optional recovery end tick. A second request cannot extend the same interval. The next cast expires the unused opportunity. Preserve existing cold status and staged stock even if another tide begins. A shortfall never adds interest, another hazard or additional mandatory maintenance.",
+    "check": "Fail immediately before a tide, request relief twice and reload. Exactly one protected staging window occurs and the next hazard retains its original timing.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D41",
+    "phase": 4,
+    "page": 47,
+    "score": 1,
+    "guideline": "Change which inputs are scarce across starts.",
+    "resolver": "Use the seed’s single nearby advanced seam as an early advantage worth exploring. In regions.ts give just that seam a 20 percent shorter renewalSeconds interval, rounded to whole seconds. Tag it when generating new worlds, display its rate on survey and never move a saved deposit. Faster local production should change which material the player imports for a Grand Cast.",
+    "check": "Across 100 seeds verify one favored seam, reachable alternatives and unchanged opening iron. Compare import choices for each of the four local resources.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/regions.ts",
+      "src/productionControls.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "N41",
+    "phase": 3,
+    "page": 47,
+    "score": 1,
+    "guideline": "Don't treat a new asset's purchase price as its only cost.",
+    "resolver": "In the building preview list recurring commitments derived from actual rules. For a processor show raw units and carrier trips needed at full throughput. For a frontier base show its next local iron payment and consequences of running short. For a gate include current interference. Separate idle assets from working ones. Link to the route that would supply the missing upkeep.",
+    "check": "Idle a processor and interrupt frontier deliveries. Only the base incurs its scheduled payment, and the preview identifies its lost service.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/frontier.ts",
+      "src/peopleUI.ts",
+      "src/industryPanels.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "D42",
+    "phase": 3,
+    "page": 48,
+    "score": 3,
+    "guideline": "Let an upgrade change what the player can do.",
+    "resolver": "Give a Logistics Hall a useful new overflow decision. In networkUI.ts let a route serve a secondary destination once the primary reaches its Supply target. Offer an optional ceiling on the second destination too. Reuse destination and routeDemand, honoring the primary’s refill band. Validate both paths in the per-good cycle check. If the Hall vanishes, disable only diversion while preserving the basic route.",
+    "check": "Fill both destinations, withdraw a single unit from the primary and cross its refill threshold later. The correct recipient must win each dispatch.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "N42",
+    "phase": 4,
+    "page": 48,
+    "score": 2,
+    "guideline": "Don't make every upgrade strictly better on every axis.",
+    "resolver": "Before confirming an upgrade, compare its effective recipe against the player’s chosen mode and current bottleneck. In fittingRules.ts and upgradePreview.ts expose lost tiers, extra ore per minute, changed loading cadence and displacement of alternative research. Disable the Purple slow mode when Precision already uses two ore, avoiding an option with no benefit. Preserve plain speed upgrades where the competing use of capital is the real cost.",
+    "check": "Compare the same fitting on a rich remote seam and a depleted local seam. Verify the preview reports different limiting factors.",
+    "tests": [
+      "tests/productionPolicy.test.ts"
+    ],
+    "implementation": [
+      "src/production.ts",
+      "src/productionPreview.ts",
+      "src/productionControls.ts",
+      "src/batchForecast.ts"
+    ],
+    "workflow": "tests/workBrowser.mjs"
+  },
+  {
+    "id": "D43",
+    "phase": 5,
+    "page": 49,
+    "score": 1,
+    "guideline": "Create combinations that change the value of later choices.",
+    "resolver": "In workUI.ts compare the current trio’s projected finish with one available doctrine action. For Forge account for spending two extra Ice and the possible loss of passive press speed. For Temple include the second chamber’s drain and the 30-mana threshold. For Passage compare the express return with a rested or charted trip. Name the stage still determining completion so waiting remains a credible choice.",
+    "check": "For each doctrine build one scenario where intervening saves a component and another where the affected stage finishes first anyway.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N43",
+    "phase": 4,
+    "page": 49,
+    "score": 2,
+    "guideline": "Don't let one random offer dictate the entire strategy.",
+    "resolver": "Use the existing offerIndex rotation and supplier filters for all boards. Publish the next eligible alternatives and the time when current quotes disappear. Keep both starter orders, salvage and local production available under their existing conditions. When the preference changes, update only the next board’s terms. Honor the ticket, prices and deadline of every accepted mission even through supplier unlocks.",
+    "check": "Accept just before a board change, unlock another supplier and reload. The active contract keeps its quoted terms and ordinary alternatives remain available.",
+    "tests": [
+      "tests/trade.test.ts"
+    ],
+    "implementation": [
+      "src/trade.ts",
+      "src/tradePanel.ts",
+      "src/contractForecast.ts",
+      "src/campaign.ts",
+      "src/imports.ts"
+    ],
+    "workflow": "tests/tradeBrowser.mjs"
+  },
+  {
+    "id": "D44",
+    "phase": 5,
+    "page": 50,
+    "score": 3,
+    "guideline": "Support more than one route to a successful economy.",
+    "resolver": "Extend campaignBalance.test.ts with explicit policies for pairs only and Grand Cast when feasible. Run both through locally produced, imported and expedition-founded supply chains. Preserve existing doctrine and gift variants and record first victory, missed components, crew time away and scarce inputs spent. Separate changes to the opening from late casting policy by branching the same synchronization save. Keep ordinary victory possible on every path.",
+    "check": "Win each route with pairs alone. Then reproduce at least one faster triple finish and one seed where keeping a pair is preferable.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/campaignHistory.ts",
+      "src/trade.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N44",
+    "phase": 5,
+    "page": 50,
+    "score": 1,
+    "guideline": "Don't mistake larger penalties for a new kind of challenge.",
+    "resolver": "Turn the larger cast into a scheduling challenge. Move assembly work into one shared helper returning 400 base ticks per paid Grand Cast part and 600 otherwise. Use it for castCrew, advanceCycle and workUI progress. Keep the same 2,400-tick cutoff. Limit Temple parallelism to two simultaneous chambers and charge only the second. Preserve the single intervention and the midpoint crosswind affecting one eligible return.",
+    "check": "Return three parts together. Check serial installation at the shorter period, Temple’s two-chamber limit and exact mana use throughout overlap.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D45",
+    "phase": 3,
+    "page": 51,
+    "score": 2,
+    "guideline": "Make growth introduce a new kind of demand.",
+    "resolver": "Show settlement growth as a changing demand for labor. In Population total current dispatches, workers committed to construction, sleeping dots and free candidates from readyCrew. Treat overlapping statuses as one person with a named reason for exclusion. Beside the next district plan show how many eligible hands would remain after staffing it. Let players suspend selected low-priority routes before accepting the commitment.",
+    "check": "Count an exhausted courier once. Reserving three workers should lower free capacity by three without removing anyone already carrying a load.",
+    "tests": [
+      "tests/peoplePolicy.test.ts"
+    ],
+    "implementation": [
+      "src/energy.ts",
+      "src/peopleUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/peopleBrowser.mjs"
+  },
+  {
+    "id": "N45",
+    "phase": 5,
+    "page": 51,
+    "score": 2,
+    "guideline": "Don't allow permanent progression to solve the next opening in advance.",
+    "resolver": "Add a replay option beside the campaign comparison that passes only the seed and cosmetic settings to createWorld. Keep comparison records in the archive, never in starting faction state. Begin with empty history samples, no Next choice, no favors, no advance debt and no altered production modes. Clearly distinguish replay from loading a chapter or branching a saved world with its existing assets.",
+    "check": "After winning with favors and upgraded buildings, start a fresh same-seed world and compare resources, site positions and first birth against a clean start.",
+    "tests": [
+      "tests/economicHistory.test.ts",
+      "tests/archive.test.ts"
+    ],
+    "implementation": [
+      "src/archive.ts",
+      "src/campaignHistory.ts",
+      "src/economicHistory.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D46",
+    "phase": 5,
+    "page": 52,
+    "score": 2,
+    "guideline": "Give mature economies a large, staged use for surplus.",
+    "resolver": "After synchronization and doctrine choice, add an explicit Grand Cast command beside ordinary pairs. Require three warm, open, idle districts, three distinct eligible workers and complete local bills. Add one Lime at Exchange, one Purple at Reliquary and one Orange at Crucible. Preflight sockets, Guardian blocks and claims before any debit. Consume every bill atomically, end outstanding district trips, create three paid press parts and retain the 2,400-tick deadline. Never select this option automatically.",
+    "check": "Remove one extra crystal and reject the command without changing stock, crew, cycle index or pressPass. Restore it and confirm three debits.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N46",
+    "phase": 5,
+    "page": 52,
+    "score": -2,
+    "guideline": "Don't stretch a solved economy through a long mandatory cleanup phase.",
+    "resolver": "Target a shorter finish for players who build surplus and coordinate three operators. Two successful Grand Casts followed by one pair install eight pieces in three post-synchronization cycles, saving one cycle over four pairs. In workUI.ts compare time spent waiting for the extra crystals with the expected cycle saved. Keep the reliable pair visible. Measure synchronization-to-victory time, including restaging and retries.",
+    "check": "Compare paired saves across all doctrines. Require at least one faster prepared finish per doctrine and demonstrate a scarce-input case favoring pairs.",
+    "tests": [
+      "tests/economicHistory.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/campaignHistory.ts",
+      "src/trade.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D47",
+    "phase": 2,
+    "page": 53,
+    "score": 2,
+    "guideline": "Let players choose when to turn reserves into progress.",
+    "resolver": "Show the automatic offering protection from savingOffering and the 20 iron and 10 copper bill on the Next panel. Let a player prioritize a final birth instead, explicitly showing how far that pushes the offering away. Keep the existing ascend confirmation and recheck milestones and actual spendable stock there. An earmark never commits the gift, spends the offering early or reserves it twice.",
+    "check": "Reach eligibility, fund one competing birth, restore the offering and ascend. Verify exactly one ritual payment, one birth payment and one permanent gift.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/spawning.ts",
+      "src/ascension.ts",
+      "src/production.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "N47",
+    "phase": 2,
+    "page": 53,
+    "score": 2,
+    "guideline": "Don't prolong an unrecoverable state with compulsory upkeep.",
+    "resolver": "Add a recovery checklist driven by actual blockers in spawnStatus, prayerNeed and construction needs. Offer only legal actions such as releasing an earmark, disabling a gate or restoring a prayer seat. Preserve the last-worker and first-birth safeguards. If a player still cannot recover, expose the existing archive checkpoint restoration into a new slot. Never delete a struggling world automatically.",
+    "check": "Try no mana, full beds, a blocked project and unpaid relief. Verify an actionable exit or working checkpoint fork for each fixture.",
+    "tests": [
+      "tests/next.test.ts"
+    ],
+    "implementation": [
+      "src/next.ts",
+      "src/divine.ts",
+      "src/divineUI.ts",
+      "src/education.ts"
+    ],
+    "workflow": "tests/nextBrowser.mjs"
+  },
+  {
+    "id": "D48",
+    "phase": 5,
+    "page": 54,
+    "score": 3,
+    "guideline": "Carry a useful consequence of failure into the next attempt.",
+    "resolver": "Extend advanceCycle’s partial-success rules to Grand Cast. Keep each installed part. For each paid, unfinished district set its existing cold flag, release its crew and offer ordinary reheating for one Ice. A new triple requires all three districts warm again. Never refund the three surplus crystals or consume them a second time. Before synchronization keep the original requirement that both test pieces finish together.",
+    "check": "Force zero, one and two triple installations before timeout. Save and reload each case, verify remaining reheat bills and finish by ordinary casting.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N48",
+    "phase": 3,
+    "page": 54,
+    "score": 2,
+    "guideline": "Don't demand a full restart for an ordinary change of plan.",
+    "resolver": "Allow ordinary route and refill policy changes to be undone without reversing the simulation. Save the previous editable values in the current view and submit them as a new validated command. Recheck capacities, route identity and graph constraints. Do not restore inventory, fees or workers from historical snapshots. Keep permanent conversion and building specialization outside this mechanism and clearly label their confirmation screens.",
+    "check": "Change Supply, let a delivery finish and undo the change. Only the policy reverts. Delivered materials and earned experience stay in place.",
+    "tests": [
+      "tests/supplyPolicies.test.ts"
+    ],
+    "implementation": [
+      "src/network.ts",
+      "src/networkUI.ts",
+      "src/networkPreview.ts",
+      "src/logistics.ts"
+    ],
+    "workflow": "tests/networkBrowser.mjs"
+  },
+  {
+    "id": "D49",
+    "phase": 5,
+    "page": 55,
+    "score": 1,
+    "guideline": "Provide a repeatable challenge for comparing strategies.",
+    "resolver": "Add a comparison view in archive.ts for two saved worlds or checkpoints sharing a seed and rule version. Store compact milestone ticks for first copper, Ascension, synchronization and victory as they occur. Include doctrine, missed cycles and Grand Cast attempts. Display unavailable history explicitly for migrated saves. Offer to fork a checkpoint into a new slot so players can replay a decision without overwriting the original.",
+    "check": "Fork the same synchronization save. Finish each branch differently, compare the recorded times and verify the original checkpoint is unchanged.",
+    "tests": [
+      "tests/economicHistory.test.ts",
+      "tests/archive.test.ts"
+    ],
+    "implementation": [
+      "src/archive.ts",
+      "src/campaignHistory.ts",
+      "src/economicHistory.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N49",
+    "phase": 5,
+    "page": 55,
+    "score": 1,
+    "guideline": "Don't discard the evidence players need to understand a loss.",
+    "resolver": "Record bounded stage timings, peak shortages and rest interruptions on each active Part. At cycle end attach one compact account to the Chronicle with district, original bill, deadline, intervention and final stage. Keep the last few reports independently of the rolling five-minute graph. Link the last unresolved cause to the next attempt. Validate tick ordering and optional fields when reading old or interrupted casts.",
+    "check": "Force a delay by withholding Ice, then wait beyond chart retention and reload. The failure report must still name Ice and the correct district.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "D50",
+    "phase": 5,
+    "page": 56,
+    "score": 3,
+    "guideline": "Reward economic mastery with a visible transformation.",
+    "resolver": "Use the existing orrery drawing and Great Work sockets to preview the exact unfilled positions a proposed pair or trio can claim. Render projected parts as outlines with district names, then fill each on its actual installation tick. Mark paid cold pieces at their districts. Keep final completion tied to won and retain the living settlement after victory, with the finished work as its permanent record.",
+    "check": "Miss one triple component, reload and compare map and panel. Only installed parts are solid, and the final legal installation completes both views.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/orreryArt.ts",
+      "src/render.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  },
+  {
+    "id": "N50",
+    "phase": 5,
+    "page": 56,
+    "score": 3,
+    "guideline": "Don't grade success by stockpile size when the real objective is service.",
+    "resolver": "Extract the flexible socket check from castingOptions for reuse by pairs, singles and Grand Casts. Require at most eight total installations and at most two beyond district quotas. In validWork allow three distinct paid parts only for a marked Grand Cast after synchronization. Reconstruct the pre-cast socket counts by removing this cycle’s installations. Validate remaining crew and recoverable progress. Keep won authoritative for victory.",
+    "check": "Enumerate legal installed counts. Reject every overfilled triple and duplicate crew, reload a partial success and require two parts per district at victory.",
+    "tests": [
+      "tests/grandCast.test.ts"
+    ],
+    "implementation": [
+      "src/campaign.ts",
+      "src/castForecast.ts",
+      "src/workUI.ts"
+    ],
+    "workflow": "tests/grandCastBrowser.mjs"
+  }
+]

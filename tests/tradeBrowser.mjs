@@ -31,7 +31,8 @@ async function run(width, height, touch) {
     // cost at the Exchange. The player still needs to secure the supplier.
     const { entities, tick, factions: { p: f } } = fixture.world
     Object.assign(f, { age: 2, gift: 'gates', autoSpawn: false })
-    Object.assign(f.work, { blueprint: 'exchange', completed: 5, exchangeContracts: 3, expires: tick + 3600 })
+    Object.assign(f.work, { blueprint: 'exchange', completed: 5, exchangeContracts: 3, expires: tick + 3600,
+      lastExport: 'Fe', boardExport: 'Fe', vows: 1, favor: true })
     f.work.sites.exchange.open = true
     const site = entities[f.work.sites.exchange.id]
     site.inv = { Fe: 12, Cu: 6 }
@@ -52,7 +53,7 @@ async function run(width, height, touch) {
     await button('Secure Ember').waitFor()
     assert(await button('Secure Verdant').isDisabled())
     assert(await button('Secure Astral').isDisabled())
-    const quotes = page.locator('.work-card').filter({ hasText: /Bridge repairs|Beacon repair/ })
+    const quotes = page.locator('.work-card').filter({ has: page.locator('h4').filter({ hasText: /Bridge repairs|Beacon repair/ }) })
     const before = await quotes.allInnerTexts()
     assert.equal(before.length, 2)
     for (let i = 0; i < 10; i++) {
@@ -67,18 +68,35 @@ async function run(width, height, touch) {
     await page.getByText('Supplying', { exact: true }).waitFor()
     assert(await page.locator('.work-card').evaluateAll((cards) =>
       cards.every((card) => card.scrollWidth <= card.clientWidth + 2)))
+    // On this board, exporting copper earns 20s before the 40% Vow cut.
+    // Push a normal order through the paused preview and spend the one favor.
+    await press('Pause')
+    const cold = page.locator('.work-card').filter({ has: page.getByRole('heading', { name: 'Cold metal' }) })
+    assert.match(await cold.innerText(), /varied exports \+20s/)
+    assert.match(await cold.innerText(), /Missing/)
+    await button('Vow · 102s').waitFor()
+    await press('Send · 170s')
+    await press('Use favor · +20s')
+    await page.getByText(/Cold metal .*favor \+20s/).first().waitFor()
+    assert.equal(await button('Use favor · +20s').count(), 0)
+    await press('Recall')
+    await press('Play')
+    await button('Secure Verdant').waitFor()
     await press('Close')
     const saved = (await snapshot()).world
     const work = saved.factions.p.work
     assert.equal(work.offerIndex, 0)
     assert.equal(work.expires, tick + 3600)
     assert.equal(work.exchangeContracts, 3)
+    assert.equal(work.favor, undefined)
+    assert.equal(work.accepted[0].spent, true)
+    assert.equal(work.history.filter(h => h.text.includes('Cold metal extended')).length, 1)
     assert.deepEqual(work.suppliers, { ember: true })
     assert.deepEqual(work.jobs, [])
     assert.equal(saved.entities.dot.mission, undefined)
     assert.deepEqual(saved.entities[site.id].inv, { Fe: 0, Cu: 0 })
     assert.deepEqual(errors, [])
-    console.log(engine.name(), width, 'contract recall and supplier delivery passed')
+    console.log(engine.name(), width, 'contract recall, supplier delivery, varied demand and favor passed')
   } catch (e) {
     console.error(errors, (await page.locator('body').innerText()).slice(-900))
     throw e
@@ -88,6 +106,7 @@ async function run(width, height, touch) {
 }
 try {
   await run(1280, 800, false)
+  await run(390, 844, true)
   await run(375, 740, true)
 } finally {
   await browser.close()

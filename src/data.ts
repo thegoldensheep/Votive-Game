@@ -105,6 +105,7 @@ export const faithRates = [1, 1.5, 2, 2.5]
 export const ponderRates = [1, 1.5, 2, 3]
 export const cooldowns = [20, 18, 15, 12]
 export const prayerSeats = [4, 6, 8, 10]
+export const substituteIron = 10
 export const spawnIron = 2,
   spawnMana = 8,
   serviceRadius = 300

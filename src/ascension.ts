@@ -1,5 +1,6 @@
 import { dist, live, log, type Gift, type World, type Entity } from './model'
-import { stored, spendStock, substituteIron } from './production'
+import { stored, spendStock } from './production'
+import { substituteIron } from './data'
 
 export const gifts = {
   gates: {
@@ -34,16 +35,21 @@ export function routeTrialHint(w: World, from: Entity, to?: Entity) {
   const line = work?.deliveries?.find((r) => r.source === from.id && r.target === to.id)
   const hint = length < minimumDistance ? 'needs ' + minimumDistance + ' units for Ascension' :
     'Ascension · ' + receipts(w, line?.ticks ?? []) + '/3 deliveries in 120s'
-  return length + ' units · ' + hint
+  const repeat = w.factions.p.network?.routes.some(r => r.target === to.id && r.source !== from.id)
+  return length + ' units · ' + hint + (repeat ? ' · repeated destination counts once' : '')
+}
+
+export function bestTrialLines(w: World) {
+  const best = new Map<string, { source: string; target: string; count: number }>()
+  for (const {source, target, ticks} of w.factions.p.work?.deliveries ?? []) {
+    const count = receipts(w, ticks)
+    if (count > (best.get(target)?.count ?? 0)) best.set(target, { source, target, count })
+  }
+  return [...best.values()].sort((a, b) => b.count - a.count)
 }
 
 function lineProgress(w: World) {
-  const best = new Map<string, number>()
-  for (const line of w.factions.p.work?.deliveries ?? []) {
-    const count = receipts(w, line.ticks)
-    best.set(line.target, Math.max(count, best.get(line.target) ?? 0))
-  }
-  return [...best.values()].sort((a, b) => b - a)
+  return bestTrialLines(w).map(line => line.count)
 }
 
 export function recordTrialDelivery(w: World, from: Entity, to: Entity) {
@@ -114,8 +120,8 @@ export function savingOffering(w: World) {
 }
 
 export function milestones(w: World) {
-  const iron = stored(w, 'Fe')
-  const ingots = stored(w, 'Cu')
+  const iron = stored(w, 'Fe', false, 'ascension')
+  const ingots = stored(w, 'Cu', false, 'ascension')
   const choices = trials(w)
   const completed = choices.filter((t) => t.done).length
   const required = [
@@ -146,10 +152,11 @@ export function ascend(w: World, gift: Gift, confirm: boolean) {
   if (completed < trialsRequired) return `Complete three Ascension trials · ${completed}/${trialsRequired}`
   const unmet = required.find((m) => !m.done)
   if (unmet) return unmet.name
-  if (!spendStock(w, offering)) return 'Gather the offering first'
+  if (!spendStock(w, offering, false, 'ascension')) return 'Gather the offering first'
   if (f.work) delete f.work.deliveries
   f.gift = gift
   f.age = 2
+  ;(w.milestones ??= {}).ascension = w.tick
   const text = 'Age II · Awakening · ' + gifts[gift].name
   log(w, text, f.temple, 'age')
   return ''

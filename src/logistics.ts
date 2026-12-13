@@ -6,7 +6,7 @@ import { walkingSeconds } from './gates'
 import { dist, type Cost, type Entity, type Good, type Task, type World } from './model'
 import { awaitingCarrier, routeDemand, routeStock } from './network'
 import { casterNeeds } from './outpost'
-import { available, collectible, contents, isPlant, outputLimit, recipe, room, storageCapacity, total } from './production'
+import { available, collectible, contents, feedingPaused, isPlant, outputLimit, recipe, remainingInput, room, storageCapacity, total } from './production'
 import { crystalNeeds } from './progression'
 
 type Request = {
@@ -46,7 +46,7 @@ export function shipmentClaims(w: World, own: Entity[]) {
       return
     }
     const source = t.source && w.entities[t.source]
-    let n = source ? Math.min(capacity(w, d) - total(d.inv), routeStock(w, source, g)) : d.inv[g] ?? 0
+    let n = source ? Math.min(capacity(w, d) - total(d.inv), routeStock(w, source, g, target)) : d.inv[g] ?? 0
     const route = t.route && w.factions.p.network?.routes.find((r) => r.id === t.route)
     if (route) n = Math.min(n, routeDemand(w, target, route))
     if (t.quantity) n = t.quantity
@@ -54,10 +54,14 @@ export function shipmentClaims(w: World, own: Entity[]) {
     add(incoming, target, g, n)
   }
   for (const d of own) reserve(d)
+  for (const shipment of w.factions.p.work?.imports ?? []) {
+    if (shipment.target && shipment.loaded) add(incoming, w.entities[shipment.target], shipment.good, shipment.loaded)
+  }
   return {
     reserve,
     incoming: (b: Entity, g: Good) => incoming.get(b)?.[g] ?? 0,
     outgoing: (b: Entity, g: Good) => outgoing.get(b)?.[g] ?? 0,
+    loads: (b: Entity) => incoming.get(b),
     volume: (b: Entity) => total(incoming.get(b) ?? {}),
   }
 }
@@ -89,7 +93,7 @@ function requests(w: World, places: Entity[], sites: Entity[], ledger: ReturnTyp
     if (amount <= 0) continue
     needed.add(good)
     for (const target of stores) {
-      const n = Math.min(amount, room(target, good) - ledger.volume(target))
+      const n = Math.min(amount, room(target, good, ledger.loads(target)))
       if (n <= 0) continue
       list.push({ target, good, amount: n + ledger.incoming(target, good), staging: 'research', priority: 1 })
       amount -= n
@@ -100,27 +104,27 @@ function requests(w: World, places: Entity[], sites: Entity[], ledger: ReturnTyp
 
   // Follow actual recipes (including transmutation), without ordering a new
   // recipe or unlocking a technology. Unfilled raw needs guide the mining pass.
-  const plants = places.filter(isPlant)
+  const plants = places.filter(b => isPlant(b) && !feedingPaused(w, b, ledger))
   let size
   do {
     size = needed.size
     for (const b of plants) {
-      const { input, output, ratio } = recipe(b)
-      if ((needed.has(output) || b.order) && (b.inv[input] ?? 0) < ratio) needed.add(input)
+      const { input, output } = recipe(b)
+      if ((needed.has(output) || b.order) && (b.inv[input] ?? 0) < remainingInput(b)) needed.add(input)
     }
   } while (size !== needed.size)
   for (const target of plants) {
-    const { input, output, ratio } = recipe(target)
+    const { input, output, quantity } = recipe(target)
     const important = needed.has(output) || target.order
-    if ((target.inv[output] ?? 0) >= outputLimit) {
-      const store = stores.find((b) => room(b, output) > ledger.volume(b))
+    if ((target.inv[output] ?? 0) + quantity > outputLimit) {
+      const store = stores.find((b) => room(b, output, ledger.loads(b)) > 0)
       if (store) list.push({
         target: store, good: output, amount: target.inv[output]!, priority: important ? 2 : 3,
         sources: new Map([[target.id, target.inv[output]!]]),
       })
       continue
     }
-    const missing = ratio - (target.inv[input] ?? 0)
+    const missing = remainingInput(target) - (target.inv[input] ?? 0)
     if (missing > 0)
       list.push({ target, good: input, amount: missing, priority: important ? 2 : 3 })
   }
@@ -138,11 +142,17 @@ export function dispatch(
   const waiting = new Map<Entity, Cost>()
   const age = (r: Request) => w.tick - (r.target.waitingSince?.[r.good] ?? w.tick)
   const score = (r: Request) => r.priority - age(r) / 600
-  list.sort((a, b) => score(a) - score(b))
+  const next = w.factions.p.next
+  const rank = (r: Request) => next?.kind === 'project' && r.target.id === next.target ? -1 : 0
+  list.sort((a, b) => rank(a) - rank(b) || score(a) - score(b))
   const sources = new Map<Good, Entity[]>()
   for (const b of places) {
     for (const g of contents(b.inv)) {
-      if (!collectible(b, g) || (gathering.has(b.id) && (g === 'Purple' || g === 'Lime')) || awaitingCarrier(w, b, g)) continue
+      const count = collectible(b, g)
+      if (!count || (gathering.has(b.id) && (g === 'Purple' || g === 'Lime'))) continue
+      // Never hide a protected project or contract allocation behind an
+      // unrelated route that is waiting for the uncommitted balance.
+      if (awaitingCarrier(w, b, g) && available(b, g) === count) continue
       if (!sources.has(g)) sources.set(g, [])
       sources.get(g)!.push(b)
     }
@@ -150,9 +160,10 @@ export function dispatch(
 
   for (const r of list) {
     const { target, good, site, district, staging } = r
-    const stockAt = district && ownsPledge(w, target) ? collectible : available
+    const stockAt = district && ownsPledge(w, target) ? collectible :
+      (source: Entity, g: Good) => available(source, g, false, site ? target.id : undefined)
     let remaining = r.amount - ledger.incoming(target, good) - claims.projected(target, good)
-    if (!site && storageCapacity(target)) remaining = Math.min(remaining, room(target, good) - ledger.volume(target))
+    if (!site && storageCapacity(target)) remaining = Math.min(remaining, room(target, good, ledger.loads(target)))
     if (district) remaining = Math.min(remaining, 100 - total(target.inv) - ledger.volume(target))
     if (remaining <= 0) continue
     // A blocked processor needs at least one batch. Fill a carrier if possible.

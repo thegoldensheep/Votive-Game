@@ -1,3 +1,5 @@
+> These findings predate revision 14. See the [resource management guide and current measurements](resource-management.md) for the new rules.
+
 # The Great Work gameplay review
 
 These numbers follow the 30 passes in the review of [0649afc](https://github.com/thegoldensheep/Votive-Game/commit/0649afc8efdaf4ce8d96a771e6d3b6ef661c607d). Use the [player guide](../README.md) for costs and controls and the [campaign runs](balance.md) for comparisons across seeds. Test names below refer to files under [tests](../tests), with the suffix `.test.ts` omitted.

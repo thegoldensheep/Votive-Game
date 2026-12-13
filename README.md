@@ -8,6 +8,16 @@ Open **New Universe** to begin from scratch. To jump ahead, choose **Saved World
 
 ![An Age II settlement with two specialized halls, three schools and a one-way gate from the military station toward a ruin](docs/votive.png)
 
+## Resource management · revision 14
+
+[Play the new decisions and reproduce the measurements](docs/resource-management.md) · [Opening comparison](docs/opening.md) · [Production choices](docs/production.md) · [PDF coverage by ID](docs/coverage.html)
+
+**Stock** separates finished output, usable inventory, protection, cargo and materials at their destinations. Open **Accounting & trend** for the last five simulated minutes. Select a change under **Policy changes & mana payments** to compare equal windows around the order. **The Great Work → Shortages & timing** shows which destination needs a delivery, its carriers and the effect of an optional ward.
+
+While paused, queue actions and move them into the desired order. Conflicts are checked against the preceding actions. On resume, each order is checked again. Independent orders still run after a rejection. The Temple can exchange four free iron for eight mana after your first birth when charge drops below eight. Half of future prayer income repays four mana before another advance becomes available.
+
+In **Network**, set a refill point below Supply to send larger loads less often. Reserve space for a scarce material at a mixed store, cap an overflow route, copy lines to new recipients or suspend a group while its carriers finish their trips. **Undo policy** reapplies validated settings. It leaves the goods where they are.
+
 ## First Light
 
 1. The first **Iron Processor** blueprint is already marked near the temple. God automatically surveys the deposit, mines eight ore and builds the processor.
@@ -15,11 +25,15 @@ Open **New Universe** to begin from scratch. To jump ahead, choose **Saved World
 3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
 4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 
+Mark a Science Hall with **Birth first** or **Project first** to choose who receives the next two free iron. The first worker and any necessary replacement still come first. Change **Next** from God, the Temple or the site until pickup. Construction materials already delivered stay put. Once Ascension is available, you can also protect the offering. [Compare opening strategies](docs/opening.md) for the measured effect on staffing and first copper.
+
 At three dots, open **The Great Work**. Send four iron with one courier, or send two workers to survey a ruin for 45 seconds. Both bring back the celestial blueprint. Take rotating orders to exchange surplus stock, or send a salvage party. A courier visits the source building and travels to the district. You can interrupt work, and anything already delivered stays on site. A **Vow** shortens a contract deadline by 40% for a star in the Chronicle.
 
 **Rekindle** helps a stranded god complete the opening before the first worker arrives. It restores a starter reserve of up to 80 mana that cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
 
 God spends mana during every working tick. Flying costs 1 mana/s, building and upgrading cost 1.5/s, surveying costs 2/s for two seconds, and mining costs 2.5/s for two units. Hauling costs flight mana plus 1.5 mana per pickup or delivery. Holding position, waiting for supplies and the emergency return to Rekindle are free. Open God or the temple to see generation, current work costs and gate upkeep. The HUD shows their net rate. Transfers, births and spells are separate one-time charges.
+
+You can offer the first worker a prayer seat as soon as they are eligible. Choose **Keep mining** to dismiss the suggestion. Reopen prayer help at the Temple at any time. After the first birth, a **Temple advance** exchanges four uncommitted iron for eight mana when you have less than eight. Half of prayer income repays four mana before another advance becomes available. Suspending an active gate also stops its upkeep and changes travel times.
 
 When a birth or divine task needs more mana and no prayer income is expected, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels, specialty and trade courses. Personal growth, AP, energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
 
@@ -145,6 +159,8 @@ Research **Lecture Halls** for 2 then 4 base seats and **Accelerated Instruction
 
 Keep one active upgrade and up to **three waiting** in each building’s installation queue, the Temple’s pondering queue, each hall’s Main and Junior queues and each scientist’s personal queue. Choose **Queue all halls** to add a project to compatible Main queues. The usual immediate commands still switch research. Use **Up**, **Down** and **Remove** to edit the waiting order. A later tier must follow its predecessor. While paused, the panel previews your orders and applies them on resume.
 
+Each research lane starts in queue order by default. Enable **Skip blocked projects** in that lane to let qualified staff start a later independent tier while the head waits. The skipped order keeps its position and any protected crystals. The lane checks the head again before starting another tier.
+
 A blocked order keeps its place. Check the warning in the panel for missing staff or supplies. Queuing a paid project authorizes spending processed crystals from the Temple or Storehouses when it starts. Halls share the fee and progress for each tier. Only an active installation requests material deliveries. Completing a shared project clears that exact tier from every queue.
 
 After **15 game seconds** without work (3.75 real seconds at 4×), seated staff look for a project. In Age I after University charter, halls favor one elective suited to their team, then available Ascension research. Otherwise they choose the cheapest free or previously paid project they can advance. If only paid work remains, they start the cheapest eligible project they can afford, after protecting partial fees for eligible queued orders across the settlement. Check reserved and spendable stock before choosing a project. Cost is measured in research or pondering points. Ties follow curriculum order.
@@ -200,6 +216,10 @@ Every dot has a bed. The first six live at the temple, then new arrivals fill co
 
 At zero energy a dot travels home or to a nearer Waystation and sleeps for 60 seconds by default. Travel time is separate. The first six residents always receive normal recovery. Additional residents sleep 25% longer without a Retreat or working Waystation within 150 units of home. Each facility serves up to twelve nearby residents. Retreat residents also sleep in half the time. Cargo stays with its carrier. An exhausted soldier leaves a challenge immediately. If everyone withdraws, the challenge ends.
 
+**Population** lists available workers and groups residents who need a home, a post, a classroom, a replacement assignment target or rest coverage. **Auto-spawn with covered beds only** waits for local service after the first six residents. You can still order a birth manually, and a settlement without workers can still replace its first worker.
+
+Inspect an ordinary house to compare local changes from a Retreat and a Tenement. In a Retreat or Waystation, open **Compare nearby residents** and choose **Reserve next slot** to give one resident priority. The preview names anyone losing service and estimates the effect on their next shift. Losing local iron supply pauses a frontier reservation. Moving out of range clears it. A sleep already in progress keeps its original wake time.
+
 Faith dots study energy and sleep at a **Faith School**. No Temple teaching is required for these core classes or the personal rest path. Optional Temple blessings grant all Faith dots 5% more energy per Energy tier and 5% shorter sleep per Sleep tier. Advanced Rest grants 10% faster recovery travel. Other roles study at a **Worker Training School**. Choose a student manually or leave automatic enrollment on to fill spare seats after regular classes. Energy reserves and Efficient sleep can be studied independently.
 
 | Course | Age I | Age II |
@@ -226,15 +246,29 @@ Have a level II worshipper lead the Rite of Awakening. Auto-spawn now reserves t
 
 ## Awakening
 
-The contract board rotates every three minutes or on fulfillment. Recall is free and keeps the original quotes and deadlines. Founding Charter exchanges six iron for two copper. Copper Tools exchanges four copper for eight iron.
+### Choosing a delivery
 
-The Exchange imports Ice. Complete Exchange contracts and send one-time supplier deliveries to specialize in trade. Only fulfilled contracts count toward supplier access. A Rolling Delivery pledges twelve iron. Deliver three lots of four to earn four Lime, enough for one Living Conduit.
+Choose one of two external orders. The board rotates every three minutes or when you fulfill an order from the current board. Founding Charter exchanges six iron for two copper. Copper Tools exchanges four copper for eight iron. You can also send two workers on an untimed salvage mission.
+
+Once the Exchange opens, look for **varied exports +20s**. Each new board compares its orders with your last completed export. The largest item in the bill determines the export, with the material ID breaking ties. Switching materials buys 20 extra seconds. The reward stays the same. Each card shows estimated completion and receipt times, plus the last safe departure. These estimates assume the assigned worker can use the listed supplies and routes without interruption.
+
+A **Vow** shortens the adjusted delivery window by 40%. Each fulfilled Vow adds a star and grants a temple favor. You can hold one favor. Spend it to give one ordinary active contract 20 extra seconds. You cannot extend a Vow, extend an order twice or recover the favor by recalling the courier. A recall leaves deliveries at the district. The quote keeps its original clock until the board changes.
+
+### Importing crystals
+
+Bridge repairs earns six Pure Ice for fourteen iron and four copper. This opens a path to advanced materials without any advanced extraction research. Complete Exchange contracts and send one-time supplier deliveries to unlock more orders. Only fulfilled contracts count toward supplier access.
+
+Rolling delivery pledges twelve iron. Deliver three lots of four to earn four Lime, enough for one Living Conduit. Each paid lot is spent even if you recall the courier or miss the final deadline. Temple glass exchanges two Orange, two Lime and four copper for five Purple. Select **Find** on a missing district material to compare local production, conversion and trade.
 
 | Supplier | Import | Requirement | Delivery |
 | --- | --- | --- | --- |
 | Ember | Orange | 3 Exchange contracts | 12 iron, 6 copper |
 | Verdant | Lime | 6 Exchange contracts | 16 iron, 8 copper |
 | Astral | Purple | Both suppliers and an open Reliquary | 10 copper |
+
+The supplier deadline ends at the final payment. Your courier then carries the reward home, making additional trips when needed. **Returning imports** shows units awaiting pickup and in transit. Make space in a compatible store or reserve room there before committing. Goods become usable when unloaded. Starter trades, Ice rewards, salvage and contracts already active in older saves keep their automatic deposits.
+
+### Restoring districts
 
 Open the Exchange, Reliquary and Crucible in any order after returning the blueprint. Compare discovered locations before committing to restoration. Once restoration begins, the district location is permanent. You can mix construction and expeditions. A restoration needs one worker, paid materials and a seated scientist. For an expedition, escort a convoy, defeat the local guardian or secure the Crucible with four soldiers. You can restore all three districts without recruiting a soldier.
 
@@ -256,9 +290,13 @@ Choose a permanent doctrine. Forge speeds up pressing by 20% while two spare Ice
 
 Once per cycle, **The Eternal Forge** spends two extra Ice at the strained press to speed it up, **The Great Passage** opens an express return, or **The Living Temple** puts God on a second assembly line at home for one mana per second. You can win without soldiers. Sending two soldiers to scout a route for 35 seconds doubles the next return speed there and protects that shipment from crosswinds. Only destinations with usable sockets can be charted. Discard an unwanted chart to plan another trip.
 
-Each cycle uses two distinct districts while both pieces can fit. A normal press takes 40 seconds, a strained one takes 55. At 60 seconds a crosswind can slow a returning component. The Temple takes 30 seconds per part, so aim for the first by 60 seconds and the second by 90. A cycle Vow awards a star for finishing without divine aid. Spells and the Living Temple intervention break that Vow.
+An ordinary cycle uses two distinct districts while both pieces can fit. A normal press takes 40 seconds, a strained one takes 55. At 60 seconds a crosswind can slow a returning component. The Temple takes 30 seconds per part, so aim for the first by 60 seconds and the second by 90. A cycle Vow awards a star for finishing without divine aid. Spells and the Living Temple intervention break that Vow.
+
+After synchronization, a **Grand Cast** lets three distinct operators launch together. Stage each normal recipe and one extra local crystal at each district. All three bills are due up front. Primary assembly takes 20 seconds per part before bonuses. Compare the projected final return with a pair, and check the outlined sockets before paying. Two successful triples and a pair can fill all eight sockets in three further cycles.
 
 A miss preserves installed parts and unspent supplies. If synchronization fails, both paid test pieces qualify for reheating, including one already finished. The pair must pass together. Reheat an unfinished part with one Ice for a 15-second press. If a single press is needed to finish, send just one worker. Six sockets need two of each component and the last two accept any kind. Complete all eight to end the Black Tide, review the Chronicle and **Continue building**.
+
+Use **Chronicle** to inspect the last eight cycle reports. In **Saved Worlds**, select **Compare** on two saves from the same seed and rules to compare milestones, casting labor and scarce inputs. **Replay same seed** creates an independent settlement. Retry a checkpoint to repeat a decision with the supplies available at that moment.
 
 ## Advanced production and expeditions
 
@@ -353,7 +391,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 9 preserves existing maps, earned Mastery trial credit, established market access and active contracts. It removes obsolete charts, releases expired patrols and repairs circular hauling assignments with cargo retained. Revision 8 saves University classes, team preferences and Lab Notes. Completed school research in earlier worlds unlocks both sets of improvements. Existing installations and queues stay in place. Partially researched school upgrades stay on the Worker School track. Revision 7 saves personal growth, shortage timers and individual shipment quantities. Existing dots start with zero AP and keep their training. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 14 adds economic history, priorities, shipment policies, housing coverage, locked batches, supplier returns, cast outcomes and campaign comparisons. Earlier worlds start with empty history, and past milestone times remain unavailable when missing. Revision 9 preserves existing maps, earned Mastery trial credit, established market access and active contracts. It removes obsolete charts, releases expired patrols and repairs circular hauling assignments with cargo retained. Revision 8 saves University classes, team preferences and Lab Notes. Completed school research in earlier worlds unlocks both sets of improvements. Existing installations and queues stay in place. Partially researched school upgrades stay on the Worker School track. Revision 7 saves personal growth, shortage timers and individual shipment quantities. Existing dots start with zero AP and keep their training. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -375,6 +413,7 @@ node tests/browser.mjs
 WEBKIT=1 node tests/browser.mjs
 node tests/universityBrowser.mjs
 node tests/buildSelection.mjs
+node tests/nextBrowser.mjs
 node tests/networkBrowser.mjs
 node tests/workBrowser.mjs
 node tests/tradeBrowser.mjs

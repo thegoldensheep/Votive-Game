@@ -8,15 +8,15 @@ export function interference(f: Faction, tick: number) {
   return effectiveTide(f, tick)?.kind === 'Interference' ? 1 : 0
 }
 export function gateUpkeep(f: Faction, reserve: number, extra = 0) {
-  // As with prayer, use fortieths to avoid drifting across a one-mana threshold.
+  // As with prayer, use eightieths to avoid drifting across a one-mana threshold.
   // Earlier gates have priority if there isn't enough for both.
-  let mana = Math.round(f.charge * 40)
+  let mana = Math.round(f.charge * 80)
   for (const gate of f.gates ?? []) {
-    const cost = 2 + (gate === f.gates![0] ? extra * 2 : 0)
-    gate.active = gate.enabled && mana >= cost + reserve * 40
+    const cost = 4 + (gate === f.gates![0] ? extra * 4 : 0)
+    gate.active = gate.enabled && mana >= cost + reserve * 80
     if (gate.active) mana -= cost
   }
-  f.charge = mana / 40
+  f.charge = mana / 80
 }
 
 // Plan over the direct path and at most two one-way gates. Re-evaluate each
@@ -60,10 +60,21 @@ export function walkingSeconds(w: World, u: Entity, destination: Point, base = w
   return legSeconds(w, u, distance, base, start)
 }
 
+export const dockRange = (u: Entity, b: Entity) => u.r + b.r + 1
+// Spread workers around the near side of a site instead of stacking an entire
+// crew on a single pixel. The same dot keeps its berth across saves and trips.
+export function dockApproach(w: World, u: Entity, b: Entity) {
+  const range = dockRange(u, b)
+  const home = w.entities[w.factions.p.temple]
+  if (u.kind === 'god' || b === home || dist(u, b) <= range + 0.0001) return { point: b, range }
+  const offset = Math.sin(Number(u.id.slice(1)) * 2.4 || 0)
+  const angle = Math.atan2(home.y - b.y, home.x - b.x) + offset
+  return { point: { x: b.x + range * Math.cos(angle), y: b.y + range * Math.sin(angle) }, range: 0 }
+}
+
 // A jump uses the rest of its tick, even from directly atop the entrance.
 // Carry the actual contact point forward when estimating a second leg.
-export function walkingArrival(w: World, d: Entity, to: Entity, base = walkSpeed, elapsed = 0) {
-  const range = to.r + d.r
+export function walkingArrival(w: World, d: Entity, to: Point & { r?: number }, base = walkSpeed, elapsed = 0, range = (to.r ?? 0) + d.r) {
   let from: Point = d
   let ticks = 0
   const duration = (distance: number) =>

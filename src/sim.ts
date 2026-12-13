@@ -1,3 +1,8 @@
+import { permanentReview } from './orderReview'
+import { chooseNext, hasWorker, nextOverride, reconcileNext, refreshNextClaims, releaseNext, takeAdvance } from './next'
+import { cmdRest, pruneRest } from './energy'
+import { available, stored } from './production'
+import { history, mark, consumed, recordOrder, resetPayment, sampleEconomy } from './economicHistory'
 import { refreshPledges } from './production'
 import { initWork, cmdWork, tickWork } from './campaign'
 import { cmdCareer, tickCareers } from './careers'
@@ -33,7 +38,8 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 9,
+    revision: 14,
+    milestones: {},
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -99,9 +105,14 @@ function birth(w: World, automatic = false): string {
   const { blocked, autoBlocked, cargo, autoCargo, dots } = spawnStatus(w)
   if (blocked) return blocked
   if (automatic && autoBlocked) return autoBlocked
-  const held = Math.min(spawnIron, automatic ? autoCargo : cargo)
-  if (held < spawnIron && !spendStock(w, { Fe: spawnIron - held })) return 'Need iron ingots'
-  if (held) g.inv.Fe = cargo - held
+  const selected = f.next?.kind === 'birth' && hasWorker(w)
+  const held = Math.min(spawnIron, automatic || f.next ? autoCargo : cargo)
+  if (held < spawnIron && !spendStock(w, { Fe: spawnIron - held }, false, 'birth')) return 'Need iron ingots'
+  if (held) {
+    g.inv.Fe = cargo - held
+    consumed(w, 'Fe', held)
+  }
+  mark(w,'Birth',-spawnMana)
   f.charge = Math.max(0, f.charge - spawnMana)
   f.kindling = 0
   f.lastSpawn = w.tick
@@ -116,6 +127,8 @@ function birth(w: World, automatic = false): string {
     r: 4,
     history: ['Spawned by God'],
   })
+  if (selected) releaseNext(w, 'Birth paid')
+  else if (f.next) refreshNextClaims(w)
   log(w, dot.name + ' spawned', dot.id, 'birth', { subjects: 'workers', action: 'spawned' })
   return ''
 }
@@ -123,15 +136,40 @@ function birth(w: World, automatic = false): string {
 // Orders are rechecked against the current world, including orders issued while paused.
 export function command(w: World, type: string, p: Record<string, any> = {}, faction = 'p'): string {
   if (faction !== 'p' || !p || typeof p !== 'object') return 'Invalid order'
+  const f = w.factions.p
+  if (p.permanentReview !== undefined && p.permanentReview !== permanentReview(w,type,p))
+    return 'Commitments changed. Review this permanent decision again.'
+  const review = f.next ? nextOverride(w, type, p) : ''
+  if ((review || p.overrideNext !== undefined) && p.overrideNext !== review)
+    return review || 'Review the changed priority first'
+  // Validate the command at its real point of use. Restore the preference on
+  // any failure without logging a cancellation or moving stock.
+  const waived = review && f.next
+  if (waived) {
+    delete f.next
+    refreshNextClaims(w)
+  }
   const issue = applyOrder(w, type, p)
+  if (waived) {
+    f.next = waived
+    if (issue) refreshNextClaims(w)
+    else releaseNext(w, 'Overridden')
+  }
+  if (!issue && f.next) reconcileNext(w)
   // A second command may run in the same tick (including a paused preview).
   // Every successful mutation must publish its new inventory and cargo claims.
-  if (!issue) refreshPledges(w)
+  if (!issue) {
+    pruneRest(w)
+    refreshPledges(w)
+    recordOrder(w,type,p)
+  }
   return issue
 }
 
 function applyOrder(w: World, type: string, p: Record<string, any>): string {
   const f = w.factions.p
+  if (type === 'next') return chooseNext(w, p)
+  if (type === 'templeAdvance') return takeAdvance(w)
   if (type === 'work') return cmdWork(w, p)
   if (typeof p.actor === 'string' && w.entities[p.actor]?.mission && type !== 'rename')
     return 'Finish or recall this district order first'
@@ -167,6 +205,7 @@ function applyOrder(w: World, type: string, p: Record<string, any>): string {
     return ''
   }
   const error =
+    cmdRest(w,type,p) ??
     cmdCareer(w, type, p) ??
     cmdFitting(w, type, p) ??
     cmdNetwork(w, type, p) ??
@@ -187,7 +226,9 @@ function applyOrder(w: World, type: string, p: Record<string, any>): string {
 
 export function step(w: World, ticks = 1) {
   for (let i = 0; i < ticks; i++) {
+    if(!w.economy) history(w)
     w.tick++
+    resetPayment(w)
     tickCareers(w)
     tickProgression(w)
     tickOutposts(w)
@@ -197,6 +238,12 @@ export function step(w: World, ticks = 1) {
     tickEnergy(w, leaveEncounter)
     restoreDisplaced(w)
     if (w.tick % 5 === 0) discover(w)
+    if (w.factions.p.next) {
+      reconcileNext(w)
+      refreshNextClaims(w)
+    }
     if (w.factions.p.autoSpawn) birth(w, true)
+    if (w.milestones?.copper!==undefined && w.milestones.spendable===undefined && w.factions.p.work?.firstCopper && stored(w,'Cu')) w.milestones.spendable=w.tick
+    sampleEconomy(w,available)
   }
 }

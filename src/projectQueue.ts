@@ -155,6 +155,10 @@ function scientistLane(w: World, dot: Entity): Lane | undefined {
 }
 
 export function validProjectQueues(w: World, e: Entity) {
+  if (e.skipJunior !== undefined && ((w.revision ?? 0) < 12 || typeof e.skipJunior !== 'boolean' || !isHall(e))) return false
+  if (e.skipProject !== undefined && ((w.revision ?? 0) < 12 || typeof e.skipProject !== 'boolean' || e.dead ||
+    e.owner !== 'p' || !(isHall(e) || e.id === w.factions.p.temple || (e.kind === 'dot' && e.dotType === 'scientist'))))
+    return false
   if (e.juniorQueue !== undefined && (!isHall(e) || !validOrders(w, laneFor(w, e, undefined, true), e.juniorQueue)))
     return false
   if (e.projectQueue === undefined) return true
@@ -198,6 +202,20 @@ export function editedQueue(w: World, lane: Lane, index: number, edit: string) {
     ;[queue[index], queue[other]] = [queue[other], queue[index]]
   }
   return validOrders(w, lane, queue) ? queue : undefined
+}
+
+export function skipProjectOrder(w: World, p: Record<string, unknown>) {
+  const post = typeof p.target === 'string' ? w.entities[p.target] : undefined
+  const dot = typeof p.actor === 'string' ? w.entities[p.actor] : undefined
+  if (typeof p.enabled !== 'boolean' || !post || !(isHall(post) || post.id === w.factions.p.temple) ||
+      (p.slot !== undefined && p.slot !== 'primary' && p.slot !== 'fallback') ||
+      (p.slot === 'fallback' && !isHall(post))) return 'Choose a research lane'
+  if (p.actor !== undefined && (!dot || dot.dead || dot.kind !== 'dot' || dot.owner !== 'p' ||
+      dot.dotType !== 'scientist' || dot.post !== post.id || !isHall(post) ||
+      dot.assignment || p.slot === 'fallback')) return 'Choose an individual scientist at this hall'
+  const owner = dot ?? post
+  owner[p.slot === 'fallback' ? 'skipJunior' : 'skipProject'] = p.enabled
+  return ''
 }
 
 export function projectQueueOrder(w: World, action: string, p: any) {
@@ -280,19 +298,43 @@ export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff:
   return 'Free a level ' + rank + ' scientist from ' + (lane.junior ? 'main or individual work' : 'individual work')
 }
 
+export const canSkip = (lane: Lane) => lane.junior ? lane.owner.skipJunior : lane.owner.skipProject
+
+// Price the strict heads first, even when they have only part of a fee.
+// A skipped item stays in position. Later tiers cannot leapfrog their predecessor.
+export function queueCandidate(w: World, lane: Lane, staff: Entity[], strict = false) {
+  // A running alternative occupies the lane but leaves the head's fee
+  // protected. Strict lanes keep their original idle-only reservation.
+  if (lane.post.autoPaused || (lane.active && !(strict && canSkip(lane)))) return
+  const skip = !strict && canSkip(lane)
+  for (let index = 0; index < (skip ? lane.queue.length : 1); index++) {
+    const item = lane.queue[index]
+    if (!item || item.tier !== (w.factions.p.levels[item.id] ?? 0) + 1 ||
+        projectBlocker(w, lane, item, staff, false)) continue
+    const { id, tier } = item
+    const level = subject(id)!.levels[tier - 1]
+    const fee = price(w, id, level)
+    if (fee && skip) {
+      if (crystalIssue(w, fee)) continue
+      if (index > 0 && (crystalBudget(w).get(fee.crystal)?.free ?? Infinity) < fee.count) continue
+    }
+    return { lane, id, tier, level, fee, index }
+  }
+}
+
 // Recheck readiness as each lane starts. An individual order can occupy
 // the last available scientist before the hall's main or junior order.
-export function* readyQueues(w: World, post: Entity, staff: Entity[]) {
+export function* readyQueues(w: World, post: Entity, staff: Entity[], strict = false) {
   const lanes = staff.filter((d) => !d.assignment && d.projectQueue?.length).map((d) => laneFor(w, post, d))
   if (post.projectQueue?.length) lanes.push(laneFor(w, post))
   if (post.juniorQueue?.length) lanes.push(laneFor(w, post, undefined, true))
   for (const lane of lanes) {
-    const item = lane.queue[0]
-    if (lane.active || !item || projectBlocker(w, lane, item, staff, false)) continue
-    const { id, tier } = item
-    if (tier !== (w.factions.p.levels[id] ?? 0) + 1) continue
-    const level = subject(id)!.levels[tier - 1]
-    yield { lane, id, tier, level, fee: price(w, id, level) }
+    const candidate = queueCandidate(w, lane, staff, strict)
+    if (!strict && canSkip(lane) && candidate?.index !== 0) {
+      const head = queueCandidate(w, lane, staff, true)
+      if (head?.fee) yield { ...head, reserve: true }
+    }
+    if (candidate) yield { ...candidate, reserve: false }
   }
 }
 
@@ -308,7 +350,7 @@ export function crystalBudget(w: World, own = live(w, 'p')): Budget {
     if (post.autoPaused || (post.id !== w.factions.p.temple && !isHall(post))) continue
     const staff = post.id === w.factions.p.temple ? activePrayer(w, own) :
       own.filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
-    for (const { id, fee } of readyQueues(w, post, staff)) {
+    for (const { id, fee } of readyQueues(w, post, staff, true)) {
       if (!fee || counted.has(id)) continue
       counted.add(id)
       const good = fee.crystal

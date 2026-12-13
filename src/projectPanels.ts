@@ -4,7 +4,7 @@ import { fittings, type Fitting } from './fittingRules'
 import { type Entity, type World, live } from './model'
 import { goods, numerals as ranks } from './data'
 import {
-  accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject, switchedQueue,
+  accepts, canSkip, queueCandidate, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject, switchedQueue,
 } from './projectQueue'
 import { activePrayer, faithCourses } from './faith'
 import { dotName, fieldCourses, fieldNames, fieldUnlock } from './military'
@@ -143,6 +143,8 @@ function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
 
 function projectQueue(w: World, lane: Lane, list: Project[]) {
   const staff = lane.post.type === 'temple' ? activePrayer(w) : roster(w).filter((dot) => dot.post === lane.post.id)
+  const skipping = canSkip(lane)
+  const candidate = skipping && queueCandidate(w, lane, staff)
   const rows = lane.queue.map((item, index) => {
     const { id, tier } = item
     const edit = (label: string, edit: string) =>
@@ -157,7 +159,11 @@ function projectQueue(w: World, lane: Lane, list: Project[]) {
   })
   return `<strong>Queue · ${rows.length}/3</strong>
     ${rows.length ? '<ol class="upgrade-queue">' + rows.join('') + '</ol>' : ''}
-    <small>Queued projects start in order and spend any required crystals when they start.</small>`
+    <button role="switch" aria-checked="${!!skipping}" ${attr('skipProject', { ...queueParams(lane), enabled: !skipping })}>Skip blocked projects · ${skipping ? 'On' : 'Off'}</button>
+    <small>${skipping ? 'Start the next independent tier using unreserved crystals. Check the first project again at every start.' :
+      'Queued projects start in order and spend any required crystals when they start.'}</small>
+    ${candidate && candidate.index > 0 ? '<small>First project stays queued · next available · ' +
+      esc(projectName(candidate.id, candidate.tier - 1)) + '</small>' : ''}`
 }
 
 function queueButtons(w: World, lane: Lane, item: Project, halls: Entity[]) {

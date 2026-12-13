@@ -4,7 +4,7 @@ import { science } from '../src/curriculum'
 import { destination } from '../src/campaign'
 import { siteCost, siteLevel, siteTime, upgradeQuote } from '../src/construction'
 import { placement, plannedSites } from '../src/economy'
-import { restCoverage, restDestination, sleepTicks, tickEnergy, useEnergy } from '../src/energy'
+import { restCoverage, restDestination, shiftForecast, sleepTicks, tickEnergy, useEnergy } from '../src/energy'
 import { supplied } from '../src/frontier'
 import { stock } from '../src/industryPanels'
 import { inspect } from '../src/inspectors'
@@ -224,6 +224,7 @@ it('compares compact and sprawling towns at the same cost and measures productiv
     const house = building('house', 90)
     building('house', house.x - distance).fit = 'retreat'
     const worker = dot(house.x, house)
+    const expected = shiftForecast(w, worker)
     let productive = 0
     // A continuously staffed local job isolates recovery from travel and supply.
     const minutes = 150
@@ -235,7 +236,9 @@ it('compares compact and sprawling towns at the same cost and measures productiv
       }
       tickEnergy(w, () => {})
     }
-    return productive / 20 / minutes
+    const seconds = productive / 20 / minutes
+    expect(seconds).toBeCloseTo(expected.productive, 1)
+    return seconds
   }
   const compact = secondsPerMinute(90), sprawl = secondsPerMinute(290)
   expect(compact).toBeGreaterThan(sprawl)

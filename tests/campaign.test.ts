@@ -147,7 +147,7 @@ it('shelters a migrated world until acknowledged, forecasts a wave and lets the 
   delete w.factions.p.work
   const copy = reload(w),
     a = copy.factions.p.work!
-  expect(copy.revision).toBe(9)
+  expect(copy.revision).toBe(14)
   step(copy, 20)
   expect(a.tide).toBeUndefined()
   expect(a.blueprint).toBe('exchange')

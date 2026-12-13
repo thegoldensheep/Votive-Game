@@ -58,7 +58,7 @@ export function pressForecast(w: World, d: Entity, site: Site, part?: Part) {
   const a = w.factions.p.work!
   const target = destination(w, site)
   const home = w.entities[w.factions.p.temple]
-  let elapsed = 0, shortage = false, pressing = 0, resting = false
+  let elapsed = 0, shortage = false, pressing = 0, sleep = 0
   const courier = { ...d }
   function visit(to: Entity) {
     const leg = walkingArrival(w, courier, to, 55, elapsed)
@@ -102,49 +102,70 @@ export function pressForecast(w: World, d: Entity, site: Site, part?: Part) {
     elapsed += Math.max(1, pressing) - 2
   }
   if (elapsed >= energy(w, d)) {
-    resting = true
+    sleep = sleepTicks(d, w)
     const bed = restDestination(w, d, courier)
     visit(bed)
-    elapsed += sleepTicks(d, w)
+    elapsed += sleep
     visit(target)
   }
   const swift = part?.stage === 'return' ? !!part.swift :
-    resting ? a.doctrine === 'passage' : restedCourier(w, d, elapsed)
+    sleep ? a.doctrine === 'passage' : restedCourier(w, d, elapsed)
   const speed = returnSpeed(a, site, swift)
-  let arrival = elapsed + Math.max(1, walkingArrival(w, courier, home, speed, elapsed).ticks)
-  if (!resting && arrival > energy(w, d)) {
-    resting = true
-    arrival += sleepTicks(d, w)
+  const returnTicks = Math.max(1, walkingArrival(w, courier, home, speed, elapsed).ticks)
+  let arrival = elapsed + returnTicks
+  if (!sleep && arrival > energy(w, d)) {
+    sleep = sleepTicks(d, w)
+    arrival += sleep
   }
-  return { dot: d, arrival, pressing, resting, shortage, speed }
+  return { dot: d, arrival, pressing, resting: sleep > 0, sleep, shortage, speed, returnTicks }
 }
 
 export type CrewPicks = Partial<Record<Site, string>>
 type Projection = ReturnType<typeof pressForecast>
 
+export function assemblyTicks(grand = false) {
+  return grand ? 400 : 600
+}
+
+export function chamberOrder(parts: Part[]) {
+  // Never preempt a part that has already started. Arrival is the queue's
+  // tiebreaker when two parts are waiting for a single chamber.
+  return parts.filter(p => p.stage === 'assembly')
+    .sort((x, y) => y.progress - x.progress || (x.timing?.arrived ?? 0) - (y.timing?.arrived ?? 0))
+}
+
 export function castCrew(w: World, pair: Site[], picks: CrewPicks = {}) {
-  if (!picks || typeof picks !== 'object' || Array.isArray(picks) ||
+  if (!pair.length || pair.length > 3 || new Set(pair).size !== pair.length ||
+      !picks || typeof picks !== 'object' || Array.isArray(picks) ||
       Object.keys(picks).some((s) => !pair.includes(s as Site) || typeof picks[s as Site] !== 'string')) return
   const crew = readyCrew(w)
   const candidates = pair.map((site) => crew
     .filter((d) => picks[site] === undefined || picks[site] === d.id)
     .map((d) => pressForecast(w, d, site))
     .sort((x, y) => x.arrival - y.arrival || x.dot.id.localeCompare(y.dot.id))
-    // At most one worker can conflict with the other press. With serial
-    // assembly, an earlier available arrival can never delay the last part.
-    .slice(0, 2))
-  const period = Math.ceil(600 / assemblyRate(w))
-  let best: { workers: Projection[]; finish: number; total: number } | undefined
-  for (const first of candidates[0]) {
-    for (const second of candidates[1] ?? [undefined]) {
-      if (first.dot === second?.dot) continue
-      const workers = second ? [first, second] : [first]
-      const arrivals = workers.map((p) => p.arrival).sort((x, y) => x - y)
-      const finish = arrivals.reduce((tick, arrival) => Math.max(tick, arrival - 1) + period, 0)
-      const total = first.arrival + (second?.arrival ?? 0)
-      if (!best || finish < best.finish || (finish === best.finish && total < best.total))
-        best = { workers, finish, total }
+    // At most n-1 candidates can already be used. Earlier arrivals cannot
+    // delay serial assembly, so at most n^n assignments need checking.
+    .slice(0, pair.length))
+  const period = Math.ceil(assemblyTicks(pair.length === 3) / assemblyRate(w))
+  let best: { workers: Projection[]; finish: number; total: number; ids: string; bottleneck: Site } | undefined
+  function choose(workers: Projection[]) {
+    if (workers.length !== pair.length) {
+      for (const worker of candidates[workers.length])
+        if (!workers.some(other => other.dot.id === worker.dot.id)) choose([...workers, worker])
+      return
     }
+    const arrivals = workers.map((p, i) => ({ site: pair[i], arrival: p.arrival })).sort((x, y) => x.arrival - y.arrival)
+    let finish = 0, bottleneck = arrivals[0].site
+    for (const { arrival, site } of arrivals) {
+      if (arrival - 1 > finish) bottleneck = site
+      finish = Math.max(finish, arrival - 1) + period
+    }
+    const total = workers.reduce((sum, p) => sum + p.arrival, 0)
+    const ids = workers.map(p => p.dot.id).join('/')
+    if (!best || finish < best.finish || (finish === best.finish &&
+        (total < best.total || (total === best.total && ids.localeCompare(best.ids) < 0))))
+      best = { workers, finish, total, ids, bottleneck }
   }
+  choose([])
   return best
 }

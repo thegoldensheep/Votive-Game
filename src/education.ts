@@ -367,6 +367,39 @@ export function transferWarning(w: World, dot: Entity) {
   return leader ? 'This transfer pauses pondering until another qualified worshipper is seated.' : ''
 }
 
+// The prayer shortcut chooses the first free Temple seat. Resolve an
+// implicit seat now so a paused order cannot silently choose a different one.
+// Walking progress and the passage of a tick leave the review intact.
+export function conversionReview(w: World, dot: Entity, post = w.entities[w.factions.p.temple], requestedSeat?: number) {
+  const seat = requestedSeat ?? openSeat(w, post, dot)
+  const t = dot.task
+  const a = dot.assignment
+  const line = a?.actions.find(x => x.kind === 'haul' && !x.missing && !x.completed)
+  const target = t?.route ? t.target : line?.kind === 'haul' ? line.target : undefined
+  const trained = !!dot.courses?.includes('hauling') || dot.career === 'porter'
+  const vacancy = trained && target && !live(w, 'p').some(other =>
+    other !== dot && other.kind === 'dot' && other.dotType === 'worker' &&
+    (other.courses?.includes('hauling') || other.career === 'porter') &&
+    (other.task?.target === target || other.assignment?.actions.some(x => x.kind === 'haul' && x.target === target)))
+  const duty = workerTrade(t) ?? dot.lastTrade ?? 'general work'
+  const details = [
+    'Last duty · ' + duty,
+    target && 'Delivery to ' + (w.entities[target]?.name ?? target),
+    dot.career && 'Specialty · ' + dot.career,
+    dot.courses?.length && 'Courses · ' + dot.courses.map(c => courses[c] ?? c).join(', '),
+    dot.training && 'Training · ' + dot.training.course,
+    a && a.actions.length + ' assigned actions',
+    vacancy && 'Only trained carrier on this line · choose a replacement',
+  ].filter(Boolean)
+  return {
+    message: details.join(' · '),
+    vacancy: vacancy ? target : undefined,
+    consent: JSON.stringify([post.id, specialistType(post), seat,
+      dot.id, dot.dotType, dot.level, dot.career, dot.courses, dot.training?.course, dot.post,
+      dot.lastTrade, a?.revision, t?.kind, t?.source, t?.target, t?.good, t?.route, vacancy]),
+  }
+}
+
 export function conversionIssue(w: World, dot: Entity, role: DotType) {
   const own = live(w, 'p')
   const dots = own.filter((d) => d.kind === 'dot')
@@ -411,6 +444,8 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   const role = wing ? 'faith' : post && specialistType(post)
   if (!role || !slots(w, post)) return 'Choose a completed post'
   const school = schools[post.type]
+  if (p.consent !== undefined && (school || dot.dotType !== 'worker'))
+    return 'Review this assignment again. The role changed.'
   if (dot.assignment && !school && dot.dotType !== 'worker')
     return 'Edit or clear this dot’s assignment to change its post'
   if (dot.post && !school && !(wing && dot.post === f.temple)) return 'Release this dot from its post first'
@@ -443,6 +478,9 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     }
   } else if (dot.dotType === 'worker') {
     if (p.confirm !== true) return 'Confirm permanent conversion to ' + role
+    const review = conversionReview(w, dot, post, seat)
+    if (p.consent !== undefined && p.consent !== review.consent)
+      return 'Review this worker again. The post, seat, duties or qualifications changed.'
     if (p.confirmAssignment !== dot.assignment?.revision)
       return 'Review this assignment again. Conversion permanently deletes all assigned actions.'
     const issue = conversionIssue(w, dot, role)
@@ -461,7 +499,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     delete dot.craftStreak
     delete dot.shiftMate
     for (const peer of live(w, 'p')) if (peer.shiftMate === dot.id) delete peer.shiftMate
-    dot.history.push('Became a ' + role + ' dot at ' + post.name)
+    dot.history.push('Became a ' + role + ' dot at ' + post.name + ' · Relinquished · ' + review.message)
   } else if (dot.dotType !== role) return 'This dot cannot change specialization'
   if (!school && dot.training) {
     if (!wing && stationOf(w, dot)) releaseWing(dot)
@@ -477,6 +515,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   // An explicit new course or permanent conversion replaces a displaced class.
   if (f.displaced && (school || dot.conversion)) f.displaced.classes = f.displaced.classes.filter((id) => id !== dot.id)
   send(dot, post, seat)
+  if (post.id === f.temple && !f.prayerWatch) f.prayerWatch = dot.id
   const lesson = school ? ' · ' + classTitle(dot, dot.training!.course) : ''
   log(w, dot.name + ' assigned to ' + post.name + lesson, dot.id, 'info', {
     subjects: dotNames[dot.dotType], action: 'assigned to', detail: buildingName(post) + lesson,

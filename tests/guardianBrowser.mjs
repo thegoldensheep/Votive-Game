@@ -1,6 +1,7 @@
 // Import a real export with a four-recruit station. Exercise the two different
 // guardian screens, the outpost settings and the timed response in real time.
 import assert from 'node:assert/strict'
+import { loadGame } from './loadGame.mjs'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 
@@ -47,7 +48,7 @@ async function run(width, height) {
     if (process.env.CAPTURES) await page.screenshot({ path: process.env.CAPTURES + '/' + tag + width + '.png' })
   }
   try {
-    await page.goto(process.env.URL || 'http://localhost:5173')
+    await loadGame(page)
     await press('New Universe')
     await press('Begin universe')
     await press('Pause')

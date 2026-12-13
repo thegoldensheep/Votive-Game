@@ -1,5 +1,6 @@
 // Run against Vite or the built game with the same flags as browser.mjs.
 import assert from 'node:assert/strict'
+import { loadGame } from './loadGame.mjs'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
 
@@ -75,7 +76,7 @@ async function run(width, height, touch) {
   const lime = sheet.getByRole('group', { name: 'Lime pouch' })
   const purple = sheet.getByRole('group', { name: 'Purple pouch' })
   try {
-    await page.goto(process.env.URL || 'http://localhost:5173')
+    await loadGame(page)
     await press('New Universe')
     await press('Begin universe')
     await press('Pause')

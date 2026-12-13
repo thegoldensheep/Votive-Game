@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest'
+import { activity } from '../src/economicHistory'
 import { buildings } from '../src/data'
 import { maxEnergy } from '../src/energy'
 import { spawn, type Cost, type Entity } from '../src/model'
@@ -70,8 +71,10 @@ it('preloads on request, cancels before pickup, and returns surplus physically w
   step(w, 180)
   expect(home.inv.Lime).toBe(8)
   expect(mode('preload')).toBe('')
+  expect(activity(w, home, 'Lime').departed).toBe(0)
   step(w, 180)
   expect(d.pouch).toEqual({ Lime: 5 })
+  expect(activity(w, home, 'Lime')).toMatchObject({ departed: 5, delivered: 0 })
   home.inv.Fe = 29
   expect(mode('return')).toBe('')
   step(w, 20)
@@ -83,6 +86,7 @@ it('preloads on request, cancels before pickup, and returns surplus physically w
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   step(copy, 250)
   expect(copy.entities[home.id].inv).toEqual({ Purple: 8, Lime: 8, Fe: 24 })
+  expect(activity(copy, home, 'Lime')).toMatchObject({ departed: 5, delivered: 5 })
   expect(copy.entities[d.id].pouch).toEqual({})
   expect(copy.entities[d.id].growth?.ap.strength).toBeUndefined()
 })
