@@ -4,9 +4,10 @@ import { faith, science } from './curriculum'
 import { upgradedCopper } from './ascension'
 import { activeSite, ready, siteLevel } from './construction'
 import { walkingSeconds } from './gates'
+import { isMilitaryCourse, stationOf } from './military'
 import {
   canEnroll, courses, faithLessonOrder, isEnergyCourse, nextCourse, nextEnergyCourse, nextFaithLesson,
-  queueRole, slots, staff,
+  needsQualifyingCourses, nextFieldLesson, queueRole, slots, staff,
 } from './education'
 import { unavailable } from './energy'
 import type { scientistProject } from './progression'
@@ -35,6 +36,7 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   }
   let best = 0
   for (const d of team) {
+    if (role === 'faith' && stationOf(w, d)) continue
     const studying = d.post && schools[w.entities[d.post].type]
     if (role !== 'worker' && (!d.post || (studying && !d.training?.post))) continue
     const level = studying && d.training?.course === 'level' ? d.level + 1 : d.level
@@ -48,7 +50,23 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   const needsUpgrade = role === 'worker' && awakening && !own.some(upgradedCopper)
 
   return (dot: Entity, course: string): Need | undefined => {
-    if (dot.training || dot.task?.manual || (dot.post && !dot.seated)) return
+    if (dot.training || dot.task?.manual) return
+    const station = stationOf(w, dot)
+    if (station) {
+      // The first field lesson can intercept a recruit en route. For later
+      // classes wait for the return to duty and stagger the pair's absences.
+      const first = !dot.fieldSpells?.length
+      if (!first) {
+        if (!dot.seated || w.tick < (dot.onDutyAt ?? 0) + 15 * 20) return
+        if (team.some((d) => d !== dot && stationOf(w, d) === station && d.training?.post)) return
+      }
+      return {
+        priority: first ? -1 : 8,
+        gap: dot.fieldSpells?.length ?? 0,
+        reason: course === 'level' ? 'Prepare for a field spell' : 'Learn ' + courses[course] + ' for the outpost',
+      }
+    }
+    if (dot.post && !dot.seated) return
     const energy = isEnergyCourse(course)
     let idle = !dot.post && !dot.task
     if (role === 'worker') {
@@ -93,8 +111,15 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
         return { priority: 2, reason: 'Prepare for the Rite of Awakening' }
       if (last) return
     }
-    if (role === 'military' && dot.post && !team.some((d) => d !== dot && d.post === dot.post && d.seated))
-      return
+    if (role === 'military') {
+      if (dot.post && !team.some((d) => d !== dot && d.post === dot.post && d.seated)) return
+      if (course === 'level') return { priority: 0, reason: 'Advance to military level ' + numerals[dot.level] }
+      if (isMilitaryCourse(course)) return {
+        priority: needsQualifyingCourses(dot) ? 1 : 2,
+        gap: dot.militaryRanks?.[course] ?? 0,
+        reason: 'Learn ' + courses[course],
+      }
+    }
     // After essential levels, teach the lowest unlocked faith class before
     // investing in another optional profession level.
     if (role === 'faith') {
@@ -129,10 +154,11 @@ function choose(w: World, own: Entity[], school: Entity, project: Project, spare
   const needs = new Map<DotType, ReturnType<typeof assess>>()
   const candidates = []
   for (const dot of own) {
-    if (dot.kind !== 'dot' || !canEnroll(dot)) continue
-    if (spare && (dot.dotType === 'faith' || dot.training || queue.includes(dot.id))) continue
+    if (dot.kind !== 'dot' || dot.training || !canEnroll(dot)) continue
+    if (spare && (dot.dotType === 'faith' || queue.includes(dot.id))) continue
     if (!spare && dot.dotType !== role) continue
-    const course = spare ? nextEnergyCourse(w.factions.p, dot) : nextCourse(w, dot)
+    const course = spare ? nextEnergyCourse(w.factions.p, dot) :
+      stationOf(w, dot) ? nextFieldLesson(w, dot) : nextCourse(w, dot)
     if (!course || (!spare && role !== 'faith' && isEnergyCourse(course))) continue
     let need = needs.get(dot.dotType)
     if (!need) {

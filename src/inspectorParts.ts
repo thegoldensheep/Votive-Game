@@ -2,6 +2,7 @@ import { energyFraction } from './energy'
 import { type World, type Entity, type Good, type DotType, type Cost, live } from './model'
 import { colors, goods, processors, schools } from './data'
 import { action, icon, type Icon } from './ui'
+import { dotName } from './military'
 
 export const roles: Record<DotType, Icon> = {
   worker: 'CircleDot',
@@ -62,13 +63,16 @@ export const meter = (n: number, total: number) =>
 export const locate = (e: Entity) => action('LocateFixed', 'Locate', 'focus', { id: e.id })
 export const roster = (w: World) => live(w, 'p').filter((e) => e.kind === 'dot')
 export const details = (e: Entity) => action(glyph(e), e.name, 'panel', { panel: 'inspect', id: e.id })
+export const dotDetails = (w: World, d: Entity) =>
+  action(glyph(d), dotName(w, d), 'panel', { panel: 'inspect', id: d.id })
 export const title = (role: string) => role[0].toUpperCase() + role.slice(1)
 export const description: Record<string, string> = {
   temple: 'Seated worshippers restore mana and ponder together.',
   house: 'Adds six beds. Research larger houses to double capacity.',
   hall: 'Two scientists can collaborate on one project or pursue separate discoveries.',
-  station: 'Train military dots for patrols and expeditions to ruins.',
-  storehouse: 'Holds 160 items. Dedicate it to one resource for 240 slots.',
+  station: 'Train recruits for patrols and expeditions. Install a Military Faith Outpost to add two Faith positions.',
+  storehouse: 'Holds 160 items at first. Upgrade for more room or dedicate it to one resource for 50% extra space.',
+  militarySchool: 'Promote soldiers and teach individual skills. Research each doctrine at a Military Science Hall.',
   workerSchool: 'Train builders and tradespeople. Workers, scientists and military dots can study energy and sleep here.',
   university: 'Train scientists to lead higher-level research.',
   faithSchool: 'Train worshippers to lead advanced blessings. Ponder at the Temple to unlock classes, including energy and sleep, and improve every Faith School.',

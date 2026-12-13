@@ -16,6 +16,10 @@ import {
 } from './data'
 import { availableWorker, capacity, canRekindle, canSurvey, canMine } from './economy'
 import { canAttend, canEnroll, specialistType, slots, courses } from './education'
+import {
+  fieldNames, isWingSeat, militaryCourses, militaryEffect, militaryNames, militaryTitles, stationOf,
+} from './military'
+import { casterPanel, wingRoster, wingStaffing, wingSupplies, wingTransfers } from './outpostPanels'
 import { manaFlow } from './progression'
 import { faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
 import { godReason } from './focus'
@@ -33,10 +37,11 @@ import {
   locate,
   roster,
   details,
+  dotDetails,
   title,
 } from './inspectorParts'
 import { projectSummary } from './projectPanels'
-import { school, schoolSwitch, enrollment, output, queueControl } from './trainingPanels'
+import { school, schoolSwitch, enrollment, output, queueControl, schoolResearch } from './trainingPanels'
 import { batch, construction, dedication, improvements, processor, storehouse } from './industryPanels'
 export { glyph, cargo, material } from './inspectorParts'
 export { projectList } from './projectPanels'
@@ -48,11 +53,15 @@ export const inspectorTitles: Record<string, string> = {
   batch: 'Transmutation',
   enroll: 'Choose a student',
   courses: 'Choose a course',
+  wing: 'Join Military Faith Outpost',
 }
 export function inspectorPanel(w: World, panel: string, id: string, candidate?: string, seat?: number) {
   const b = w.entities[id]
   if (!b) return
   switch (panel) {
+    case 'wing':
+      if (b.type === 'station' && seat !== undefined && isWingSeat(seat)) return wingStaffing(w, b, seat, candidate)
+      return ''
     case 'dedication':
       return dedication(b, candidate as Good | undefined)
     case 'specialize':
@@ -104,6 +113,10 @@ function manaStatus(w: World) {
 }
 
 function learnedCourses(d: Entity) {
+  if (d.dotType === 'military') return militaryCourses.map((course) => {
+    const rank = d.militaryRanks?.[course]
+    return rank ? `<small class="good">${militaryNames[course]} ${ranks[rank - 1]} · ${militaryEffect(course, rank)}</small>` : ''
+  }).join('')
   if (d.dotType !== 'faith') return (d.courses ?? []).map((c) => '<small>' + courses[c] + '</small>').join('')
   return faithCourses.map((course) => {
     const rank = d.faithRanks?.[course]
@@ -118,12 +131,15 @@ function unit(w: World, e: Entity) {
     actor = e.id
   const { blocked, autoBlocked, near, iron, duration, remaining } = spawnStatus(w)
   const returning = e.task?.kind === 'rekindle'
-  const status = `<section><h3>${god ? 'Divine work' : title(e.dotType) + ' · Level ' + ranks[e.level - 1]}</h3>
+  const wing = stationOf(w, e)
+  const role = wing ? 'Faith Military' : e.dotType === 'military' ? militaryTitles[e.level - 1] : title(e.dotType)
+  const status = `<section><h3>${god ? 'Divine work' : role + ' · Level ' + ranks[e.level - 1]}</h3>
     <strong>${esc(output(w, e))}</strong>
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
     ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${divineControls(w, e)}
+    ${wing ? casterPanel(w, e, true) : e.fieldSpells?.length ? '<small>Field magic · ' + e.fieldSpells.map((id) => fieldNames[id]).join(' · ') + '</small>' : ''}
     ${learnedCourses(e)}
     <div class="row">${locate(e)}${action('Star', 'Follow', 'follow', { id: e.id })}
     ${god && (e.task?.kind !== 'hold' || e.task.resumeAt) ? btn('Stop', 'hold', { actor }, '', returning) : ''}
@@ -172,7 +188,9 @@ function unit(w: World, e: Entity) {
           : posts.map((b) => btn(b.name, 'panel', { panel: 'assign', id: b.id, candidate: e.id })).join('') ||
             (unavailable(e) ? '<p>Available after sleep.</p>' : '<p>No compatible posts.</p>')
       }</div>
+      ${wing && e.post !== wing.id ? '<div class="row">Reserved seat · ' + details(wing) + '</div>' : ''}
       <small>${training ? 'Pausing training preserves progress in the current course.' : worker ? 'Choosing a specialist role is permanent.' : 'This dot keeps its specialization when released.'}</small>
+      ${wingTransfers(w, e)}
       ${!training && (queue || trainingOptions) ? '<h3>Training</h3><div class="row">' + queue + trainingOptions + '</div>' : ''}
       ${queue ? '<small>Bumped dots keep working until an automatic seat opens, even if their school hasn’t been built yet.</small>' : ''}
     </section>
@@ -183,13 +201,14 @@ function unit(w: World, e: Entity) {
 
 function institution(w: World, e: Entity) {
   const role = specialistType(e)!,
-    list = roster(w).filter((d) => d.post === e.id),
+    list = roster(w).filter((d) => d.post === e.id && d.dotType === role),
     count = slots(w, e)
   const prayer = role === 'faith'
+  const station = e.type === 'station'
   const seats = Array.from({ length: count }, (_, seat) => {
     const d = list.find((x) => x.seat === seat)
     return d
-      ? `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small></div>
+      ? `<div class="seat"><div>${dotDetails(w, d)}<small>${esc(output(w, d))}</small></div>
         <div class="row">${queueControl(w, d)}
         ${role === 'scientist' ? btn(d.override ? 'Override' : 'Project', 'panel', { panel: 'research', id: e.id, seat }) : ''}
         ${btn('Release', 'release', { actor: d.id }, '', !canEnroll(d))}</div></div>`
@@ -202,16 +221,20 @@ function institution(w: World, e: Entity) {
   })
   return `<div class="catalog"><div class="inspect-grid"><section><h3>${prayer ? 'Main temple' : esc(e.name)}</h3>
     ${prayer ? manaStatus(w) : ''}
-    ${prayer ? divineControls(w, e) : '<p>' + description[e.type] + '</p>'}
-    <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}</div></section>
-    <section><h3>${prayer ? 'Prayer seats' : 'Staff'} · ${list.length}/${count}</h3><div class="seats">${seats.join('')}</div></section>
-    ${role === 'military' ? '' : '<section>' + projectSummary(w, e) + '</section>'}
+    ${prayer ? divineControls(w, e) : station && e.improvements?.outpost
+      ? '<p>Send up to four soldiers and two Faith casters to challenge a guardian.</p>' : '<p>' + description[e.type] + '</p>'}
+    <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}
+      ${station ? go('Shield', 'Plan expedition', 'ruins') + schoolResearch('outpost') : ''}</div>
+    ${station ? wingSupplies(w, e) : ''}</section>
+    <section><h3>${prayer ? 'Prayer seats' : station ? 'Military garrison' : 'Staff'} · ${list.length}/${count}</h3><div class="seats">${seats.join('')}</div></section>
+    ${station ? wingRoster(w, e) : '<section>' + projectSummary(w, e) + '</section>'}
   </div>${improvements(w, e)}</div>`
 }
 export function staffing(w: World, b: Entity, candidate?: string, seat?: number) {
+  if (b.type === 'station' && seat !== undefined && isWingSeat(seat)) return wingStaffing(w, b, seat, candidate)
   const role = specialistType(b)!,
     dots = roster(w)
-  if (dots.filter((d) => d.post === b.id).length >= slots(w, b))
+  if (dots.filter((d) => d.post === b.id && d.dotType === role).length >= slots(w, b))
     return '<p>All positions are occupied. Release a specialist to open a position.</p>' + details(b)
   const eligible = dots.filter((d) => !unavailable(d) && !d.post && (d.dotType === 'worker' || d.dotType === role))
   const header = `<h3>${esc(b.name)} · ${title(role)}</h3><p>${description[b.type]}</p>`
@@ -252,7 +275,7 @@ export function inspect(w: World, e: Entity, actor: Entity) {
   else if (schools[e.type]) body = school(w, e)
   else if (e.type === 'storehouse') body = storehouse(w, e, actor)
   else if (e.type === 'house')
-    body = `<h3>${e.upgraded ? 12 : 6} beds</h3><div class="row">${roster(w).filter((d) => d.home === e.id).map(details).join('')}</div>
+    body = `<h3>${e.upgraded ? 12 : 6} beds</h3><div class="row">${roster(w).filter((d) => d.home === e.id).map((d) => dotDetails(w, d)).join('')}</div>
       ${locate(e)}${e.upgraded ? '<p>Fully upgraded</p>' : improvements(w, e)}`
   else body = institution(w, e)
   return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + body
@@ -264,7 +287,7 @@ export function people(w: World) {
       const group = all.filter((d) => d.dotType === role)
       return `<div class="card"><h4>${icon(roles[role])}${title(role)} · ${group.length}</h4>
       ${group.map((d) => `<div class="between">
-        <div>${details(d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small>${energyMeter(d)}</div>
+        <div>${dotDetails(w, d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small>${energyMeter(d)}</div>
         <div class="row">${queueControl(w, d)}${focus('Locate', d.id)}</div></div>`).join('')}</div>`
     })
     .join('')

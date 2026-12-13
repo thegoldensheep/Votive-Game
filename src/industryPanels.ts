@@ -1,5 +1,6 @@
 import { type World, type Entity, type Good, live, dist } from './model'
 import { buildings, colors, goods, processors, products, numerals as ranks } from './data'
+import { improvementTech } from './construction'
 import { science } from './curriculum'
 import { availableWorker, buildIssue, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
 import { storageCapacity, recipe, inputLimit, outputLimit } from './production'
@@ -46,6 +47,14 @@ export function construction(w: World, e: Entity, actor: Entity) {
     </section></div>`
 }
 
+function researchLink(type: string, key?: string) {
+  const candidate = type === 'militarySchool' ? 'militarySchool'
+    : type === 'station' ? key === 'outpost' ? 'outpost' : 'station'
+    : type === 'storehouse' ? 'storage'
+    : type === 'workerSchool' || type === 'university' ? 'education' : undefined
+  return action('Atom', 'View research', 'panel', { panel: 'research', candidate })
+}
+
 export function improvements(w: World, e: Entity, confirmKey?: string) {
   if (e.upgrading || e.branch || e.upgraded) return ''
   const options = upgrades(w, e).filter((item) => !confirmKey || item.key === confirmKey)
@@ -55,16 +64,16 @@ export function improvements(w: World, e: Entity, confirmKey?: string) {
       const permanent = item.key === 'industrial' || item.key === 'military'
       const { key, name, level, blocked } = item
       const rank = (e.improvements?.[key] ?? 0) + 1
-      const subject = science[key === 'seats' ? 'schoolSeats' : key]
+      const subject = science[improvementTech(e, key)]
       if (rank > subject.costs.length)
         return `<div class="card"><h4>${icon('Check')}${esc(name)}</h4><small>Fully upgraded</small></div>`
       const effect = typeof subject.description === 'string' ? subject.description : subject.description(rank)
       const controls = blocked
-        ? `<small>${esc(blocked)}</small>${go('Atom', 'View research', 'research')}`
+        ? `<small>${esc(blocked)}</small>${researchLink(e.type, key)}`
         : permanent && !confirmKey
           ? btn('Choose ' + name, 'panel', { panel: 'specialize', id: e.id, candidate: key })
           : btn(
-              permanent ? 'Confirm permanent upgrade' : 'Upgrade',
+              permanent ? 'Confirm permanent upgrade' : key === 'outpost' ? 'Install Faith wing' : 'Upgrade',
               'inspectOrder',
               { action: 'upgrade', target: e.id, key, confirm: true },
               'primary',
@@ -144,9 +153,9 @@ export function storehouse(w: World, e: Entity, actor: Entity) {
         ? `<p>Moving ${cargo(e) - (e.inv[pending] || 0)} other items before dedicating to ${goods[pending].toLowerCase()}.</p><small>Workers need space in another storehouse or the temple.</small>`
         : locked
           ? '<p>Permanent dedication · +50% capacity</p>'
-          : `<p>Restrict this storehouse to one resource for 80 more spaces.</p>${nav('Dedicate storehouse', 'dedication', e.id)}`
+          : `<p>Restrict this storehouse to one resource for ${limit / 2} more spaces.</p>${nav('Dedicate storehouse', 'dedication', e.id)}`
     }</section>
-    <section><h3>Deliver materials</h3>${transfer(w, e, actor)}</section></div>`
+    <section><h3>Deliver materials</h3>${transfer(w, e, actor)}</section></div>${improvements(w, e)}`
 }
 
 export function dedication(e: Entity, good?: Good) {
@@ -159,7 +168,7 @@ export function dedication(e: Entity, good?: Good) {
       .join('')}</div>`
   const other = cargo(e) - (e.inv[good] || 0)
   return `<h3>${esc(e.name)} · ${goods[good]}</h3>
-    <p>This permanently dedicates the storehouse to ${goods[good].toLowerCase()} and raises capacity from 160 to 240.</p>
+    <p>This permanently dedicates the storehouse to ${goods[good].toLowerCase()} and raises capacity from ${storageCapacity(e)} to ${storageCapacity({ ...e, dedicated: good })}.</p>
     ${other ? `<p>Workers will move ${other} incompatible items first. Leave space in another storehouse or the temple.</p>` : ''}
     <div class="row">${nav('Choose another', 'dedication', e.id)}${btn('Confirm permanent dedication', 'inspectOrder', { action: 'dedicate', target: e.id, good, confirm: true }, 'primary')}</div>`
 }
@@ -172,7 +181,7 @@ const columns = [
   { role: 'Processing', tiers: [['ironPlant'], ['copperPlant'], ['icePlant'], ['orangePlant', 'purplePlant', 'limePlant']] },
   { role: 'Science', tiers: [['hall']] },
   { role: 'Training', tiers: [[], ['workerSchool', 'university', 'faithSchool']] },
-  { role: 'Military', tiers: [[], [], ['station']] },
+  { role: 'Military', tiers: [[], [], ['station', 'militarySchool']] },
 ]
 
 export function adjacentBlueprint(type: string, key: string) {
@@ -219,7 +228,7 @@ export function buildList(w: World, selected = 'house', planned: PlannedSite[] =
     ? btn('Place Once', 'aim', { type: selected }, 'primary') +
       (faith ? '' : btn('Place Multiple', 'aim', { type: selected, multiple: true }))
     : !faith
-      ? go('Atom', 'View research', 'research')
+      ? researchLink(selected)
       : !w.factions.p.levels.revelation
         ? go('Sparkles', 'View faith tree', 'ponder')
         : planned.some((site) => site.type === selected)

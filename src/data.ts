@@ -50,6 +50,7 @@ export const schools: Record<string, DotType> = {
   workerSchool: 'worker',
   university: 'scientist',
   faithSchool: 'faith',
+  militarySchool: 'military',
 }
 
 interface Building {
@@ -84,12 +85,14 @@ export const buildings: Record<string, Building> = {
   workerSchool: building('Worker Training School', { Fe: 8 }, 150, 18, 1, 'education', 1),
   university: building('Scientist University', { Fe: 10, Cu: 4 }, 180, 18, 1, 'university', 1),
   faithSchool: building('Faith School', { Fe: 8, Cu: 2 }, 150, 18, 1, 'revelation', 1),
+  militarySchool: building('Military School', { Fe: 12, Cu: 6 }, 210, 18, 2, 'militarySchool', 1),
   station: building('Military station', { Fe: 6, Cu: 2 }, 210, 18, 2, 'station', 4),
   icePlant: building('Ice Processor', { I: 12 }, 240, 16, 3, 'ice'),
   orangePlant: building('Orange Processor', { R: 8 }, 300, 16, 3, 'orange'),
   purplePlant: building('Purple Processor', { X: 8 }, 300, 16, 3, 'purple'),
   limePlant: building('Lime Processor', { Z: 8 }, 300, 16, 3, 'lime'),
 }
+export const storageSizes = [160, 240, 320, 480]
 export const upgradeCost: Cost = { Fe: 3, Cu: 2 }
 export const upgradeTime = 60
 

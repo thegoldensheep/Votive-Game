@@ -1,13 +1,14 @@
+import { dotName } from './military'
 import { energyMeter } from './inspectorParts'
 import { output } from './trainingPanels'
 import { agePanel, goalsButton } from './ages'
-import { spellbook, icePanel, challengePanel, aimPanel } from './divineUI'
+import { spellbook, icePanel, challengePanel, challengeFooter, aimPanel, ruinSummary } from './divineUI'
 import { neighborColor } from './regions'
 import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './ui'
 import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
-import { type World, type Point, type Good, live, dist } from './model'
+import { type World, type Point, type Good, type Formation, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
@@ -118,6 +119,7 @@ export interface View {
   expanded?: boolean
   picks?: string[]
   party?: string[]
+  formation?: Formation
   candidate?: string
   blueprint?: string
   faithOffer?: string
@@ -148,7 +150,7 @@ const guide = `<h3>Age I · First Light</h3>
 <p>The processor turns four ore into one ingot every eight seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
 <h3>Build a community</h3>
 <p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If you run out of mana without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
-<p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity from 160 to 240. Ore and ingots are separate items.</p>
+<p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity by 50%. Research Storehouse capacity at an Industrial Science Hall, then upgrade each building to hold up to 480 items or 720 when dedicated. Ore and ingots are separate items.</p>
 <h3>Unlock copper</h3>
 <p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
 <p>Choose Place Once or Place Multiple in Build. Workers add their building speeds together. God builds as fast as four base workers.</p>
@@ -157,14 +159,15 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks to qualify for Infinite Energy.</p>
 <h3>Temple teachings</h3>
 <p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Ponder each teaching, then enroll individual faith dots to learn it.</p>
-<p>After a project finishes, choose a replacement within 30 game seconds. Idle researchers and worshippers then start the cheapest eligible project automatically. They never spend crystals.</p>
+<p>After 15 game seconds without work, seated scientists and worshippers start the cheapest eligible project. If your project stalls, they work on another until they can resume it. Auto-start never spends crystals. Pause projects at a hall or pause pondering at the Temple to keep your selection on hold.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
 <p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
 <p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open Goals at the top of the screen to track your next milestones and choose a permanent gift.</p>
 <h3>Age II · Awakening</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
-<p>Send patrols to explore. Find known ruins under Focus. Ruin guardians remain peaceful until challenged. Send up to four military dots, cast spells and retreat if needed. Injured dots recover at the temple.</p>
+<p>Find ruins under Focus. Farther ruins have stronger guardians and escorts. Train at a Military School, then choose a formation and up to four soldiers. The first in line takes direct hits. Injured dots recover at the temple.</p>
+<p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two casters can accompany soldiers from their own station. Their crystals power automatic spells. God can still cast from the spellbook.</p>
 <h3>Navigate</h3>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
 <p>God follows your orders first, then helps with your recent projects and work needed for Ascension. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
@@ -229,7 +232,7 @@ function content(s: Session): string {
           .sort((a, b) => dist(a, home) - dist(b, home))
           .map(
             (b) => `<div class="between">
-          <div><strong>${b.defeated ? 'Scouting beacon' : 'Ruined temple'}</strong>
+          <div>${b.defeated ? '<strong>Scouting beacon</strong>' : ruinSummary(w, b)}
           <small>${Math.round(dist(b, home))} away · ${Math.round(b.x)}, ${Math.round(b.y)}</small></div>
           <div class="row">${b.defeated ? '' : nav(f.encounter?.ruin === b.id ? 'View battle' : 'Plan a challenge', 'challenge', b.id)}
           ${focus('Locate', b.id)}</div></div>`,
@@ -237,7 +240,7 @@ function content(s: Session): string {
           .join('') || '<p>Explore to find ruins.</p>'
       )
     case 'challenge':
-      return challengePanel(w, e, v.party || [])
+      return challengePanel(w, e, v.party || [], v.formation)
     case 'inspect':
       return inspect(w, e, w.entities[v.actor])
     case 'assign':
@@ -264,7 +267,7 @@ function content(s: Session): string {
     case 'pick':
       return (
         '<div class="stack">' +
-        (v.picks || []).map((id) => btn(w.entities[id].name, 'choose', { id })).join('') +
+        (v.picks || []).map((id) => btn(dotName(w, w.entities[id]), 'choose', { id })).join('') +
         '</div>'
       )
     case 'focus':
@@ -331,7 +334,7 @@ function hint(w: World) {
       return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
     return target('Layers', 'Iron Processor · ' + (plant.inv.O || 0) + ' / 4 ore', plant.id)
   }
-  if (!own.some((d) => d.dotType === 'faith' && d.post))
+  if (!own.some((d) => d.dotType === 'faith' && (d.post === f.temple || d.training?.post === f.temple)))
     return target('Triangle', 'Assign a dot to prayer', f.temple)
   if (f.autoSpawn && status.autoBlocked === 'Iron reserved for Ascension')
     return go('Star', status.autoBlocked, 'ages')
@@ -425,7 +428,7 @@ function hud(s: Session) {
     `<div class="orders glass">
     <div class="strip unit">
       <button class="subject" ${attr('panel', { panel: 'inspect', id: unit.id })}>${icon(glyph(unit), 21)}<span>
-        <strong>${esc(unit.name)}</strong><small class="vitals">${god ? divineWork.constructionRate + '× build' : unit.dotType}</small><small class="activity">${esc(unit.rest || unit.conversion ? output(w, unit) : unit.status)}</small>${god ? '' : energyMeter(unit)}</span></button>
+        <strong>${esc(dotName(w, unit))}</strong><small class="vitals">${god ? divineWork.constructionRate + '× build' : unit.dotType}</small><small class="activity">${esc(unit.rest || unit.conversion ? output(w, unit) : unit.status)}</small>${god ? '' : energyMeter(unit)}</span></button>
       ${
         god
           ? `<button class="hold" aria-label="God cargo" ${attr('panel', { panel: 'inspect', id: unit.id })}>${material(held, unit.inv[held] || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
@@ -447,7 +450,7 @@ function sheet(s: Session) {
   const { v, w } = s,
     selected = w && v.panel === 'inspect' ? w.entities[v.selected] : undefined
   const title = selected
-    ? icon(glyph(selected), 22) + '<span>' + esc(selected.name) + '</span>'
+    ? icon(glyph(selected), 22) + '<span>' + esc(dotName(w!, selected)) + '</span>'
     : titles[v.panel]
   const resize = w
     ? ib(
@@ -460,7 +463,8 @@ function sheet(s: Session) {
     : ''
   return `<aside id="sheet" class="glass ${w ? 'dock' : 'solo'} ${selected ? 'inspector' : ''} ${v.expanded ? 'expanded' : ''}" aria-labelledby="sheet-name" data-panel="${esc(v.panel)}">
     <div class="panelhead">${v.stack.length ? ib('ArrowLeft', 'Back', 'prev') : ''}<h2 id="sheet-name">${title}</h2>${resize}${ib('X', 'Close', 'close')}</div>
-    <div class="body" id="body-${esc(v.panel + '-' + v.selected)}"><div class="sheet-content">${content(s)}</div></div></aside>`
+    <div class="body" id="body-${esc(v.panel + '-' + v.selected)}"><div class="sheet-content">${content(s)}</div></div>
+    ${w && v.panel === 'challenge' ? challengeFooter(w, w.entities[v.selected], v.party ?? [], v.formation) : ''}</aside>`
 }
 export function markup(s: Session) {
   const { v, w } = s

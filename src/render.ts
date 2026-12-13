@@ -14,6 +14,8 @@ import {
   portal,
   corona,
   sentinel,
+  escort,
+  faithWing,
   arc,
   glow,
   poly,
@@ -28,7 +30,7 @@ import {
 } from './art'
 import { Entity, Good, Raw, Point, World, dist, live } from './model'
 import type { Session } from './display'
-import { buildings, divineWork, colors, serviceRadius, processors, schools } from './data'
+import { buildings, divineWork, colors, serviceRadius, processors, schools, numerals } from './data'
 import { placement, plannedSites, siteTime } from './economy'
 import { canCast, consecrationRadius, spellRadius } from './divine'
 import { spellParams } from './divineUI'
@@ -36,6 +38,8 @@ import { conversionTicks } from './energy'
 import { trainingFraction } from './education'
 import { storageCapacity, total } from './production'
 import { researchBars } from './progression'
+import { escortPositions, nextWave, ruinRank, ruinStats } from './battle'
+import { dotName, fieldCosts, maxHealth, stationOf } from './military'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
 // expand and the HUD wraps at large text sizes.
@@ -287,6 +291,7 @@ function structure(
         line(0.13 * d, 0.1, 0.36 * d, 0.02, col, pen * 0.7)
       }
       if (school === 'worker') fill(0, -0.41, 0.16, gold)
+      else if (school === 'military') poly(polygon(0, -0.41, 0.235, 4, ta / 8), gold)
       else poly(polygon(0, -0.41, 0.215, school === 'faith' ? 3 : 6, -ta / 4), gold)
     } else if (hall && e?.branch) {
       if (e.branch === 'industrial') {
@@ -329,6 +334,7 @@ function structure(
     }
   }
   c.restore()
+  if (type === 'station' && e?.improvements?.outpost) faithWing(x, y, r, colors.Purple, colors.Lime)
 }
 
 function dot(e: Entity, x: number, y: number, r: number, col: string, contrast: boolean) {
@@ -360,6 +366,44 @@ function dashed(p: Point, q: Point, col: string) {
   c.setLineDash([])
 }
 
+function waveWarning(pos: Point, z: number, seconds: number, motion: boolean) {
+  if (seconds > 1 && seconds < 3.65) return
+  const { x, y } = pos
+  const radius = 71 * z
+  if (seconds <= 1) {
+    fill(x, y, radius, danger + '18')
+    c.setLineDash([5, 5])
+    arc(x, y, radius, danger)
+    c.setLineDash([])
+    if (motion) arc(x, y, radius, danger, 2.5, -ta / 4, (0.75 - seconds) * ta)
+    label(x, y - radius - 8, 'WAVE', danger)
+  } else {
+    arc(x, y, motion ? radius * (4 - seconds) / 0.35 : radius, danger, 3)
+  }
+}
+
+function combatEffects(w: World, d: Entity, from: Point, target: Point, z: number, motion: boolean) {
+  const { x, y } = from
+  if ((d.hitAt ?? -20) > w.tick - 6) arc(x, y, 8 * z + 3, danger, 2)
+  if ((d.healedAt ?? -20) > w.tick - 12) {
+    const top = y - Math.max(16, 8 * z)
+    glow(x, top, 14, colors.Lime, 0.7)
+    line(x - 4, top, x + 4, top, colors.Lime, 2)
+    line(x, top - 4, x, top + 4, colors.Lime, 2)
+  }
+  const faith = d.dotType === 'faith'
+  const time = faith ? d.fieldCastAt : d.strikeAt
+  if (time === undefined || w.tick - time >= 9) return
+  const u = motion ? (w.tick - time) / 9 : 0.55
+  if (faith && d.fieldCast && fieldCosts[d.fieldCast].good === 'Lime') {
+    arc(x, y, 8 + u * 12 * z, colors.Lime, 1.5)
+    return
+  }
+  const color = faith ? colors.Purple : gold
+  line(x, y, target.x, target.y, color + '86', faith ? 2 : 1)
+  star(x + (target.x - x) * u, y + (target.y - y) * u, faith ? 7 : 4, color)
+}
+
 const frames = new WeakMap<Entity, { tick: number; previous: Point; current: Point }>()
 function interpolate(e: Entity, tick: number, alpha: number) {
   if (e.kind !== 'dot' && e.kind !== 'god') return e
@@ -383,7 +427,7 @@ function preview(s: Session, e: Entity, p: Point) {
     reason = e.defeated
       ? 'Scouting beacon'
       : e.type === 'ruin' && s.w!.factions.p.age === 2
-        ? 'Guardian · ' + (e.hp ?? 300) + ' health'
+        ? ruinStats(s.w!, e).name + ' · ' + Math.ceil(e.hp ?? ruinStats(s.w!, e).hp) + ' health'
         : 'Landmark'
   } else if (e.kind === 'dot') {
     reason = e.dotType[0].toUpperCase() + e.dotType.slice(1) + ' · Level ' + e.level
@@ -393,7 +437,8 @@ function preview(s: Session, e: Entity, p: Point) {
   }
   c.save()
   c.font = '13px "Inter Variable", sans-serif'
-  const width = Math.min(W - 16, Math.max(c.measureText(e.name).width, c.measureText(reason).width) + 28)
+  const title = e.kind === 'dot' ? dotName(s.w!, e) : e.name
+  const width = Math.min(W - 16, Math.max(c.measureText(title).width, c.measureText(reason).width) + 28)
   const x = Math.max(8, Math.min(W - 8 - width, p.x - width / 2))
   const gap = Math.max(28, e.r * s.v.camera.z + 17)
   const top = p.y - gap - 54
@@ -407,7 +452,7 @@ function preview(s: Session, e: Entity, p: Point) {
   c.stroke()
   c.textAlign = 'center'
   c.fillStyle = ivory
-  c.fillText(e.name, x + width / 2, y + 20, width - 14)
+  c.fillText(title, x + width / 2, y + 20, width - 14)
   c.fillStyle = e.kind === 'resource' ? colors[e.type as Good] : gold
   c.fillText(reason, x + width / 2, y + 39, width - 14)
   c.restore()
@@ -446,6 +491,12 @@ function renderMap(s: Session, t: number, alpha: number) {
   const needsOre =
     opening &&
     !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) + (e.inv.Fe ?? 0) * 4 >= 8)
+  if (sel?.type === 'station' && sel.improvements?.outpost) {
+    const p = at(sel)
+    c.setLineDash([3, 7])
+    arc(p.x, p.y, serviceRadius * z, colors.Purple + 'aa')
+    c.setLineDash([])
+  }
   if (sel === home || aim || opening) {
     c.setLineDash([3, 7])
     if (opening) {
@@ -480,7 +531,7 @@ function renderMap(s: Session, t: number, alpha: number) {
         ? w.entities[f.encounter.ruin]
         : e.returningHome || task?.kind === 'rekindle'
           ? home
-          : w.entities[task?.source ?? task?.target ?? e.post ?? '']
+          : w.entities[task?.source ?? task?.target ?? e.gathering ?? e.post ?? '']
     const point = task?.kind === 'move' ? { x: task.x!, y: task.y! } : e.patrol
     if (e.patrol && target && e === sel) dashed(at(e.patrol), at(target), gold + '80')
     const end = point ?? target
@@ -493,6 +544,10 @@ function renderMap(s: Session, t: number, alpha: number) {
 
   const layers = { resource: 0, landmark: 1, building: 2, dot: 3, god: 4 }
   const studies = regional ? undefined : researchBars(w, seen)
+  const battle = f.encounter
+  const foe = battle && w.entities[battle.ruin]
+  const escortSlot = battle?.escorts?.findIndex((hp) => hp > 0) ?? -1
+  const primary = foe && escortSlot >= 0 ? escortPositions(w, foe)[escortSlot] : foe
   seen.sort((a, b) => layers[a.kind] - layers[b.kind])
   for (const e of seen) {
     const { x, y } = at(interpolate(e, w.tick, alpha))
@@ -543,15 +598,26 @@ function renderMap(s: Session, t: number, alpha: number) {
           glow(x, y, r, f.color, 0.65)
           star(x, y, r * 0.68, ivory)
         } else if (f.age === 2) {
-          const engaged = f.encounter?.ruin === e.id
-          sentinel(x, y, r * (engaged ? 1 : 0.76), t, (e.hp ?? 300) / 300, engaged)
+          const engaged = e === foe
+          const stats = ruinStats(w, e)
+          const wait = engaged && nextWave(w)
+          if (typeof wait === 'number') waveWarning({ x, y }, z, wait, !s.pref.motion)
+          if (e.hp !== 0) sentinel(x, y, r * (engaged ? 1 : 0.76), t, (e.hp ?? stats.hp) / stats.hp, engaged)
+          if (stats.escortHP) {
+            escortPositions(w, e).forEach((location, i) => {
+              const hp = engaged ? battle?.escorts?.[i] : stats.escortHP
+              if (!hp) return
+              const p = at(location)
+              escort(p.x, p.y, Math.max(4, z * 7), t, hp / stats.escortHP, engaged)
+            })
+          }
         }
       }
-      if (z > 0.46 && x > 54 && x < W - 54)
+      if (z > 0.46 && x > 54 && x < W - 54 && e !== foe)
         label(
           x,
           y + r + 21,
-          e.defeated ? 'Scouting beacon' : e.name,
+          e.defeated ? 'Scouting beacon' : foreign || f.age < 2 ? e.name : e.name + ' ' + numerals[ruinRank(w, e) - 1],
           foreign ? col : e.defeated ? f.color : '#bcab92',
         )
     } else if (e.kind === 'building') {
@@ -598,6 +664,11 @@ function renderMap(s: Session, t: number, alpha: number) {
         if (moving) line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, f.color + '58', 1.4)
         if ((e.fleetUntil ?? 0) > w.tick) glow(x, y, r * 3.5, colors.Lime, 0.55)
         dot(e, x, y, r, f.color, s.pref.outline)
+        if (stationOf(w, e)) {
+          const k = r + 1.5
+          line(x - k, y - k, x, y - k - 3, colors.Purple, 2)
+          line(x, y - k - 3, x + k, y - k, colors.Lime, 2)
+        }
         if (e.rest && e.rest > 0) {
           if (z >= 0.65 || e === sel) label(x + r + 3, y - r - 2, 'z', '#a8cfff', 12)
         } else if (e.conversion && e.status === 'Training') {
@@ -605,17 +676,16 @@ function renderMap(s: Session, t: number, alpha: number) {
         } else if (e.training && e.post && e.seated && schools[w.entities[e.post].type]) {
           arc(x, y, r + 3, gold, 1.5, -ta / 4, ta * (trainingFraction(e) - 0.25))
         }
-        if (e.inBattle && f.encounter) {
-          const foe = w.entities[f.encounter.ruin]
-          if (dist(e, foe) < foe.r + 20) {
-            const b = at(foe),
-              u = t % 1
-            fill(x * u + b.x * (1 - u), y * u + b.y * (1 - u), 2, gold)
-          }
+        if (e.inBattle && foe && primary) {
+          const area = e.fieldCast === 'violetBurst'
+          combatEffects(w, e, { x, y }, at(area ? foe : primary), z, !s.pref.motion)
         }
-        if (e.hp !== undefined && e.hp < 100) {
-          line(x - r - 2, y - r - 5, x + r + 2, y - r - 5, '#642f42', 2)
-          line(x - r - 2, y - r - 5, x - r - 2 + ((2 * r + 4) * e.hp) / 100, y - r - 5, colors.Lime, 2)
+        const hp = maxHealth(e)
+        if (e.inBattle || (e.hp !== undefined && e.hp < hp)) {
+          const top = y - r - (e.dotType === 'faith' ? 9 : 5)
+          const half = Math.max(7, r + 2)
+          line(x - half, top, x + half, top, '#642f42', 2)
+          line(x - half, top, x - half + (2 * half * (e.hp ?? hp)) / hp, top, colors.Lime, 2)
         }
       }
       if (e.rest === undefined && (task?.kind === 'mine' || task?.kind === 'assist') && !task.returning) {

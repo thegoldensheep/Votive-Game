@@ -5,16 +5,20 @@ import { faith as teachings } from './curriculum'
 import { projects, queueInfo, scientistProject } from './progression'
 import {
   canAttend, canEnroll, courseName, energyCourses, faithSchoolCourses, slots, trainingIssue, trainingSeconds,
-  trainingFraction, workerCourses,
+  trainingFraction, workerCourses, militarySchoolCourses,
 } from './education'
-import { details, title, roster, meter, description, roles, locate } from './inspectorParts'
-import { action, attr, btn, esc, icon, go } from './ui'
+import { details, dotDetails, title, roster, meter, description, roles, locate } from './inspectorParts'
+import {
+  dotName, fieldCosts, fieldEffect, fieldNames, fieldUnlock, isFieldCourse, isMilitaryCourse, militaryTitles,
+  soldierStats, stationOf,
+} from './military'
+import { action, attr, btn, esc, icon } from './ui'
 import { improvements } from './industryPanels'
 
 export function queueControl(w: World, dot: Entity) {
   const { eligible, position } = queueInfo(w, dot)
   if (!position && !eligible) return ''
-  return `<span class="school-queue" role="group" aria-label="Training for ${esc(dot.name)}">
+  return `<span class="school-queue" role="group" aria-label="Training for ${esc(dotName(w, dot))}">
     ${position ? '<small>School queue · #' + position + '</small>' : ''}
     ${btn(position ? 'Undo' : 'Bump in school queue', 'schoolQueue', { actor: dot.id, enabled: !position })}
   </span>`
@@ -41,8 +45,9 @@ export function output(w: World, d: Entity) {
     const left = timeLeft(trainingSeconds(d, post, d.training.course, w), trainingFraction(d))
     return courseName(d, d.training.course) + ' · ' + left + 's left'
   }
-  if (d.dotType === 'faith')
+  if (d.dotType === 'faith' && post.type === 'temple')
     return rank + ' · +' + faithMana(d) + ' mana/s · +' + faithPonder(d) + ' pondering/s'
+  if (d.dotType === 'military') return militaryTitles[d.level - 1] + ' ' + ranks[d.level - 1] + ' · ' + d.status
   if (d.dotType === 'scientist') {
     const id = scientistProject(w, d)
     const name = id && projects(w, 'research', post).find((item) => item.id === id)?.name
@@ -52,6 +57,11 @@ export function output(w: World, d: Entity) {
 }
 
 const ponderUpgrades = () => action('Sparkles', 'Ponder upgrades', 'panel', { panel: 'ponder', candidate: 'faithSchool' })
+export const schoolResearch = (candidate: 'education' | 'militarySchool' | 'outpost') => action(
+  candidate === 'education' ? 'Atom' : 'Shield',
+  candidate === 'education' ? 'Research upgrades' : candidate === 'outpost' ? 'Outpost research' : 'Military research',
+  'panel', { panel: 'research', candidate },
+)
 
 function schoolBlessings(w: World) {
   const { levels } = w.factions.p
@@ -62,7 +72,8 @@ function schoolBlessings(w: World) {
   }
   const blessings = ['sacredHalls', 'instruction'].map(unlocked).filter(Boolean)
   const classes = faithSchoolCourses.filter((course) => course !== 'level')
-    .map((course) => unlocked(faithTeaching(course))).filter(Boolean)
+    .map((course) => isFieldCourse(course) ? levels[fieldUnlock[course]] && fieldNames[course] :
+      unlocked(faithTeaching(course))).filter(Boolean)
   return `${blessings.length ? '<small class="good">' + blessings.join(' · ') + '</small>' : ''}
     <small>${classes.length ? 'Unlocked classes · ' + classes.join(', ') : 'Only role training is available.'}</small>`
 }
@@ -72,10 +83,12 @@ export function school(w: World, b: Entity) {
   const seats = slots(w, b)
   const speed = schoolReduction(w, b)
   const faith = b.type === 'faithSchool'
+  const military = b.type === 'militarySchool'
+  const doctrine = w.factions.p.levels.doctrine || 0
   const rows = Array.from({ length: seats }, (_, seat) => {
     const d = list.find((d) => d.seat === seat)
     if (!d) return btn('Enroll · ' + (seat + 1), 'panel', { panel: 'enroll', id: b.id, seat }, 'open-seat')
-    return `<div class="seat"><div>${details(d)}<small>${esc(output(w, d))}</small>
+    return `<div class="seat"><div>${dotDetails(w, d)}<small>${esc(output(w, d))}</small>
         ${d.training?.reason ? '<small class="good">' + esc(d.training.reason) + '</small>' : ''}
         ${meter(trainingFraction(d), 1)}</div>
         ${btn('Pause training', 'release', { actor: d.id }, '', !canEnroll(d))}</div>`
@@ -84,10 +97,15 @@ export function school(w: World, b: Entity) {
     <h3>${title(schools[b.type])} education</h3>
     <p>${description[b.type]}</p>
     ${faith ? schoolBlessings(w) : ''}
+    ${military ? `<small>${doctrine ? 'Doctrine ' + ranks[doctrine] + ' · Courses through tier ' + ranks[doctrine - 1] :
+      'Research Doctrine II to promote recruits.'}</small>` : ''}
     ${b.type === 'workerSchool' ? '<small>Master both skills to unlock infinite energy.</small>' : ''}
     <small>${speed ? speed + '% shorter classes' : 'Standard class duration'}</small>
-    <div class="row">${schoolSwitch(b)}${locate(b)}${faith ? ponderUpgrades() : go('Atom', 'Research upgrades', 'research')}</div>
-    <small>${b.autoAssign ? 'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' + (b.type === 'workerSchool' ? ' Spare seats offer energy and sleep training.' : '') : 'Enroll dots manually in open seats.'}</small>
+    <div class="row">${schoolSwitch(b)}${locate(b)}${faith ? ponderUpgrades() : schoolResearch(military ? 'militarySchool' : 'education')}</div>
+    <small>${!b.autoAssign ? 'Enroll dots manually in open seats.' :
+      military ? 'Bumped soldiers go first, then promotions and qualifying courses. The last soldier stays on duty.' :
+      faith && w.factions.p.levels.outpost ? 'Bumped dots go first, then Faith Military recruits who need a first spell.' :
+      'Bumped dots go first. Other seats go to dots who can unblock work or advance their skills.' + (b.type === 'workerSchool' ? ' Spare seats offer energy and sleep training.' : '')}</small>
     </section><section><h3>Students · ${list.length}/${seats}</h3><div class="seats">${rows.join('')}</div>
     <small>Students stop working during class. Graduates return to their previous post if available.</small>
     </section></div>${faith ? '' : improvements(w, b)}</div>`
@@ -101,11 +119,18 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
     const d = students.find((d) => d.id === candidate)
     if (!d) return '<p>This dot is unavailable for study.</p>' + details(b)
     const faith = b.type === 'faithSchool'
-    const choices = faith ? faithSchoolCourses : b.type !== 'workerSchool' ? ['level'] :
+    const military = b.type === 'militarySchool'
+    const attached = faith && stationOf(w, d)
+    const choices = attached ? ['level', ...faithSchoolCourses.filter(isFieldCourse),
+        ...faithSchoolCourses.filter((id) => id !== 'level' && !isFieldCourse(id))]
+      : faith ? faithSchoolCourses : military ? militarySchoolCourses : b.type !== 'workerSchool' ? ['level'] :
       d.dotType === 'worker' ? workerCourses : energyCourses
-    return `<h3>${esc(d.name)} · ${title(d.dotType)} ${ranks[d.level - 1]}</h3>
+    const next = military && d.level < 4 ? soldierStats(w, { ...d, level: d.level + 1 }) : undefined
+    const role = attached ? '' : ' · ' + (military ? militaryTitles[d.level - 1] : title(d.dotType))
+    return `<h3>${esc(dotName(w, d))}${role} ${ranks[d.level - 1]}</h3>
     <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
     ${faith ? `<div class="row">${ponderUpgrades()}<small>Unlock each tier at the Temple, then train each worshipper here.</small></div>` : ''}
+    ${military ? `<div class="row">${schoolResearch('militarySchool')}<small>Promotion unlocks the next course tier. Veteran requires two tier I skills. Elite requires two tier II skills.</small></div>` : ''}
     <div class="plans">${choices
       .map((course) => {
         const blocked = trainingIssue(w, d, b, course)
@@ -113,10 +138,18 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
         const fraction = resume ? trainingFraction(d) : 0
         const duration = timeLeft(trainingSeconds(d, b, course, w), fraction)
         const learned = isFaithCourse(course) ? d.faithRanks?.[course]
+          : isMilitaryCourse(course) ? d.militaryRanks?.[course]
           : course === 'energy' ? d.energyRank : course === 'sleep' ? d.sleepRank : undefined
-        const futureClass = faith && course !== 'level' && (course === 'infinite'
-          ? !d.infinite : (learned ?? 0) < teachings[faithTeaching(course)].costs.length)
-        return `<div class="card"><h4>${course === 'level' && d.level < 4 ? 'Advance to level ' + ranks[d.level] : esc(courseName(d, course))}</h4>
+        const futureClass = isFieldCourse(course) ? !d.fieldSpells?.includes(course)
+          : isMilitaryCourse(course) ? (learned ?? 0) < 3
+          : faith && course !== 'level' && (course === 'infinite'
+            ? !d.infinite : (learned ?? 0) < teachings[faithTeaching(course)].costs.length)
+        const cost = isFieldCourse(course) && fieldCosts[course]
+        const label = course === 'level' && d.level < 4 ?
+          'Advance to level ' + ranks[d.level] + (military ? ' · ' + militaryTitles[d.level] : '') : courseName(d, course)
+        return `<div class="card"><h4>${esc(label)}</h4>
+        ${course === 'level' && next ? `<p>${next.hp} maximum health · ${next.damage} attack · Unlock tier ${ranks[d.level - 1]} courses</p>` : ''}
+        ${isFieldCourse(course) && cost ? `<p>${esc(fieldEffect(course))}</p><small>${cost.count} ${cost.good} · ${cost.cooldown}s cooldown</small>` : ''}
         ${learned ? '<small class="good">Learned tier ' + ranks[learned - 1] + '</small>' : ''}
         ${
           blocked
@@ -133,8 +166,8 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
     (students
       .map(
         (d) => `<div class="card between">
-    <div><h4>${icon(roles[d.dotType])}${esc(d.name)} · ${ranks[d.level - 1]}</h4><small>${esc(output(w, d))}</small></div>
-    <div class="row">${btn('Choose ' + d.name, 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
+    <div><h4>${icon(roles[d.dotType])}${esc(dotName(w, d))} · ${ranks[d.level - 1]}</h4><small>${esc(output(w, d))}</small></div>
+    <div class="row">${btn('Choose ' + dotName(w, d), 'panel', { panel: 'courses', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
       )
       .join('') ||
       (b.type === 'workerSchool'

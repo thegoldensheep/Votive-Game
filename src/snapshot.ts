@@ -1,13 +1,17 @@
-import type { Entity, World, Cost, Point, Task } from './model'
-import { buildings, goods, divineWork, products, processors, schools, studyCost } from './data'
+import { dist, type Entity, type World, type Cost, type Point, type Task } from './model'
+import { buildings, goods, divineWork, products, processors, schools, serviceRadius, studyCost } from './data'
 import { faithTeaching, isFaithCourse, manaCap } from './faith'
 import { science, faith, type Subject } from './curriculum'
 import {
-  nextCourse, slots, specialistType, courses, courseIssue, isEnergyCourse, trainingTicks,
+  nextCourse, validPostSeat, fieldLevel, courses, courseIssue, isEnergyCourse, trainingTicks,
 } from './education'
 import { assignHomes, beds, conversionTicks, maxEnergy, sleepTicks } from './energy'
 import { validFocusKey } from './focus'
-import { options, siteCost, siteStock, siteTime } from './construction'
+import { options, upgradeLimit, siteCost, siteStock, siteTime } from './construction'
+import { formations, guardianHP, ruinRank, ruinStats } from './battle'
+import { isFieldCourse, fieldUnlock, fieldCosts, isMilitaryCourse, maxHealth, stationOf } from './military'
+import { pouchCapacity } from './outpost'
+import { price } from './progression'
 import { spells } from './divine'
 import { storageCapacity, inputLimit, outputLimit } from './production'
 
@@ -126,7 +130,7 @@ function checkBuilding(e: Entity) {
             !['houses', 'military', 'industrial'].includes(k) &&
             natural(n) &&
             n > 0 &&
-            n <= (k === 'transmute' ? 3 : 2),
+            n <= upgradeLimit(k),
         ),
       'local upgrades',
     )
@@ -137,7 +141,7 @@ function checkBuilding(e: Entity) {
         !e.branch &&
         e.upgrade !== undefined &&
         allowed.includes(e.upgrade) &&
-        (e.improvements?.[e.upgrade] ?? 0) < (e.upgrade === 'transmute' ? 3 : 2) &&
+        (e.improvements?.[e.upgrade] ?? 0) < upgradeLimit(e.upgrade) &&
         e.materials !== undefined &&
         inventory(e.materials),
       'pending upgrade',
@@ -238,6 +242,65 @@ function checkEnergy(w: World, e: Entity) {
     )
 }
 
+const crystalSupply = (inv: Cost, cap = Number.MAX_SAFE_INTEGER) =>
+  inventory(inv) && Object.entries(inv).every(([key, n]) => (key === 'Purple' || key === 'Lime') && n <= cap)
+
+function checkMilitary(w: World, e: Entity) {
+  const f = w.factions.p
+  const soldier = e.kind === 'dot' && e.dotType === 'military'
+  const priest = e.kind === 'dot' && e.dotType === 'faith'
+  const station = stationOf(w, e)
+  if (e.militaryRanks !== undefined) {
+    requireValid(soldier && f.age === 2 && record(e.militaryRanks) &&
+      Object.entries(e.militaryRanks).every(([course, rank]) =>
+        isMilitaryCourse(course) && natural(rank) && rank > 0 && rank < e.level), 'military training')
+  }
+  if (e.fieldSpells !== undefined)
+    requireValid(priest && f.age === 2 && strings(e.fieldSpells) &&
+      new Set(e.fieldSpells).size === e.fieldSpells.length &&
+      e.fieldSpells.every((id) => isFieldCourse(id) && e.level >= fieldLevel(id) && f.levels[fieldUnlock[id]]),
+      'field lessons')
+  if (e.fieldMode !== undefined)
+    requireValid(priest && ['balanced', 'attack', 'support'].includes(e.fieldMode), 'field priority')
+  if (e.pouch !== undefined)
+    requireValid(station && crystalSupply(e.pouch, pouchCapacity(w)), 'crystal pouch')
+  if (e.onDutyAt !== undefined)
+    requireValid(station && natural(e.onDutyAt) && e.onDutyAt <= w.tick, 'station duty')
+  if (e.gathering !== undefined) {
+    const source = w.entities[e.gathering]
+    requireValid(station && station.id === e.post && !e.seated && !e.inBattle && !e.returningHome &&
+      id(e.gathering) && source?.kind === 'building' && source.built && !source.dead && source.owner === 'p' &&
+      (storageCapacity(source) || processors[source.type]) && dist(source, station) <= serviceRadius, 'crystal source')
+  }
+  if (e.fieldCooldowns !== undefined)
+    requireValid(priest && record(e.fieldCooldowns) && Object.entries(e.fieldCooldowns).every(([course, n]) =>
+      isFieldCourse(course) && e.fieldSpells?.includes(course) && natural(n) &&
+      n <= w.tick + fieldCosts[course].cooldown * 20), 'field cooldown')
+  if (e.fieldCast !== undefined)
+    requireValid(priest && e.fieldSpells?.includes(e.fieldCast), 'field spell')
+  requireValid([e.fieldCastAt, e.strikeAt, e.hitAt, e.healedAt].every((n) =>
+    n === undefined || (natural(n) && n <= w.tick)), 'battle effect')
+  if (e.strikeProgress !== undefined)
+    requireValid(soldier && e.inBattle && bounded(e.strikeProgress, 0, 1) && e.strikeProgress < 1, 'attack interval')
+  if (e.hp !== undefined) {
+    const maximum = e.type === 'ruin' ? guardianHP(w, e) : soldier || priest ? maxHealth(e) : 0
+    requireValid(maximum > 0 && bounded(e.hp, 0, maximum), 'health')
+  }
+  if (e.inBattle || e.patrol || e.returningHome || e.patrolReturn) {
+    requireValid(
+      (soldier || (station && !e.patrol && !e.patrolReturn)) &&
+        !!e.post && !e.seated && w.entities[e.post]?.type === 'station' &&
+        [e.inBattle, e.patrol, e.returningHome].filter(Boolean).length === 1,
+      'military dot',
+    )
+    if (e.patrol !== undefined) requireValid(point(e.patrol), 'patrol')
+    if (e.inBattle) {
+      const roster = soldier ? f.encounter?.units : f.encounter?.support
+      requireValid(roster?.includes(e.id), 'expedition member')
+    }
+  }
+}
+
 function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   const f = w.factions.p
   requireValid(e?.id === key && id(key), 'entity identifier')
@@ -261,23 +324,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     [e.inBattle, e.beacon, e.defeated, e.returningHome, e.patrolReturn].every(optionalFlag),
     'expedition',
   )
-  if (e.hp !== undefined) {
-    const maximum = e.type === 'ruin' ? 300 : e.kind === 'dot' && e.dotType === 'military' ? 100 : 0
-    requireValid(maximum > 0 && bounded(e.hp, 0, maximum), 'health')
-  }
-  if (e.inBattle || e.patrol || e.returningHome || e.patrolReturn) {
-    requireValid(
-      e.kind === 'dot' &&
-        e.dotType === 'military' &&
-        !!e.post &&
-        !e.seated &&
-        w.entities[e.post]?.type === 'station' &&
-        [e.inBattle, e.patrol, e.returningHome].filter(Boolean).length === 1,
-      'military dot',
-    )
-    if (e.patrol !== undefined) requireValid(point(e.patrol), 'patrol')
-    if (e.inBattle) requireValid(f.encounter?.units?.includes(e.id), 'expedition member')
-  }
+  checkMilitary(w, e)
   if (e.kind === 'resource') {
     requireValid(
       (e.type === 'N' || Object.hasOwn(products, e.type)) &&
@@ -315,12 +362,12 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   if (e.autoProjectAt !== undefined)
     requireValid(
       e.kind === 'building' && e.built && (e.type === 'hall' || key === f.temple) &&
-        natural(e.autoProjectAt) && e.autoProjectAt > w.tick && e.autoProjectAt <= w.tick + 600,
+        natural(e.autoProjectAt) && e.autoProjectAt > w.tick && e.autoProjectAt <= w.tick + (w.revision === 3 ? 300 : 600),
       'automatic project timer',
     )
   if (e.faithRanks !== undefined)
     requireValid(
-      w.revision === 2 && e.kind === 'dot' && e.dotType === 'faith' && record(e.faithRanks) &&
+      (w.revision === 2 || w.revision === 3) && e.kind === 'dot' && e.dotType === 'faith' && record(e.faithRanks) &&
         Object.entries(e.faithRanks).every(([course, n]) =>
           isFaithCourse(course) && natural(n) && n > 0 && n <= (f.levels[course] ?? 0) &&
           (n < 3 || f.age === 2)),
@@ -331,19 +378,11 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   requireValid(optionalFlag(e.seated), 'seat status')
   if (e.post !== undefined) {
     const post = w.entities[e.post]
-    requireValid(
-      e.kind === 'dot' && id(e.post) && post &&
-        (e.training && isEnergyCourse(e.training.course) && schools[post.type]
-          ? post.type === (e.dotType === 'faith' && w.revision === 2 ? 'faithSchool' : 'workerSchool')
-          : specialistType(post) === e.dotType),
-      'post',
-    )
+    requireValid(e.kind === 'dot' && id(e.post) && post && e.seat !== undefined &&
+      validPostSeat(w, post, e, e.seat), 'post')
     requireValid(!e.task, 'posted dot job')
     const seat = e.post + ':' + e.seat
-    requireValid(
-      e.seat !== undefined && natural(e.seat) && e.seat < slots(w, post) && !reserved.has(seat),
-      'seat',
-    )
+    requireValid(!reserved.has(seat), 'seat')
     reserved.add(seat)
   } else requireValid(!e.seated && e.seat === undefined, 'unassigned seat')
   if (e.lastTrade !== undefined)
@@ -356,7 +395,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
       e.kind === 'dot' &&
         e.dotType === 'worker' &&
         strings(e.courses) &&
-        e.courses.every((name) => Object.hasOwn(courses, name) && name !== 'level' && !isFaithCourse(name) && f.levels[name]) &&
+        e.courses.every((name) => Object.hasOwn(courses, name) && ['craft', 'mining', 'hauling'].includes(name) && f.levels[name]) &&
         new Set(e.courses).size === e.courses.length,
       'completed courses',
     )
@@ -374,7 +413,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     // Before revision 2 all energy classes followed the worker curriculum.
     const legacyEnergy = w.revision === 1 && e.dotType === 'faith' && isEnergyCourse(tr.course)
     requireValid(
-      (w.revision === 2 ? Number.isFinite(tr.progress) && tr.progress >= 0 : natural(tr.progress)) &&
+      ((w.revision ?? 0) >= 2 ? Number.isFinite(tr.progress) && tr.progress >= 0 : natural(tr.progress)) &&
         tr.progress < trainingTicks(e, tr.course) &&
         !courseIssue(f, legacyEnergy ? { ...e, dotType: 'worker' } : e, tr.course),
       'course progress',
@@ -387,12 +426,15 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
         id(tr.post) &&
           oldPost &&
           !schools[oldPost.type] &&
-          specialistType(oldPost) === e.dotType &&
-          tr.seat !== undefined &&
-          natural(tr.seat) &&
-          tr.seat < slots(w, oldPost),
+          tr.seat !== undefined && validPostSeat(w, oldPost, e, tr.seat),
         'previous assignment',
       )
+      if (oldPost.type === 'station' && e.dotType === 'faith') {
+        requireValid(e.post && w.entities[e.post]?.type === 'faithSchool', 'absent Faith student')
+        const seat = tr.post + ':' + tr.seat
+        requireValid(!reserved.has(seat), 'reserved Faith seat')
+        reserved.add(seat)
+      }
     }
     requireValid(tr.post !== undefined || tr.seat === undefined, 'previous seat')
     checkTask(w, e, tr.task)
@@ -411,10 +453,12 @@ function checkDivine(w: World) {
         Object.entries(f.cooldowns).every(([k, n]) => Object.hasOwn(spells, k) && natural(n)),
       'spell cooldown',
     )
+  if (f.formation !== undefined) requireValid(formations.includes(f.formation), 'formation')
+  if (f.crystalReserve !== undefined) requireValid(crystalSupply(f.crystalReserve), 'crystal reserves')
   if (f.loot !== undefined)
     requireValid(
       inventory(f.loot) &&
-        Object.entries(f.loot).every(([k, n]) => ['Orange', 'Purple', 'Lime'].includes(k) && n <= 5),
+        Object.entries(f.loot).every(([k, n]) => ['Orange', 'Purple', 'Lime'].includes(k) && n <= 18),
       'guardian rewards',
     )
   if (f.gates !== undefined)
@@ -444,9 +488,24 @@ function checkDivine(w: World) {
         fight.units.length > 0 &&
         fight.units.length <= 4 &&
         new Set(fight.units).size === fight.units.length &&
-        fight.units.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead),
+        fight.units.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead &&
+          w.entities[key].dotType === 'military'),
       'guardian encounter',
     )
+    const support = fight.support ?? []
+    const escorts = fight.escorts ?? []
+    const ruin = w.entities[fight.ruin]
+    requireValid(ruin.hp !== undefined && (ruin.hp > 0 || (Array.isArray(escorts) && escorts.some(Boolean))), 'battle targets')
+    requireValid(optionalFlag(fight.legacy) && (fight.formation === undefined || formations.includes(fight.formation)) &&
+      [fight.blessingUntil, fight.swiftUntil].every((n) => n === undefined || natural(n)) &&
+      (fight.engagedAt === undefined || (natural(fight.engagedAt) && fight.engagedAt <= w.tick)), 'battle state')
+    requireValid(strings(support) && support.length <= 2 && new Set(support).size === support.length &&
+      support.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead &&
+        stationOf(w, w.entities[key])), 'expedition support')
+    if (w.revision === 3 && !fight.legacy) {
+      requireValid(Array.isArray(escorts) && escorts.length === ruinRank(w, ruin) - 1 &&
+        escorts.every((hp) => bounded(hp, 0, ruinStats(w, ruin).escortHP)), 'guardian escorts')
+    } else requireValid(!support.length && !escorts.length, 'legacy expedition')
   }
 }
 
@@ -515,7 +574,7 @@ function checkHomes(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2, 'unsupported world revision')
+  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2 || w.revision === 3, 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -601,6 +660,18 @@ function checkWorld(w: World) {
     )
   }
   for (const e of Object.values(w.entities)) {
+    if (e.autoPaused !== undefined || e.temporaryProject !== undefined) {
+      requireValid(e.built && e.kind === 'building' && (e.type === 'hall' || e.id === f.temple) &&
+        optionalFlag(e.autoPaused) && (!e.autoPaused || (!e.temporaryProject && e.autoProjectAt === undefined)),
+        'project automation')
+    }
+    const key = e.temporaryProject
+    if (key !== undefined) {
+      requireValid(e.autoProjectAt === undefined && id(key) && cost(key) > 0 && (e.id === f.temple ? Object.hasOwn(faith, key) : Object.hasOwn(science, key)),
+        'temporary project')
+      if (e.type === 'hall') checkProject(key, e)
+      requireValid(!price(w, key, subjects[key].levels[f.levels[key] ?? 0]), 'temporary project fee')
+    }
     checkProject(e.project, e)
     checkProject(e.fallback, e)
     checkProject(e.override, e.post ? w.entities[e.post] : undefined)
@@ -628,6 +699,16 @@ function checkWorld(w: World) {
     if (/^e\d+$/.test(key)) requireValid(Number(key.slice(1)) <= w.serial, 'identifier sequence')
   if (w.revision === undefined) migrateWork(w)
   if (w.revision === 1) migrateFaith(w)
+  if (w.revision === 2) {
+    for (const e of Object.values(w.entities)) {
+      if (e.autoProjectAt !== undefined) e.autoProjectAt = Math.min(e.autoProjectAt, w.tick + 300)
+      // Old retreats left a full-health guardian at 300 HP, even at distant ruins.
+      if (e.type === 'ruin' && !e.defeated && e.id !== f.encounter?.ruin && e.hp !== undefined)
+        e.hp = guardianHP(w, e)
+    }
+    if (f.encounter) f.encounter.legacy = true
+    w.revision = 3
+  }
   checkHomes(w)
 }
 

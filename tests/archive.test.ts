@@ -17,7 +17,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 function sample(): World {
   const w: World = {
     version: 4,
-    revision: 2,
+    revision: 3,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,

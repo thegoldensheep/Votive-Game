@@ -485,6 +485,37 @@ export function portal(a: Point, b: Point, radius: number, col: string, t: numbe
   c.restore()
 }
 
+// The attached chapel shares the station's north wall and selection footprint.
+export function faithWing(x: number, y: number, r: number, purple: string, lime: string) {
+  c.save()
+  c.translate(x, y - 0.71 * r)
+  c.scale(r, r)
+  const pen = Math.max(0.042, 1 / r)
+  poly([-0.54, 0.19, -0.54, -0.13, 0, -0.55, 0.54, -0.13, 0.54, 0.19], '#18132b', gold, pen)
+  for (const side of [-1, 1]) {
+    const col = side === -1 ? purple : lime
+    glow(0.29 * side, 0, 0.5, col, 0.72)
+    poly([0, -0.45, 0.46 * side, -0.09, 0.46 * side, 0.1, 0.29 * side, 0.1], col)
+  }
+  poly([0, -0.21, 0.16, 0.08, -0.16, 0.08], ivory)
+  c.restore()
+}
+
+export function escort(x: number, y: number, r: number, t: number, hp: number, fighting: boolean) {
+  c.save()
+  c.translate(x, y)
+  c.scale(r, r)
+  const col = fighting ? '#ffab78' : '#dbb9ff'
+  glow(0, 0, 1.8, col, 0.52)
+  poly([0, -1, 0.86, 0, 0.54, 0.68, 0, 0.94, -0.54, 0.68, -0.86, 0], '#2c1639', col, 0.14)
+  star(0, 0, 0.64 + sin(t * 4) * 0.12, col)
+  if (fighting) {
+    line(-1, -1.38, 1, -1.38, '#321327', 0.4)
+    line(-1, -1.38, hp * 2 - 1, -1.38, col, 0.24)
+  }
+  c.restore()
+}
+
 export function sentinel(x: number, y: number, r: number, t: number, hp: number, engaged: boolean) {
   c.save()
   c.translate(x, y - 0.09 * r * sin(t * 1.6))

@@ -115,3 +115,80 @@ it('keeps Goals and the gift buttons in sync as stock changes and after Ascensio
   expect(agePanel(w)).toContain('Keeper of Gates')
   expect(agePanel(w)).not.toContain('Requirements for Ascension')
 })
+
+it('shows every project exactly once in the same scrollable catalog, including school shortcuts', () => {
+  const { w, hall, temple, staff } = settlement()
+  hall('industrial')
+  hall('military')
+  staff(temple)
+  const research = projectList(w, 'research', undefined, 'militarySchool')
+  const ponder = projectList(w, 'ponder', undefined, 'faithSchool')
+  expect(research.match(/class="project-group"/g)).toHaveLength(8)
+  expect(ponder.match(/class="project-group"/g)).toHaveLength(10)
+  const itemIds = (html: string) => [...html.matchAll(/id="project-(\w+)"/g)].map((m) => m[1]).sort()
+  expect(itemIds(research)).toEqual(Object.keys(science).sort())
+  expect(itemIds(ponder)).toEqual(Object.keys(faith).sort())
+  expect(ponder).not.toContain('Blessings &amp; spells')
+  expect(ponder).not.toContain('>Faith School</button>')
+  expect(ponder).toContain('id="projects-faithSchool"')
+  expect(ponder).toContain('id="projects-fieldMagic"')
+  expect(ponder).toContain('Teaches Violet Bolt at the Faith School.')
+  expect(ponder).toContain('Requires Revelation')
+  expect(research).toContain('id="projects-militarySchool"')
+  expect(research).toContain('Doctrine II')
+})
+
+it('orders each category by active, ready, blocked and compact completed projects', () => {
+  const { w, f, hall, staff } = settlement()
+  const lab = hall()
+  staff(lab)
+  f.age = 2
+  f.gift = 'alchemy'
+  f.levels.copper = 1
+  lab.project = 'science'
+  const panel = projectList(w, 'research', lab.id)
+  const group = panel.slice(panel.indexOf('id="projects-science"'), panel.indexOf('id="projects-workers"'))
+  expect(group).toMatch(/project-science" class="active".*project-ice" class="ready".*project-orange" class="blocked".*project-copper" class="complete"/s)
+  expect(group).toContain('Requires Ice extraction')
+  expect(group.slice(group.indexOf('project-copper'))).not.toContain('meter')
+})
+
+it('requires Orange crystals only on the last Storehouse research tier and applies one fee across halls', () => {
+  const { w, f, temple, hall, staff, all } = settlement()
+  f.age = 2
+  f.gift = 'alchemy'
+  f.levels.industrial = 1
+  const lab = hall('industrial')
+  const other = hall('industrial')
+  staff(lab).level = 4
+  for (const rank of [0, 1]) {
+    expect(all('storage')).toBe('')
+    f.progress.storage = science.storage.costs[rank] - 0.05
+    step(w)
+    expect(f.levels.storage).toBe(rank + 1)
+  }
+  temple.inv.R = 9
+  expect(all('storage')).toContain('Store 6 Orange crystals')
+  temple.inv.Orange = 6
+  expect(all('storage')).toBe('')
+  expect([lab.project, other.project]).toEqual(['storage', 'storage'])
+  expect(temple.inv.Orange).toBe(0)
+  expect(all('storage')).toBe('')
+})
+
+it('uses rank II through IV on Doctrine selections and completion notices', () => {
+  const { w, f, hall, staff } = settlement()
+  f.age = 2
+  f.gift = 'scholar'
+  f.levels.militarySchool = 1
+  const lab = hall('military')
+  staff(lab).level = 4
+  for (const [rank, numeral] of ['II', 'III', 'IV'].entries()) {
+    const item = projects(w, 'research', lab).find((p) => p.id === 'doctrine')!
+    expect(item.name).toBe('Doctrine ' + numeral)
+    expect(command(w, 'research', { id: 'doctrine', target: lab.id })).toBe('')
+    f.progress.doctrine = science.doctrine.costs[rank] - 0.05
+    step(w)
+    expect(w.events.some((e) => e.text === item.name + ' complete')).toBe(true)
+  }
+})

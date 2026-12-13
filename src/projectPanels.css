@@ -1,0 +1,80 @@
+/* Categories share the sheet's vertical scroll. A wider panel fits more
+   projects per row without separating the headings from their projects. */
+.dock:is([data-panel='ponder'], [data-panel='research']) .sheet-content {
+  max-width: 90rem;
+}
+.project-group {
+  border-top: 1px solid var(--rule);
+  padding-top: 1rem;
+  margin-top: 1.5rem;
+  scroll-margin-top: .8rem;
+}
+.project-group > h3 {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  margin: 0 0 .8rem;
+}
+.project-group > h3 small {
+  margin-left: auto;
+  letter-spacing: normal;
+}
+.project-group ol {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+  gap: .7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.project-group li {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: 0;
+  padding: .9rem;
+  border-radius: .75rem;
+  border: 1px solid var(--rule);
+  background: rgb(255 255 255 / 3%);
+}
+.project-group .active {
+  border-color: var(--gold);
+}
+.project-group .ready h4 {
+  color: var(--tone);
+}
+.project-group .blocked {
+  background: transparent;
+}
+.project-group .blocked h4 {
+  color: var(--muted);
+}
+.project-group .complete {
+  align-self: start;
+  background: transparent;
+  border-color: transparent;
+  color: var(--tone);
+  padding: .3rem 0;
+}
+.project-group .complete h4 {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+  color: inherit;
+}
+.project-group h4,
+.project-group .between {
+  margin: 0;
+}
+.project-group li p {
+  font-size: .9rem;
+  margin: .4rem 0;
+  flex: 1;
+}
+.project-group li .between {
+  margin-top: .6rem;
+}
+.project-group li svg {
+  color: inherit;
+  vertical-align: middle;
+}

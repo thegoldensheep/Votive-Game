@@ -30,6 +30,22 @@ export interface Task {
 }
 export type FaithCourse = 'devotion' | 'contemplation' | 'intercession' | 'rhythm' | 'grace'
 
+export type MilitaryCourse = 'march' | 'masteryArms' | 'sweep' | 'conditioning' | 'armor' | 'rhythmArms' | 'pathfinding' | 'recovery'
+export type FieldCourse = 'violetBolt' | 'violetBurst' | 'ray' | 'renewalCircle' | 'swift' | 'battleBlessing'
+export type FieldMode = 'balanced' | 'attack' | 'support'
+export type Formation = 'shield' | 'assault' | 'spread'
+export interface Encounter {
+  ruin: ID
+  units: ID[]
+  support?: ID[]
+  formation?: Formation
+  escorts?: number[]
+  legacy?: boolean
+  blessingUntil?: number
+  swiftUntil?: number
+  engagedAt?: number
+}
+
 export interface Training {
   course: string
   reason?: string
@@ -77,7 +93,11 @@ export interface Entity extends Point {
   autoAssign?: boolean
   courses?: string[]
   faithRanks?: Partial<Record<FaithCourse, number>>
+  militaryRanks?: Partial<Record<MilitaryCourse, number>>
+  fieldSpells?: FieldCourse[]
   autoProjectAt?: number
+  autoPaused?: boolean
+  temporaryProject?: string
   lastTrade?: 'mining' | 'craft' | 'hauling'
   training?: Training
   branch?: 'industrial' | 'military'
@@ -97,6 +117,17 @@ export interface Entity extends Point {
   upgraded?: boolean
 
   // Effects, military expeditions and discoveries
+  gathering?: ID
+  onDutyAt?: number
+  pouch?: Cost
+  fieldMode?: FieldMode
+  fieldCooldowns?: Partial<Record<FieldCourse, number>>
+  fieldCastAt?: number
+  fieldCast?: FieldCourse
+  strikeProgress?: number
+  strikeAt?: number
+  hitAt?: number
+  healedAt?: number
   fleetUntil?: number
   hasteUntil?: number
   hp?: number
@@ -132,14 +163,16 @@ export interface Faction {
   cooldowns?: Record<string, number>
   consecration?: Point
   gates?: Gate[]
-  encounter?: { ruin: ID; units: ID[] }
+  formation?: Formation
+  crystalReserve?: Cost
+  encounter?: Encounter
   loot?: Cost
   ponder: string
   progress: Record<string, number>
 }
 export interface World {
   version: 4
-  revision?: 1 | 2
+  revision?: 1 | 2 | 3
   seed: string
   tick: number
   serial: number

@@ -79,12 +79,12 @@ async function play(width, height, phone) {
     await button('Bump in school queue').waitFor()
     await press('Ponder upgrades')
     await page.getByText('Divine Reservoir I', { exact: true }).waitFor()
-    await press('Faith School')
+    assert.equal(await button('Faith School').count(), 0)
     await page.getByText('Devotion I', { exact: true }).waitFor()
     await page.getByText('Sacred Halls I', { exact: true }).waitFor()
     await fits()
-    await press('Blessings & spells')
-    await press('Ponder')
+    assert.equal(await button('Blessings & spells').count(), 0)
+    await page.locator('#project-reservoir').getByRole('button', { name: 'Ponder' }).click()
     await press('Close')
     await press('God cargo')
     await page.getByRole('switch').click()
@@ -138,6 +138,7 @@ async function play(width, height, phone) {
     world.entities[f.god].status = 'Holding position'
     f.charge = 100
     f.ponder = ''
+    delete world.entities[f.temple].autoProjectAt
     f.progress = {}
     Object.assign(f.levels, {
       copper: 1,
@@ -231,19 +232,23 @@ async function play(width, height, phone) {
     // Exercise optional encounters through a second, independent Age II save.
     f.age = 2
     f.gift = 'gates'
-    Object.assign(f.levels, { military: 1, station: 1, patrol: 1, bolt: 1, purple: 1, ice: 1 })
+    Object.assign(f.levels, { military: 1, station: 1, outpost: 1, patrol: 1, bolt: 1, purple: 1, ice: 1 })
     temple.inv = { Purple: 2 }
     world.entities.station = {
       ...temple,
       id: 'station',
       type: 'station',
       name: 'Military station',
+      improvements: { outpost: 1 },
       x: -5,
       y: -88,
       r: 18,
       inv: {},
     }
     const dot = Object.values(world.entities).find((e) => e.kind === 'dot')
+    // Keep room in the temple for both members regardless of opening auto-spawn timing.
+    for (const e of Object.values(world.entities))
+      if (e.kind === 'dot' && e.id !== dot.id) delete world.entities[e.id]
     world.entities.scout = {
       ...dot,
       id: 'scout',
@@ -257,13 +262,33 @@ async function play(width, height, phone) {
       status: 'On duty',
       seat: 0,
     }
+    world.entities.caster = {
+      ...world.entities.scout, id: 'caster', name: 'River', seat: 8,
+      role: 'faith', dotType: 'faith', level: 2, fieldSpells: ['violetBolt'], pouch: { Purple: 5 },
+    }
     await press('Close')
     await press('Menu')
     await importFixture()
+    await press('Menu')
+    await press('Buildings')
+    await press('Military station')
+    await page.getByText('River · Faith Military', { exact: true }).waitFor()
+    await press('Attack')
+    await press('Increase Purple reserve')
+    await fits()
+    await press('Close')
     await press('Focus')
     await press('Known ruins')
     await press('Plan a challenge')
+    assert(await button('Send River').isDisabled())
+    await press(/Shield Wall/)
     await press('Send Scout')
+    await press('Send River')
+    await press('Remove Scout')
+    assert(await button('Send River').isDisabled())
+    await press('Send Scout')
+    await press('Send River')
+    await page.getByText('1/4 soldiers · 1/2 casters').waitFor()
     await press('Confirm challenge')
     await press(/Divine Bolt/)
     await fits()
@@ -274,8 +299,7 @@ async function play(width, height, phone) {
     await press('Close')
     await press('Menu')
     delete world.entities.scout
-    for (const e of Object.values(world.entities))
-      if (e.kind === 'dot' && e.id !== dot.id) delete world.entities[e.id]
+    delete world.entities.caster
     Object.assign(dot, { dotType: 'worker', role: 'auto', seated: false, status: 'Idle', inv: {} })
     delete dot.post
     delete dot.seat

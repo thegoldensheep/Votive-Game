@@ -1,11 +1,18 @@
-import { Entity, Faction, World, DotType, dist, live, log } from './model'
+import { Entity, Faction, World, DotType, FieldCourse, dist, live, log } from './model'
 import { buildings, numerals, prayerSeats, schools } from './data'
+import { faith } from './curriculum'
+import { spells } from './divine'
 import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
 import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
 import {
   faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
 } from './faith'
+import {
+  fieldCourses, fieldNames, fieldUnlock, isFieldCourse, isMilitaryCourse, isWingSeat, maxHealth,
+  militaryCourses, militaryEffect, militaryNames, soldierSeats, stationOf,
+} from './military'
+import { cancelRefill, releaseWing } from './outpost'
 
 export const courses: Record<string, string> = {
   level: 'Role training',
@@ -16,17 +23,24 @@ export const courses: Record<string, string> = {
   sleep: 'Efficient sleep',
   infinite: 'Infinite energy · no sleep needed',
   ...faithNames,
+  ...militaryNames,
+  ...fieldNames,
 }
 
 export const energyCourses = ['energy', 'sleep', 'infinite']
-export const workerCourses = Object.keys(courses).filter((course) => !isFaithCourse(course))
-export const faithSchoolCourses = ['level', ...faithCourses, ...energyCourses]
+export const workerCourses = ['level', 'craft', 'mining', 'hauling', ...energyCourses]
+export const faithSchoolCourses = ['level', ...faithCourses, ...energyCourses, ...fieldCourses]
+export const militarySchoolCourses = ['level', ...militaryCourses]
 export const isEnergyCourse = (course: string) => energyCourses.includes(course)
 export const canAttend = (dot: Entity, school: Entity) =>
   (school.type === 'workerSchool' && dot.dotType !== 'faith') || schools[school.type] === dot.dotType
 
 export function courseName(dot: Entity, course: string) {
   if (isFaithCourse(course)) return faithClassName(course, Math.min(3, (dot.faithRanks?.[course] ?? 0) + 1))
+  if (isMilitaryCourse(course)) {
+    const rank = Math.min(3, (dot.militaryRanks?.[course] ?? 0) + 1)
+    return militaryNames[course] + ' ' + numerals[rank - 1] + ' · ' + militaryEffect(course, rank)
+  }
   if (course === 'energy' || course === 'sleep') {
     const energy = course === 'energy'
     const rank = Math.min(2, ((energy ? dot.energyRank : dot.sleepRank) ?? 0) + 1)
@@ -48,8 +62,20 @@ export function slots(w: World, e: Entity) {
   if (!specialistType(e) || e.dead || e.owner !== 'p' || !e.built) return 0
   if (schools[e.type]) return schoolSeats(w, e)
   if (e.type === 'temple') return prayerSeats[w.factions.p.levels.seats ?? 0]
-  if (e.type === 'station') return buildings.station.slots + 2 * (e.improvements?.garrison ?? 0)
+  if (e.type === 'station') return soldierSeats(e)
   return buildings[e.type].slots
+}
+
+// The two Faith seats never move when a garrison grows from four to eight.
+export function validPostSeat(w: World, post: Entity, dot: Entity, seat: number) {
+  const count = slots(w, post)
+  if (!count || !Number.isInteger(seat) || seat < 0) return false
+  if (post.type === 'station' && dot.dotType === 'faith')
+    return w.factions.p.age === 2 && !!post.improvements?.outpost && isWingSeat(seat)
+  if (seat >= count) return false
+  if (dot.training && isEnergyCourse(dot.training.course) && schools[post.type])
+    return post.type === (dot.dotType === 'faith' && w.revision !== 1 ? 'faithSchool' : 'workerSchool')
+  return specialistType(post) === dot.dotType
 }
 
 export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'level') {
@@ -71,7 +97,25 @@ function teachingIssue(f: Faction, dot: Entity, course: string, rank: number) {
   return 'Ponder ' + courses[course].split(' · ')[0] + tier + ' at the Temple first'
 }
 
+export const fieldLevel = (course: FieldCourse) => course === 'violetBurst' || course === 'renewalCircle' ? 3 : 2
+
 export function courseIssue(f: Faction, dot: Entity, course: string) {
+  if (isFieldCourse(course)) {
+    if (dot.dotType !== 'faith') return 'Only faith dots can take this course'
+    if (dot.fieldSpells?.includes(course)) return 'Course completed'
+    if (f.age < 2) return 'Reach Age II to learn field spells'
+    const unlock = fieldUnlock[course]
+    if (!f.levels[unlock]) return 'Ponder ' + (faith[unlock].name || spells[unlock].name) + ' at the Temple first'
+    if (dot.level < fieldLevel(course)) return 'Requires faith level ' + numerals[fieldLevel(course) - 1]
+    return ''
+  }
+  if (isMilitaryCourse(course)) {
+    if (dot.dotType !== 'military') return 'Only military dots can take this course'
+    const rank = dot.militaryRanks?.[course] ?? 0
+    if (rank >= 3) return 'Maximum tier reached'
+    if (f.age < 2) return 'Reach Age II for military training'
+    return dot.level < rank + 2 ? 'Requires military level ' + numerals[rank + 1] : ''
+  }
   if (isFaithCourse(course)) {
     if (dot.dotType !== 'faith') return 'Only faith dots can take this course'
     const rank = dot.faithRanks?.[course] ?? 0
@@ -90,8 +134,14 @@ export function courseIssue(f: Faction, dot: Entity, course: string) {
     return teachingIssue(f, dot, course, 0)
   }
   if (course === 'level') {
-    if (dot.dotType === 'military') return 'No military role course'
     if (dot.level >= 4) return 'Maximum role level'
+    if (dot.dotType === 'military') {
+      if (f.age < 2) return 'Reach Age II for military training'
+      if ((f.levels.doctrine ?? 0) < dot.level)
+        return 'Research Doctrine ' + numerals[dot.level] + ' first'
+      if (needsQualifyingCourses(dot))
+        return 'Complete two different military courses at tier ' + numerals[dot.level - 2]
+    }
     if (dot.level >= 2 && f.age < 2) return 'Reach Age II for advanced training'
     return ''
   }
@@ -116,10 +166,49 @@ export function faithLessonOrder(dot: Entity, course: string) {
 export function nextFaithLesson(f: Faction, dot: Entity) {
   let best: string | undefined
   for (const course of faithSchoolCourses) {
-    if (course === 'level' || courseIssue(f, dot, course)) continue
+    if (course === 'level' || isFieldCourse(course) || courseIssue(f, dot, course)) continue
     if (!best || faithLessonOrder(dot, course) < faithLessonOrder(dot, best)) best = course
   }
   return best
+}
+
+// Promotions III and IV require two distinct subjects at the preceding tier.
+export function needsQualifyingCourses(dot: Entity) {
+  return dot.level > 1 && dot.level < 4 &&
+    militaryCourses.filter((id) => (dot.militaryRanks?.[id] ?? 0) >= dot.level - 1).length < 2
+}
+
+function nextMilitaryLesson(f: Faction, dot: Entity) {
+  if (dot.level < 2 || f.age < 2) return
+  if (needsQualifyingCourses(dot)) {
+    for (const id of ['masteryArms', 'conditioning'])
+      if (!courseIssue(f, dot, id)) return id
+  }
+  return militaryCourses
+    .filter((course) => !courseIssue(f, dot, course))
+    .sort((a, b) => (dot.militaryRanks?.[a] ?? 0) - (dot.militaryRanks?.[b] ?? 0))[0]
+}
+
+const fieldPriority: FieldCourse[] = ['violetBolt', 'ray', 'violetBurst', 'renewalCircle', 'swift', 'battleBlessing']
+const attack = (spell?: string) => spell === 'violetBolt' || spell === 'violetBurst'
+const heal = (spell?: string) => spell === 'ray' || spell === 'renewalCircle'
+
+// Include a partner already studying a spell so two new recruits can take
+// complementary classes even if both are admitted on the same tick.
+export function nextFieldLesson(w: World, dot: Entity) {
+  const station = stationOf(w, dot)
+  if (!station) return
+  const f = w.factions.p
+  const known = dot.fieldSpells ?? []
+  const available = fieldPriority.filter((id) => !known.includes(id) && f.levels[fieldUnlock[id]])
+  if (!available.length) return
+  const partner = live(w, 'p').find((d) => d !== dot && stationOf(w, d) === station)
+  const covered = [...known, ...(partner?.fieldSpells ?? []), partner?.training?.course]
+  const missing = (id: FieldCourse, spells: (string | undefined)[]) =>
+    (attack(id) && !spells.some(attack)) || (heal(id) && !spells.some(heal))
+  const next = available.find((id) => missing(id, covered)) ??
+    available.find((id) => missing(id, known)) ?? available[0]
+  return dot.level < fieldLevel(next) ? 'level' : next
 }
 
 // A bump can be placed before the first school exists. Never discard a
@@ -129,7 +218,12 @@ export function nextCourse(w: World, dot: Entity) {
   if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id) return
   if (dot.post && schools[w.entities[dot.post].type]) return
   if (dot.training) return dot.training.course
+  if (dot.dotType === 'faith') {
+    const spell = nextFieldLesson(w, dot)
+    if (spell) return spell
+  }
   if (!courseIssue(f, dot, 'level')) return 'level'
+  if (dot.dotType === 'military') return nextMilitaryLesson(f, dot) ?? nextEnergyCourse(f, dot)
   if (dot.dotType === 'faith') return nextFaithLesson(f, dot)
   if (dot.dotType === 'worker') {
     const trade = workerTrade(dot.task) ?? dot.lastTrade ?? 'hauling'
@@ -194,17 +288,20 @@ export const trainingSeconds = (_dot: Entity, school: Entity, course = 'level', 
 export const trainingFraction = (dot: Entity) =>
   dot.training ? dot.training.progress / trainingTicks(dot, dot.training.course) : 0
 
-function openSeat(w: World, post: Entity, seat?: number) {
-  const taken = new Set(
-    live(w, 'p')
-      .filter((d) => d.post === post.id)
-      .map((d) => d.seat),
-  )
+function openSeat(w: World, post: Entity, dot: Entity, seat?: number) {
+  const wing = post.type === 'station' && dot.dotType === 'faith'
+  const taken = new Set<number | undefined>()
+  for (const occupant of live(w, 'p')) {
+    if (occupant.post === post.id) taken.add(occupant.seat)
+    if (wing && occupant.training?.post === post.id) taken.add(occupant.training.seat)
+  }
   if (seat === undefined) {
-    seat = 0
+    seat = wing ? 8 : 0
     while (taken.has(seat)) seat++
   }
-  if (Number.isInteger(seat) && seat >= 0 && seat < slots(w, post) && !taken.has(seat)) return seat
+  if (taken.has(seat)) return
+  if (wing) return validPostSeat(w, post, dot, seat) ? seat : undefined
+  if (Number.isInteger(seat) && seat >= 0 && seat < slots(w, post)) return seat
 }
 
 function send(dot: Entity, post: Entity, seat: number) {
@@ -226,6 +323,16 @@ function release(dot: Entity) {
   dot.status = 'Unassigned'
 }
 
+export function transferWarning(w: World, dot: Entity) {
+  const f = w.factions.p
+  if (dot.dotType !== 'faith' || dot.post !== f.temple) return ''
+  const others = live(w, 'p').filter((d) => d !== dot && d.post === f.temple && d.seated)
+  const level = f.ponder && faith[f.ponder].levels[f.levels[f.ponder] ?? 0]
+  const leader = level && dot.level >= level && !others.some((d) => d.level >= level)
+  if (!others.length) return leader ? 'This transfer stops prayer and pauses pondering.' : 'This transfer stops prayer.'
+  return leader ? 'This transfer pauses pondering until another qualified worshipper is seated.' : ''
+}
+
 export function conversionIssue(w: World, dot: Entity, role: DotType) {
   const own = live(w, 'p')
   const dots = own.filter((d) => d.kind === 'dot')
@@ -244,21 +351,42 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (action === 'release') {
     if (!dot.post) return 'This dot has no post'
+    const station = stationOf(w, dot)
+    if (station && dot.post !== station.id && dot.training) {
+      // Pausing a class returns the student to the reserved wing seat. Only
+      // a subsequent release from that seat relinquishes the assignment.
+      send(dot, station, dot.training.seat!)
+      delete dot.training.post
+      delete dot.training.seat
+      return ''
+    }
+    if (station) releaseWing(dot)
     release(dot)
+    // A fully trained worshipper may have been queued solely for a field lesson.
+    if (station && !nextCourse(w, dot)) dequeue(f, dot.id)
     return ''
   }
   const post = w.entities[p.target]
-  const role = post && specialistType(post)
+  const wing = post?.type === 'station' && dot.dotType === 'faith'
+  const role = wing ? 'faith' : post && specialistType(post)
   if (!role || !slots(w, post)) return 'Choose a completed post'
   const school = schools[post.type]
-  if (dot.post && !school) return 'Release this dot from its post first'
-  const seat = openSeat(w, post, p.seat)
+  if (dot.post && !school && !(wing && dot.post === f.temple)) return 'Release this dot from its post first'
+  if (post.type === 'station' && isWingSeat(p.seat) && !wing) return 'Choose an existing faith dot'
+  if (wing && !post.improvements?.outpost) return 'Install a Military Faith Outpost first'
+  const seat = openSeat(w, post, dot, p.seat)
   if (seat === undefined) return 'No open seat there'
+  if (wing && p.confirm !== true) {
+    const warning = transferWarning(w, dot)
+    if (warning) return 'Confirm transfer. ' + warning
+  }
   if (school) {
     const course = p.course ?? 'level'
     if (typeof course !== 'string') return 'Unknown course'
     const issue = trainingIssue(w, dot, post, course)
     if (issue) return issue
+    if (dot.gathering) cancelRefill(dot)
+    delete dot.onDutyAt
     dequeue(f, dot.id)
     const previous = dot.training
     dot.training = {
@@ -282,6 +410,10 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     delete dot.lastTrade
     dot.history.push('Became a ' + role + ' dot at ' + post.name)
   } else if (dot.dotType !== role) return 'This dot cannot change specialization'
+  if (wing && dot.training) {
+    delete dot.training.post
+    delete dot.training.seat
+  }
   send(dot, post, seat)
   log(w, dot.name + ' assigned to ' + post.name, dot.id)
   return ''
@@ -294,9 +426,18 @@ function study(w: World, dot: Entity, school: Entity) {
   // Fractional progress from speed upgrades must not add a rounding-only tick.
   if (lesson.progress + 1e-6 < total) return
   let result: string
+  const previousMax = maxHealth(dot)
   if (lesson.course === 'level') {
     dot.level++
     result = 'Reached ' + dot.dotType + ' level ' + numerals[dot.level - 1]
+  } else if (isMilitaryCourse(lesson.course)) {
+    result = 'Completed ' + courseName(dot, lesson.course)
+    dot.militaryRanks ??= {}
+    dot.militaryRanks[lesson.course] = (dot.militaryRanks[lesson.course] ?? 0) + 1
+  } else if (isFieldCourse(lesson.course)) {
+    result = 'Learned ' + fieldNames[lesson.course]
+    dot.fieldSpells ??= []
+    dot.fieldSpells.push(lesson.course)
   } else if (isFaithCourse(lesson.course)) {
     result = 'Completed ' + courseName(dot, lesson.course)
     dot.faithRanks ??= {}
@@ -317,15 +458,16 @@ function study(w: World, dot: Entity, school: Entity) {
     dot.courses.push(lesson.course)
     result = 'Completed ' + courses[lesson.course]
   }
+  if (dot.hp !== undefined) dot.hp += maxHealth(dot) - previousMax
   dot.history.push(result)
   log(w, dot.name + ' · ' + result, dot.id)
   release(dot)
   delete dot.training
   if (lesson.task) dot.task = lesson.task
-  // Training frees a seat for a replacement. Never evict that replacement.
+  // Most posts can be filled by a replacement. The wing reserves its seat.
   const post = lesson.post && w.entities[lesson.post]
   if (!post) return
-  const seat = openSeat(w, post, lesson.seat) ?? openSeat(w, post)
+  const seat = openSeat(w, post, dot, lesson.seat) ?? openSeat(w, post, dot)
   if (seat === undefined) return
   send(dot, post, seat)
   if (lesson.override) dot.override = lesson.override
@@ -364,9 +506,10 @@ function attend(w: World, dot: Entity, home: Entity, standby: number) {
     delete dot.conversion
   }
   dot.seated = true
+  if (post.type === 'station' && dot.dotType === 'faith') dot.onDutyAt = w.tick
   dot.status = schools[post.type]
     ? 'Studying'
-    : dot.dotType === 'faith'
+    : post.type === 'temple'
       ? 'Praying'
       : dot.dotType === 'scientist'
         ? 'Researching'
@@ -378,7 +521,7 @@ export function tickStaff(w: World, own: Entity[]) {
   let standby = 0
   for (const dot of own) {
     if (dot.kind !== 'dot' || (dot.dotType === 'worker' && !dot.post)) continue
-    if (dot.rest !== undefined || dot.inBattle || dot.patrol || dot.returningHome) continue
+    if (dot.rest !== undefined || dot.inBattle || dot.patrol || dot.returningHome || dot.gathering) continue
     if (!dot.seated) attend(w, dot, home, dot.post ? 0 : standby++)
     if (dot.seated && dot.post && schools[w.entities[dot.post].type]) study(w, dot, w.entities[dot.post])
   }

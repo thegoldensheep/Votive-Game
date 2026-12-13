@@ -5,12 +5,12 @@ import { canvas, resize, W, H, c } from './art'
 import { draw, picks, worldPos, screen, viewed, center, revealSelection } from './render'
 import { Session, View, markup, setup, settingsData, keymap, randomSeed } from './display'
 import { Point, World, dist, live } from './model'
-import { aimTarget, spellParams } from './divineUI'
+import { aimTarget, spellParams, editParty } from './divineUI'
 import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
 import { adjacentBlueprint } from './industryPanels'
-import { projectNotice } from './projectPanels'
+import { captureProjectScroll, projectNotice } from './projectPanels'
 import { createWorld, command, step } from './sim'
 import {
   initArchive,
@@ -67,6 +67,7 @@ function notify(text: string, automatic = false) {
 }
 function update() {
   const html = markup(s)
+  const restore = s.v.panel === 'research' || s.v.panel === 'ponder' ? captureProjectScroll() : undefined
   morphdom(app, html, {
     onBeforeElUpdated(from, to) {
       if (from instanceof HTMLDetailsElement && from.open) to.setAttribute('open', '')
@@ -79,6 +80,7 @@ function update() {
       return !from.isEqualNode(to)
     },
   })
+  restore?.()
 }
 function prefs() {
   document.documentElement.style.fontSize = 0.15 * s.pref.scale + 'px'
@@ -90,7 +92,7 @@ function prefs() {
 }
 // Keep navigation state separate from world state. In particular, Back never
 // changes the unit receiving orders, time, pins or the current camera zoom.
-const panelFields = ['panel', 'selected', 'expanded', 'candidate', 'seat', 'party'] as const
+const panelFields = ['panel', 'selected', 'expanded', 'candidate', 'seat', 'party', 'formation'] as const
 function rememberPanel(v: View) {
   const body = document.querySelector('#sheet .body')
   const open = [...(body?.querySelectorAll('details') ?? [])].map((el) => el.open)
@@ -103,6 +105,8 @@ function rememberPanel(v: View) {
 }
 function reveal() {
   if (s.v.panel === 'inspect') revealSelection(s)
+  if ((s.v.panel === 'ponder' || s.v.panel === 'research') && s.v.candidate)
+    document.getElementById('projects-' + s.v.candidate)?.scrollIntoView({ block: 'start' })
   if (s.v.panel === 'build') {
     const tile = app.querySelector<HTMLButtonElement>('.blueprint[aria-pressed=true]')
     tile?.focus({ preventScroll: true })
@@ -119,6 +123,7 @@ function panel(name = '', id?: string, replace = false, options: Partial<View> =
   delete v.candidate
   delete v.seat
   delete v.party
+  delete v.formation
   v.expanded = !!w && !['inspect', 'time', 'focus', 'pick', ''].includes(name)
   Object.assign(v, options)
   mapping = ''
@@ -257,12 +262,15 @@ function action(type: string, p: any = {}) {
       [
         'birth',
         'assign',
+        'fieldMode',
+        'crystalReserve',
         'schoolAuto',
         'schoolQueue',
         'faithPrompt',
         'dismissFaithPrompt',
         'research',
         'ponder',
+        'projectAuto',
         'build',
         'ascend',
         'dedicate',
@@ -284,7 +292,7 @@ function aimAt(pos: Point) {
   if (!a) return
   if (a.placed && dist(a.pos, pos) > 0.01) delete a.placed
   a.pos = pos
-  if (a.params.spell) a.target = aimTarget(a, picks(s, pos))
+  if (a.params.spell && s.w) a.target = aimTarget(s.w, a, picks(s, pos))
 }
 function commit() {
   const a = s.aim
@@ -356,15 +364,17 @@ async function handle(a: string, p: any = {}) {
     case 'dismissGate':
       if (confirm('Dismiss this portal pair? Opening a new one costs mana.')) action(a, p)
       break
-    case 'party': {
-      const selected = v.party || []
-      if (selected.includes(p.id)) v.party = selected.filter((id) => id !== p.id)
-      else if (selected.length < 4) v.party = [...selected, p.id]
+    case 'party':
+      if (w) v.party = editParty(w, v.party || [], p.id, p.move)
       break
-    }
+    case 'formation':
+      v.formation = p.formation
+      break
     case 'challenge':
       if (action(a, p)) {
         delete v.party
+        delete v.formation
+        document.querySelector('#sheet .body')?.scrollTo(0, 0)
         if (!s.speed) panel()
       }
       break

@@ -1,6 +1,7 @@
 import { manaCap, prayerDiscounts } from './faith'
 import { goods, serviceRadius } from './data'
-import { cmdEncounter, damageGuardian, engaged, isSoldier, tickEncounters } from './encounters'
+import { cmdEncounter, damageGuardian, engaged, wounded, tickEncounters } from './encounters'
+import { heal } from './battle'
 import { gateUpkeep } from './gates'
 import { dist, live, log, type Faction, type Good, type Point, type World } from './model'
 import { isPlant, operational, spendStock, stored } from './production'
@@ -115,7 +116,7 @@ function affected(w: World, id: string, p: Point) {
     (d) =>
       d.kind === 'dot' &&
       dist(d, p) <= spellRadius[id] &&
-      (id === 'fleetfoot' || (isSoldier(d) && (d.hp ?? 100) < 100)),
+      (id === 'fleetfoot' || wounded(w, d)),
   )
 }
 
@@ -174,7 +175,7 @@ export function canCast(w: World, id: string, p?: Record<string, any>): string {
     case 'guardian':
       return engaged(w, target).length ? '' : 'Engage the guardian with military dots first'
     case 'soldier':
-      return isSoldier(target) && (target.hp ?? 100) < 100 ? '' : 'Choose a wounded military dot'
+      return wounded(w, target) ? '' : 'Choose a wounded military dot'
   }
 }
 
@@ -221,10 +222,10 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
       damageGuardian(w, target, id === 'bolt' ? 35 : 90)
       break
     case 'mend':
-      target.hp = Math.min(100, target.hp! + 40)
+      heal(w, target, 40)
       break
     case 'circle':
-      for (const d of affected(w, id, point)) d.hp = Math.min(100, d.hp! + 25)
+      for (const d of affected(w, id, point)) heal(w, d, 25)
       break
   }
   log(w, message, target?.id ?? f.god, 'spell')

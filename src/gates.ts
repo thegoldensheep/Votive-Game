@@ -35,20 +35,21 @@ function walkingRoute(w: World, u: Point, destination: Point, range = 0) {
   return { distance, best }
 }
 
+const travelBonus = (d: Entity) => pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
 const walkSpeed = 55
 const fleetfoot = 1.4
 
 export function walkingSeconds(w: World, u: Entity, destination: Point) {
   const { distance } = walkingRoute(w, u, destination)
   const boosted = Math.max(0, ((u.fleetUntil ?? 0) - w.tick) / 20)
-  const speed = walkSpeed * pilgrimSpeed(u)
+  const speed = walkSpeed * travelBonus(u)
   const fast = Math.min(boosted, distance / (speed * fleetfoot))
   return fast + Math.max(0, distance / speed - fast * fleetfoot)
 }
 
 export function travelUnit(w: World, u: Entity, destination: Point, speed = walkSpeed, range = 0) {
   if (u.kind !== 'dot' || u.owner !== 'p') return move(u, destination, speed, range)
-  speed *= pilgrimSpeed(u)
+  speed *= travelBonus(u)
   if (u.fleetUntil && u.fleetUntil >= w.tick) speed *= fleetfoot
   if (w.factions.p.gates?.length) {
     const { best } = walkingRoute(w, u, destination, range)

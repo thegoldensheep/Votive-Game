@@ -3,6 +3,21 @@ import { useEnergy, unavailable } from './energy'
 import { travelUnit } from './gates'
 import { contents, room, storageCapacity } from './production'
 import { reveal } from './regions'
+import { maxHealth, soldierStats, stationOf } from './military'
+import { wingReadyIssue } from './outpost'
+import {
+  battleWon, enemyAttack, fieldCast, formations, guardianHP, marchSpell, ruinRank, ruinStats, soldierAttack,
+} from './battle'
+
+export { formations, guardianHP, ruinRank, ruinStats, escortPositions, nextWave } from './battle'
+
+export function casterReady(w: World, d: Entity) {
+  return !!d && !wingReadyIssue(w, d)
+}
+
+export function wounded(w: World, d: Entity) {
+  return !!d && (isSoldier(d) || !!stationOf(w, d)) && d.hp !== undefined && d.hp < maxHealth(d)
+}
 
 export function isSoldier(e: Entity) {
   return e?.kind === 'dot' && e.owner === 'p' && !e.dead && e.dotType === 'military'
@@ -18,7 +33,7 @@ export function ready(w: World, e: Entity) {
     !e.patrol &&
     !e.returningHome &&
     !e.inBattle &&
-    (e.hp ?? 100) > 0
+    (e.hp ?? maxHealth(e)) > 0
   )
 }
 
@@ -38,9 +53,24 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
       !p.actors.every((id: unknown) => typeof id === 'string' && ready(w, w.entities[id]))
     )
       return 'Choose one to four stationed military dots'
-    ruin.hp = 300
-    f.encounter = { ruin: ruin.id, units: [...p.actors] }
-    for (const id of f.encounter.units) {
+    const support = p.support === undefined ? [] : p.support
+    if (
+      !Array.isArray(support) || support.length > 2 || new Set(support).size !== support.length ||
+      !support.every((id: unknown) => typeof id === 'string' && casterReady(w, w.entities[id]))
+    ) return 'Choose up to two ready Faith Military dots'
+    const stations = new Set(p.actors.map((id: string) => w.entities[id].post))
+    if (support.some((id) => !stations.has(w.entities[id].post)))
+      return 'Each caster needs a soldier from its own station'
+    const formation = p.formation === undefined ? f.formation ?? 'shield' : p.formation
+    if (!formations.includes(formation)) return 'Choose a formation'
+    const stats = ruinStats(w, ruin)
+    ruin.hp = stats.hp
+    f.formation = formation
+    f.encounter = {
+      ruin: ruin.id, units: [...p.actors], support: [...support], formation,
+      escorts: Array(ruinRank(w, ruin) - 1).fill(stats.escortHP),
+    }
+    for (const id of [...p.actors, ...support]) {
       const d = w.entities[id]
       d.inBattle = true
       d.seated = false
@@ -84,12 +114,14 @@ export function leaveEncounter(w: World, d: Entity) {
   if (!battle || !d.inBattle) return
   withdraw(d)
   battle.units = battle.units.filter((id) => id !== d.id)
+  if (battle.support) battle.support = battle.support.filter((id) => id !== d.id)
   if (!battle.units.length) finish(w, false)
 }
 
 function withdraw(d: Entity) {
   delete d.inBattle
-  if ((d.hp ?? 100) < 100) {
+  delete d.strikeProgress
+  if (d.hp !== undefined && d.hp < maxHealth(d)) {
     d.returningHome = true
     d.status = 'Retreating to temple'
   } else d.status = 'Returning to station'
@@ -117,10 +149,11 @@ function finish(w: World, won: boolean) {
   const f = w.factions.p,
     battle = f.encounter!
   const ruin = w.entities[battle.ruin]
-  for (const id of battle.units) withdraw(w.entities[id])
+  const reward = ruinStats(w, ruin).reward
+  for (const id of [...battle.units, ...(battle.support ?? [])]) withdraw(w.entities[id])
   delete f.encounter
   if (!won) {
-    ruin.hp = 300
+    ruin.hp = guardianHP(w, ruin)
     log(w, 'Challenge ended · the guardian returns to rest', ruin.id)
     return
   }
@@ -128,65 +161,101 @@ function finish(w: World, won: boolean) {
   ruin.beacon = true
   reveal(w, ruin, 450)
   log(w, 'Guardian defeated · scouting beacon lit', ruin.id)
-  f.loot = { Orange: 5, Purple: 5, Lime: 5 }
+  f.loot = { Orange: reward, Purple: reward, Lime: reward }
   deliverLoot(w)
-  log(w, 'Victory · 5 crystals of each color' + (f.loot ? ' · awaiting free storage' : ''), ruin.id)
+  log(w, 'Victory · ' + reward + ' crystals of each color' + (f.loot ? ' · awaiting free storage' : ''), ruin.id)
 }
 
 export function engaged(w: World, ruin: Entity) {
   const battle = w.factions.p.encounter
-  if (!battle || battle.ruin !== ruin?.id) return []
-  return battle.units.map((id) => w.entities[id]).filter((d) => dist(d, ruin) <= ruin.r + 12.001)
+  if (!battle || battle.ruin !== ruin?.id || ruin.hp === 0) return []
+  const soldiers = battle.units.map((id) => w.entities[id])
+  if (battle.legacy) return soldiers.filter((d) => dist(d, ruin) <= ruin.r + 12.001)
+  return battle.engagedAt === undefined ? [] : soldiers
 }
 
 export function damageGuardian(w: World, ruin: Entity, amount: number) {
-  ruin.hp = Math.max(0, (ruin.hp ?? 300) - amount)
-  if (!ruin.hp) finish(w, true)
+  const battle = w.factions.p.encounter
+  if (!battle || battle.ruin !== ruin.id) return
+  ruin.hp = Math.max(0, (ruin.hp ?? guardianHP(w, ruin)) - amount)
+  if (battleWon(battle, ruin)) finish(w, true)
+}
+
+// Preserve damage and timing for a challenge already under way in a pre-upgrade save.
+function legacyFight(w: World, ruin: Entity) {
+  if (w.tick % 20) return
+  const party = engaged(w, ruin)
+  if (!party.length) return
+  damageGuardian(w, ruin, party.length * (4 + (w.factions.p.levels.tactics ?? 0)))
+  if (!w.factions.p.encounter) return
+  const first = party[0]
+  first.hp = Math.max(0, (first.hp ?? 100) - 6)
+  if (!first.hp) leaveEncounter(w, first)
 }
 
 export function tickEncounters(w: World) {
   const f = w.factions.p
   if (f.age < 2) return
   if (f.loot && w.tick % 20 === 0) deliverLoot(w)
-  const battle = f.encounter
   const home = w.entities[f.temple]
   for (const d of live(w, 'p')) {
-    if (!isSoldier(d) || unavailable(d)) continue
-    if (d.patrol || d.inBattle) useEnergy(d)
+    if ((!d.returningHome && !d.patrol) || unavailable(d)) continue
     if (d.returningHome) {
+      const hp = maxHealth(d)
       if (travelUnit(w, d, home, 55, home.r + 6)) {
         d.status = 'Recovering at the temple'
-        if (w.tick % 20 === 0) d.hp = Math.min(100, (d.hp ?? 100) + 2)
+        if (w.tick % 20 === 0) d.hp = Math.min(hp, (d.hp ?? hp) + soldierStats(w, d).healing)
       }
-      if (d.hp === 100) {
+      if (d.hp === hp) {
         delete d.returningHome
         d.status = 'Returning to station'
       }
     } else if (d.patrol) {
+      useEnergy(d)
       const post = w.entities[d.post!]
       if (travelUnit(w, d, d.patrolReturn ? post : d.patrol, 55, d.patrolReturn ? post.r + 6 : 0))
         d.patrolReturn = !d.patrolReturn
-    } else if (battle && d.inBattle) {
-      const ruin = w.entities[battle.ruin]
-      // Fan out along the near edge so all four dots remain individually selectable.
-      const offset = battle.units.indexOf(d.id) - (battle.units.length - 1) / 2
-      const angle = Math.atan2(home.y - ruin.y, home.x - ruin.x) + offset * 0.58
-      const position = {
-        x: ruin.x + (ruin.r + 12) * Math.cos(angle),
-        y: ruin.y + (ruin.r + 12) * Math.sin(angle),
-      }
-      if (travelUnit(w, d, position)) d.status = 'Facing the guardian'
     }
   }
-  if (!battle || w.tick % 20) return
+  const battle = f.encounter
+  if (!battle) return
   const ruin = w.entities[battle.ruin]
-  const party = engaged(w, ruin)
-  if (!party.length) return
-  damageGuardian(w, ruin, party.length * (4 + (f.levels.tactics ?? 0)))
-  if (!f.encounter) return
-  const first = party[0]
-  first.hp = Math.max(0, (first.hp ?? 100) - 6)
-  if (!first.hp) {
-    leaveEncounter(w, first)
+  ruin.hp ??= guardianHP(w, ruin)
+  if (battleWon(battle, ruin)) return finish(w, true)
+  const soldiers = battle.units.map((id) => w.entities[id])
+  const casters = (battle.support ?? []).map((id) => w.entities[id])
+  const party = [...soldiers, ...casters]
+  marchSpell(w, battle, ruin, casters)
+  let assembled = true
+  for (const d of party) {
+    useEnergy(d)
+    // Survivors hold their positions, even if a gate reactivates during combat.
+    if (battle.engagedAt !== undefined) continue
+    const rear = d.dotType === 'faith'
+    const row = rear ? casters : soldiers
+    const offset = row.indexOf(d) - (row.length - 1) / 2
+    const spacing = battle.formation === 'spread' ? 0.84 : battle.formation === 'shield' ? 0.4 : 0.58
+    const angle = Math.atan2(home.y - ruin.y, home.x - ruin.x) + offset * spacing
+    const radius = ruin.r + (rear ? 34 : 12)
+    const position = { x: ruin.x + radius * Math.cos(angle), y: ruin.y + radius * Math.sin(angle) }
+    const speed = 55 * ((battle.swiftUntil ?? 0) > w.tick ? 1.25 : 1)
+    if (travelUnit(w, d, position, speed)) d.status = rear ? 'Supporting the expedition' : 'Facing the guardian'
+    else assembled = false
   }
+  if (battle.legacy) return legacyFight(w, ruin)
+  // Rally at the ruin so faster soldiers never break the selected formation.
+  if (battle.engagedAt === undefined) {
+    if (!assembled) return
+    battle.engagedAt = w.tick
+  }
+  for (const d of casters) {
+    fieldCast(w, battle, ruin, d, party)
+    if (battleWon(battle, ruin)) return finish(w, true)
+  }
+  for (const d of soldiers) {
+    soldierAttack(w, battle, ruin, d)
+    if (battleWon(battle, ruin)) return finish(w, true)
+  }
+  enemyAttack(w, battle, ruin, soldiers, casters)
+  for (const d of party) if (d.hp === 0) leaveEncounter(w, d)
 }

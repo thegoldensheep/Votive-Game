@@ -1,0 +1,200 @@
+import { expect, it } from 'vitest'
+import { buildings } from '../src/data'
+import { maxEnergy } from '../src/energy'
+import { spawn, type Cost, type Entity } from '../src/model'
+import { pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from '../src/outpost'
+import { command, step } from '../src/sim'
+import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { worldWithoutConstruction } from './fixtures'
+
+function setup() {
+  const w = worldWithoutConstruction()
+  const f = w.factions.p
+  f.autoSpawn = false
+  f.age = 2
+  f.gift = 'scholar'
+  f.levels = { station: 1, military: 1, revelation: 1, outpost: 1, bolt: 1, mend: 1 }
+  command(w, 'hold')
+  const home = w.entities[f.temple]
+  const base = { x: 180, y: 0, home: f.temple, owner: f.id }
+  const build = (type: string, x: number, inv: Cost = {}) => spawn(w, {
+    ...base, kind: 'building', type, x, name: buildings[type].name, r: buildings[type].r, inv,
+  })
+  const station = build('station', 180)
+  station.improvements = { outpost: 1 }
+  const faith = (extra: Partial<Entity> = {}) => spawn(w, {
+    ...base, kind: 'dot', dotType: 'faith', level: 2, fieldSpells: ['violetBolt'], ...extra,
+  })
+  const caster = (seat = 8) => faith({ post: station.id, seat, seated: true })
+  return { w, f, home, station, build, faith, caster }
+}
+
+it('orders candidates by spell coverage, knowledge, level, remaining energy and travel time', () => {
+  const { w, faith, caster, station, home } = setup()
+  const near = faith({ x: 160 })
+  const far = faith({ x: 0, post: home.id, seat: 0, seated: true })
+  const tired = faith({ energy: 1 })
+  const senior = faith({ level: 4 })
+  const offensive = faith({ fieldSpells: ['violetBolt', 'violetBurst'] })
+  const versatile = faith({ fieldSpells: ['ray', 'violetBolt'] })
+  const expert = faith({ fieldSpells: ['ray', 'violetBolt', 'swift'] })
+  caster()
+  faith({ rest: -1 })
+  faith({ training: { post: station.id, seat: 9, course: 'ray', progress: 0 } })
+  expect(rankedCandidates(w, station)).toEqual([expert, versatile, offensive, senior, near, far, tired])
+})
+
+it('collects at the source, protects storage and resumes an interrupted supply run after saving', () => {
+  const { w, home, caster } = setup()
+  home.inv = { Purple: 8, Lime: 4 }
+  const d = caster()
+  step(w, 10)
+  expect(d.x).toBeLessThan(180)
+  expect(d.gathering).toBe(home.id)
+  expect(d.energy).toBeLessThan(maxEnergy(d))
+  expect(d.pouch).toBeUndefined()
+  expect(wingReadyIssue(w, d)).toMatch(/collect/i)
+  expect(home.inv).toEqual({ Purple: 8, Lime: 4 })
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy, 220)
+  const restored = copy.entities[d.id]
+  expect(restored.pouch).toEqual({ Purple: 5, Lime: 1 })
+  expect(copy.entities[home.id].inv).toEqual({ Purple: 3, Lime: 3 })
+  expect(wingReadyIssue(copy, restored)).toBe('')
+  expect(supplyIssue(copy, restored)).toMatch(/Lime.*reserve/)
+  expect(restored.seated).toBe(true)
+})
+
+it('uses finished outputs inside the station radius, including alchemy, and never collects raw shards', () => {
+  const { w, caster, build } = setup()
+  const d = caster()
+  const plant = build('purplePlant', 260, { Purple: 5, X: 3 })
+  const outside = build('storehouse', -121, { Lime: 5 })
+  const edge = build('ironPlant', -120, { Lime: 3 })
+  step(w, 5)
+  expect(d.gathering).toBe(plant.id)
+  step(w, 400)
+  expect(d.pouch).toEqual({ Purple: 5, Lime: 3 })
+  expect(plant.inv.X).toBe(3)
+  expect(edge.inv.Lime).toBe(0)
+  expect(outside.inv.Lime).toBe(5)
+  expect(supplyIssue(w, d)).toMatch(/No Lime/)
+})
+
+it('takes a shorter gate route and leaves a collector’s processor pickup free of worker claims', () => {
+  const { w, f, caster, build } = setup()
+  const d = caster()
+  const plant = build('limePlant', -90, { Lime: 4 })
+  const worker = spawn(w, { kind: 'dot', x: 0, y: 0, owner: f.id, home: f.temple })
+  f.gates = [{ active: true, enabled: true, entrance: { x: 163, y: 0 }, exit: { x: -64, y: 0 } }]
+  step(w, 5)
+  expect(d.gathering).toBe(plant.id)
+  expect(worker.task?.source).not.toBe(plant.id)
+  step(w, 15)
+  expect(d.pouch?.Lime).toBe(4)
+  expect(plant.inv.Lime).toBe(0)
+  expect(worker.inv.Lime).toBeUndefined()
+})
+
+it('can interrupt a trip to attend a lesson, keeping crystals and the station seat', () => {
+  const { w, caster, build, home, station } = setup()
+  const d = caster()
+  d.pouch = { Purple: 1 }
+  home.inv.Lime = 8
+  const school = build('faithSchool', 120)
+  step(w, 15)
+  expect(d.gathering).toBe(home.id)
+  expect(command(w, 'assign', { actor: d.id, target: school.id, course: 'ray' })).toBe('')
+  expect(d.gathering).toBeUndefined()
+  expect(d.training?.post).toBe(station.id)
+  expect(wingReadyIssue(w, d)).toMatch(/studying/i)
+  step(w, 150)
+  expect(home.inv.Lime).toBe(8)
+  expect(d.pouch).toEqual({ Purple: 1 })
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy, 400)
+  const back = copy.entities[d.id]
+  expect(back.post).toBe(station.id)
+  expect(back.seat).toBe(8)
+  expect(back.pouch).toEqual({ Purple: 1, Lime: 5 })
+  expect(back.fieldSpells).toContain('ray')
+})
+
+it('reserves each source once and shares the settlement-wide minimum across Storehouses', () => {
+  const { w, caster, build, home } = setup()
+  const a = caster()
+  const b = caster(9)
+  const warehouse = build('storehouse', 75, { Purple: 5, Lime: 10 })
+  home.inv.Purple = 3
+  step(w, 5)
+  expect(a.gathering).toBe(warehouse.id)
+  expect(b.gathering).toBeUndefined()
+  step(w, 250)
+  expect(a.pouch).toEqual({ Purple: 5, Lime: 5 })
+  expect(b.pouch).toEqual({ Lime: 2 })
+  expect(warehouse.inv).toEqual({ Purple: 0, Lime: 3 })
+  expect(home.inv.Purple).toBe(3)
+})
+
+it('protects a new minimum even when a collector is en route and expands each pouch independently', () => {
+  const { w, f, home, caster } = setup()
+  const d = caster()
+  home.inv = { Purple: 12, Lime: 12 }
+  step(w, 10)
+  expect(command(w, 'crystalReserve', { good: 'Purple', amount: 11 })).toBe('')
+  step(w, 200)
+  expect(d.pouch).toEqual({ Purple: 1, Lime: 5 })
+  expect(reserveFor(w, 'Purple')).toBe(11)
+  expect(reserveFor(w, 'Lime')).toBe(3)
+  for (const good of ['Lime', 'Purple']) expect(command(w, 'crystalReserve', { good, amount: 0 })).toBe('')
+  for (const cap of [8, 12]) {
+    f.levels.pouches = (f.levels.pouches ?? 0) + 1
+    step(w, 200)
+    expect(pouchCapacity(w)).toBe(cap)
+    expect(d.pouch).toEqual({ Purple: cap, Lime: cap })
+  }
+})
+
+it('keeps supplies through rest and returns every crystal upon release, even with full storage', () => {
+  const { w, caster, home } = setup()
+  const d = caster()
+  d.pouch = { Purple: 2, Lime: 4 }
+  home.inv = { Purple: 40 }
+  d.energy = 2
+  step(w, 25)
+  expect(d.rest).toBeDefined()
+  expect(d.pouch).toEqual({ Purple: 2, Lime: 4 })
+  for (let i = 0; i < 1400 && d.rest !== undefined; i++) step(w)
+  expect(d.gathering).toBe(home.id)
+  expect(command(w, 'release', { actor: d.id })).toBe('')
+  step(w, 10)
+  expect(d.pouch).toBeUndefined()
+  expect(d.gathering).toBeUndefined()
+  const total = (g: 'Purple' | 'Lime') => (d.inv[g] ?? 0) + (home.inv[g] ?? 0)
+  expect(total('Purple')).toBe(42)
+  expect(total('Lime')).toBe(4)
+  home.inv = {}
+  step(w, 220)
+  expect(d.inv).toEqual({})
+  expect(home.inv).toEqual({ Purple: 2, Lime: 4 })
+})
+
+it('requires an affordable spell and validates field mode and reserve commands', () => {
+  const { w, caster, faith } = setup()
+  const d = caster()
+  const actor = d.id
+  d.fieldSpells = ['violetBurst', 'battleBlessing']
+  d.pouch = { Purple: 2, Lime: 1 }
+  expect(wingReadyIssue(w, d)).toMatch(/3 Purple or 2 Lime/)
+  d.pouch.Lime = 2
+  expect(wingReadyIssue(w, d)).toBe('')
+  expect(wingReadyIssue(w)).toBeTruthy()
+  expect(command(w, 'fieldMode', { actor, mode: 'support' })).toBe('')
+  expect(command(w, 'fieldMode', { actor, mode: 'unknown' })).toBeTruthy()
+  expect(d.fieldMode).toBe('support')
+  expect(command(w, 'fieldMode', { actor: faith().id, mode: 'attack' })).toBeTruthy()
+  for (const amount of [-1, 0.5, Infinity, '3', NaN]) {
+    expect(command(w, 'crystalReserve', { good: 'Lime', amount })).toBeTruthy()
+  }
+  expect(command(w, 'crystalReserve', { good: 'Orange', amount: 3 })).toBeTruthy()
+})

@@ -6,6 +6,7 @@ import { populate, discover } from './regions'
 import { activeSite, needs, reserved } from './construction'
 import { cmdEconomy, tickEconomy, spendStock, stored, population } from './economy'
 import { ascend, offering, savingOffering } from './ascension'
+import { cmdOutpost, tickOutposts } from './outpost'
 import { cmdFaithPrompt } from './faithPrompt'
 import { recordFocus } from './focus'
 import { cmdDivine, tickDivine } from './divine'
@@ -25,7 +26,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 2,
+    revision: 3,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -184,6 +185,7 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
   }
   const error =
     cmdFaithPrompt(w, type, p) ??
+    cmdOutpost(w, type, p) ??
     cmdProgression(w, f, type, p) ??
     cmdDivine(w, f, type, p) ??
     cmdEconomy(w, f, type, p) ??
@@ -196,6 +198,7 @@ export function step(w: World, ticks = 1) {
   for (let i = 0; i < ticks; i++) {
     w.tick++
     tickProgression(w)
+    tickOutposts(w)
     tickDivine(w)
     tickEconomy(w)
     tickEnergy(w, leaveEncounter)

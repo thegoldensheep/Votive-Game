@@ -37,6 +37,8 @@ function subject(id: string) {
 
 export const maxLevel = (id: string) => subject(id)?.costs.length ?? 0
 const label = (id: string) => subject(id)!.name || spells[id].name
+const projectName = (id: string, rank: number) =>
+  label(id) + (maxLevel(id) > 1 ? ' ' + numerals[rank + Number(id === 'doctrine')] : '')
 const isHall = (b: Entity) =>
   b?.kind === 'building' && b.type === 'hall' && b.owner === 'p' && b.built && !b.dead
 const accepts = (hall: Entity, branch: Branch) => branch === 'basic' || branch === hall.branch
@@ -58,16 +60,34 @@ function prerequisite(f: Faction, id: string, def: Subject, age: number) {
   return ''
 }
 
-export function scientistProject(w: World, dot: Entity, skill = dot.level) {
+// A temporary project must never hide the assignment that a scientist needs
+// to train for, or take priority over a returning contributor's orders.
+function assignedScience(w: World, dot: Entity, skill = dot.level, temporary = false) {
   if (dot.dotType !== 'scientist' || !dot.post) return ''
   const hall = w.entities[dot.post]
-  if (!isHall(hall)) return ''
+  if (!isHall(hall) || hall.autoPaused) return ''
   const f = w.factions.p
-  for (const id of [dot.override, hall.project, hall.fallback]) {
+  for (const id of [dot.override, hall.project, hall.fallback, temporary && hall.temporaryProject]) {
     if (!id || !Object.hasOwn(science, id)) continue
     const def = science[id]
     const { level, age } = requirement(f, id, def)
     if (skill >= level && accepts(hall, def.branch) && !prerequisite(f, id, def, age)) return id
+  }
+  return ''
+}
+
+export function scientistProject(w: World, dot: Entity, skill = dot.level) {
+  return assignedScience(w, dot, skill, true)
+}
+
+function prayerProject(w: World, leader: number, temporary = true) {
+  const f = w.factions.p
+  const temple = w.entities[f.temple]
+  if (temple.autoPaused) return ''
+  for (const id of [f.ponder, temporary && temple.temporaryProject]) {
+    if (!id || !Object.hasOwn(faith, id)) continue
+    const { level, age } = requirement(f, id, faith[id])
+    if (leader >= level && !prerequisite(f, id, faith[id], age)) return id
   }
   return ''
 }
@@ -94,9 +114,8 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
       }
     }
   }
-  if (f.ponder && (!Object.hasOwn(faith, f.ponder) || leader < requirement(f, f.ponder, faith[f.ponder]).level))
-    ponder = 0
-  return { mana, leader, ponder, research }
+  const prayer = prayerProject(w, leader)
+  return { mana, leader, prayer, ponder: prayer ? ponder : 0, research }
 }
 
 // A hall can split its two seats between different studies. Show each local
@@ -113,10 +132,10 @@ export function researchBars(w: World, own: Entity[]) {
     list.push({ id, fraction: (f.progress[id] ?? 0) / cost, stalled })
     bars.set(post, list)
   }
-  const { ponder } = rates(w, own, (dot, id) => {
+  const { prayer } = rates(w, own, (dot, id) => {
     if (dot.dotType === 'scientist') add(dot.post!, id, false)
   })
-  add(f.temple, f.ponder, !ponder)
+  add(f.temple, prayer || f.ponder, !prayer)
   for (const hall of own)
     if (isHall(hall) && !bars.has(hall.id)) add(hall.id, hall.project || hall.fallback, true)
   return bars
@@ -133,8 +152,9 @@ export const ponderRate = (w: World) => rates(w, live(w, 'p')).ponder
 export const scienceRate = (w: World) =>
   Array.from(rates(w, live(w, 'p')).research.values()).reduce((sum, n) => sum + n, 0)
 
-function price(w: World, id: string, level: number) {
+export function price(w: World, id: string, level: number) {
   const def = subject(id)!
+  if (id === 'storage' && (w.factions.p.levels.storage ?? 0) < 2) return
   const crystal = def.branch === 'industrial' && level >= 3 ? 'Orange' : def.crystal
   if (crystal && w.factions.p.progress[id] === undefined) return { crystal, count: level === 4 ? 6 : 3 }
 }
@@ -146,12 +166,14 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
   const noteLocal = (dot: Entity, id: string) => {
     if (dot.post === hall?.id) local.add(id)
   }
-  const { research, ponder, leader } = rates(w, own, hall ? noteLocal : undefined)
+  const { research, ponder, prayer, leader } = rates(w, own, hall ? noteLocal : undefined)
   const hallCount: Record<Branch, number> = { basic: 0, industrial: 0, military: 0, faith: 0 }
   const assignments = new Map<string, number>()
   const active = new Set<string | undefined>()
-  if (kind === 'ponder') active.add(f.ponder)
-  else
+  if (kind === 'ponder') {
+    active.add(f.ponder)
+    active.add(prayer)
+  } else
     for (const entity of own) {
       if (isHall(entity)) {
         hallCount.basic++
@@ -159,12 +181,13 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
         if (entity.project) assignments.set(entity.project, (assignments.get(entity.project) ?? 0) + 1)
         active.add(entity.project)
         active.add(entity.fallback)
+        active.add(entity.temporaryProject)
       } else if (entity.override) active.add(entity.override)
     }
   return Object.entries(kind === 'research' ? science : faith).map(([id, def]) => {
     const { rank, level, age, cost } = requirement(f, id, def)
     const done = (f.levels[id] ?? 0) >= def.costs.length
-    const name = label(id) + (def.costs.length > 1 ? ' ' + numerals[rank] : '')
+    const name = projectName(id, rank)
     let description =
       typeof def.description === 'string'
         ? def.description || spells[id].description
@@ -187,7 +210,7 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
       const branch = def.branch === 'military' ? 'a Military' : 'an Industrial'
       blocked = (availableHalls ? 'Choose ' : 'Requires ') + branch + ' Science Hall'
     }
-    const rate = kind === 'research' ? (research.get(id) ?? 0) : f.ponder === id ? ponder : 0
+    const rate = kind === 'research' ? (research.get(id) ?? 0) : prayer === id ? ponder : 0
     return {
       id,
       name,
@@ -216,6 +239,13 @@ function payUnlock(w: World, item: Project) {
   return true
 }
 
+function resetAutomation(post: Entity, paused = false) {
+  delete post.autoProjectAt
+  delete post.temporaryProject
+  if (paused) post.autoPaused = true
+  else delete post.autoPaused
+}
+
 function researchOrder(w: World, p: any) {
   if (p.all === true) {
     if (p.actor !== undefined || p.target !== undefined || (p.slot !== undefined && p.slot !== 'primary'))
@@ -227,7 +257,7 @@ function researchOrder(w: World, p: any) {
     for (const hall of live(w, 'p')) {
       if (!isHall(hall) || !accepts(hall, item.branch)) continue
       hall.project = item.id
-      delete hall.autoProjectAt
+      resetAutomation(hall)
     }
     return ''
   }
@@ -255,11 +285,18 @@ function researchOrder(w: World, p: any) {
   if (dot) dot.override = p.id
   else if (p.slot === 'fallback') hall.fallback = p.id
   else hall.project = p.id
-  delete hall.autoProjectAt
+  resetAutomation(hall, !dot && p.slot !== 'fallback' && p.id === '')
   return ''
 }
 
 export function cmdProgression(w: World, f: Faction, a: string, p: any): string | undefined {
+  if (a === 'projectAuto') {
+    const post = w.entities[p.target]
+    if (!post || (!isHall(post) && post.id !== f.temple) || typeof p.enabled !== 'boolean')
+      return 'Choose the Temple or a completed Science Hall'
+    resetAutomation(post, !p.enabled)
+    return ''
+  }
   if (a === 'schoolAuto' || a === 'schoolQueue') return schoolOrder(w, f, a, p)
   if (a === 'assign' || a === 'release') return staff(w, f, a, p)
   if (a === 'research') return researchOrder(w, p)
@@ -271,50 +308,93 @@ export function cmdProgression(w: World, f: Faction, a: string, p: any): string 
       if (!payUnlock(w, item)) return 'Store crystals first'
     }
     f.ponder = p.id
-    delete w.entities[f.temple].autoProjectAt
+    resetAutomation(w.entities[f.temple], p.id === '')
     return ''
   }
 }
 
-// Undefined means that another assignment already covers the vacancy. Zero
-// means there is space, but nobody is seated and ready to start yet.
-function autoLevel(w: World, own: Entity[], post: Entity) {
-  const staff = own.filter((dot) => dot.kind === 'dot' && dot.post === post.id)
+const autoDelay = 15 * 20
+const retryDelay = 5 * 20
+
+// Resolve orders first. A spare slot is safe to fill only if doing so cannot
+// displace existing work. A stalled selection gets a temporary substitute.
+function vacancy(w: World, post: Entity, staff: Entity[]) {
   if (post.id === w.factions.p.temple) {
-    if (w.factions.p.ponder) return
-    return Math.max(0, ...staff.filter((d) => d.seated).map((d) => d.level))
+    const level = Math.max(0, ...staff.map((d) => d.level))
+    if (prayerProject(w, level, false)) return
+    return { level, temporary: !!w.factions.p.ponder, junior: false }
   }
-  if (!isHall(post) || (post.project && post.fallback)) return
-  const idle = staff.filter((d) => !scientistProject(w, d))
-  if (staff.length && !idle.length) return
-  // Inserting a main project would supersede an existing junior assignment.
-  if (post.fallback && staff.some((d) => !d.override && scientistProject(w, d))) return
-  return Math.max(0, ...idle.filter((d) => d.seated).map((d) => d.level))
+  const idle = staff.filter((d) => !assignedScience(w, d))
+  if (!idle.length) return
+  const junior = !!post.project && staff.some((d) => assignedScience(w, d) === post.project)
+  const temporary = !!post.fallback || (!!post.project && !junior) || idle.some((d) => !!d.override)
+  return { level: Math.max(...idle.map((d) => d.level)), temporary, junior }
 }
 
-function autoProject(w: World, own: Entity[], post: Entity) {
-  const level = autoLevel(w, own, post)
-  if (level === undefined) {
-    delete post.autoProjectAt
+function automaticChoice(w: World, post: Entity, level: number, list: Project[]) {
+  const prayer = post.id === w.factions.p.temple
+  if (!level) return { reason: prayer ? 'Seat a worshipper at the Temple.' : 'Seat a scientist in this hall.' }
+  // Stable sorting breaks ties by curriculum order. Never buy an unlock
+  // automatically. Previously paid projects can resume without another fee.
+  const remaining = list.filter((p) => !p.done && (prayer || accepts(post, p.branch))).sort((a, b) => a.cost - b.cost)
+  const eligible = remaining.filter((p) => !p.blocked && p.level <= level)
+  const next = eligible.find((p) => !price(w, p.id, p.level))
+  if (next) return { next, reason: '' }
+  const manual = eligible[0]
+  if (manual) {
+    const fee = price(w, manual.id, manual.level)!
+    return { reason: 'Start ' + manual.name + ' manually to spend ' + fee.count + ' ' + goods[fee.crystal] + 's.' }
+  }
+  const pending = remaining.find((p) => !p.blocked) ?? remaining[0]
+  if (!pending) return { reason: 'All compatible projects are complete.' }
+  const obstacle = pending.blocked || 'Train a scientist to level ' + numerals[pending.level - 1]
+  return { reason: pending.name + ' · ' + obstacle + '.' }
+}
+
+export function autoProjectBlocker(w: World, post: Entity, list: Project[]) {
+  const staff = live(w, 'p').filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
+  const available = vacancy(w, post, staff)
+  return automaticChoice(w, post, available?.level ?? 0, list).reason
+}
+
+function autoProject(w: World, own: Entity[], post: Entity, staff: Entity[]) {
+  if (post.autoPaused) return
+  if (!staff.length) {
+    if (post.autoProjectAt !== undefined && post.autoProjectAt <= w.tick)
+      post.autoProjectAt = w.tick + retryDelay
     return
   }
-  // A successful order clears the timer. Otherwise try again in five seconds.
-  post.autoProjectAt = w.tick + 5 * 20
-  if (!level) return
+  const available = vacancy(w, post, staff)
+  if (!available) {
+    if (post.autoProjectAt !== undefined || post.temporaryProject) resetAutomation(post)
+    return
+  }
+  const { level, temporary, junior } = available
   const prayer = post.id === w.factions.p.temple
+  if (post.temporaryProject) {
+    if (prayer ? prayerProject(w, level) : staff.some((d) => scientistProject(w, d) === post.temporaryProject))
+      return
+    delete post.temporaryProject
+  }
+  // Count the current idle tick. Completion itself is a working tick and
+  // schedules the full 300-tick wait in contribute().
+  post.autoProjectAt ??= w.tick + autoDelay - 1
+  if (post.autoProjectAt > w.tick) return
+  post.autoProjectAt = w.tick + retryDelay
   const track = prayer ? 'ponder' : 'research'
-  // Stable sort keeps curriculum order on ties. Only a player may spend
-  // crystals, but previously paid unlocks can resume automatically.
-  const next = projects(w, track, prayer ? undefined : post)
-    .filter((p) => !p.blocked && p.level <= level && !price(w, p.id, p.level))
-    .sort((a, b) => a.cost - b.cost)[0]
+  const list = projects(w, track, prayer ? undefined : post)
+  const { next } = automaticChoice(w, post, level, list)
   if (!next) return
-  const slot = post.project ? 'fallback' : 'primary'
-  const order = prayer ? { id: next.id } : { id: next.id, target: post.id, slot }
-  // Use the normal assignment checks without recording a player focus order.
-  if (cmdProgression(w, w.factions.p, track, order)) return
+  if (temporary) {
+    post.temporaryProject = next.id
+    delete post.autoProjectAt
+  } else {
+    const order = prayer ? { id: next.id } : { id: next.id, target: post.id, slot: junior ? 'fallback' : 'primary' }
+    if (cmdProgression(w, w.factions.p, track, order)) return
+  }
   const place = prayer ? 'Temple' : 'Science Hall ' + (own.filter(isHall).indexOf(post) + 1)
-  log(w, place + ' automatically started ' + next.name, post.id, 'autoProject')
+  const verb = temporary ? ' temporarily started ' : ' automatically started '
+  log(w, place + verb + next.name, post.id, 'autoProject')
 }
 
 const accrue = (value: number, rate: number) => (Math.round(value * 40) + rate * 2) / 40
@@ -332,11 +412,13 @@ function contribute(w: World, own: Entity[], id: string, rate: number) {
   const prayer = def.branch === 'faith'
   const affected = new Set<Entity>()
   if (prayer) {
-    f.ponder = ''
+    if (f.ponder === id) f.ponder = ''
+    delete w.entities[f.temple].temporaryProject
     affected.add(w.entities[f.temple])
   } else {
     for (const e of own) {
-      if (e.project === id || e.fallback === id) affected.add(e)
+      if (e.project === id || e.fallback === id || e.temporaryProject === id) affected.add(e)
+      if (e.temporaryProject === id) delete e.temporaryProject
       if (e.override === id && e.post) affected.add(w.entities[e.post])
       if (e.training?.override === id && e.training.post) affected.add(w.entities[e.training.post])
       if (e.project === id) delete e.project
@@ -346,8 +428,8 @@ function contribute(w: World, own: Entity[], id: string, rate: number) {
     }
   }
   for (const post of affected)
-    if (autoLevel(w, own, post) !== undefined) post.autoProjectAt = w.tick + 30 * 20
-  const name = label(id) + (def.costs.length > 1 ? ' ' + numerals[rank] : '')
+    if (!post.autoPaused && !post.temporaryProject) post.autoProjectAt ??= w.tick + autoDelay
+  const name = projectName(id, rank)
   log(w, name + ' complete', prayer ? f.temple : undefined, prayer ? 'ponder' : 'research')
 }
 
@@ -355,11 +437,18 @@ export function tickProgression(w: World) {
   const f = w.factions.p
   const own = live(w, f.id)
   tickStaff(w, own)
-  tickSchools(w, own, scientistProject)
-  const { mana, research, ponder } = rates(w, own, useEnergy)
+  tickSchools(w, own, assignedScience)
+  const { mana, research, prayer, ponder } = rates(w, own, useEnergy)
   if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
-  contribute(w, own, f.ponder, ponder)
+  contribute(w, own, prayer, ponder)
   for (const [id, rate] of research) contribute(w, own, id, rate)
+  const seated = new Map<string, Entity[]>()
+  for (const d of own) {
+    if (!d.seated || !d.post || (d.post !== f.temple && !isHall(w.entities[d.post]))) continue
+    const staff = seated.get(d.post)
+    if (staff) staff.push(d)
+    else seated.set(d.post, [d])
+  }
   for (const post of own)
-    if (post.autoProjectAt !== undefined && post.autoProjectAt <= w.tick) autoProject(w, own, post)
+    if (post.id === f.temple || isHall(post)) autoProject(w, own, post, seated.get(post.id) ?? [])
 }

@@ -29,7 +29,16 @@ Every processor is built with its own raw material. Other construction uses iron
 
 Queue a number of copper ingots at a transmutation-equipped Iron Processor. Its normal work pauses until the queue finishes or you cancel it. The recipe starts at four iron ingots per copper ingot and improves to three, then two.
 
-The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storehouse** permanently restricts it to one exact item and raises its capacity to 240. Iron ore and iron ingots are separate choices. Workers move incompatible stock out first. Leave space elsewhere to finish the transfer.
+The temple holds 40 items. **Dedicate storehouse** permanently restricts a Storehouse to one item and adds 50% capacity. Iron ore and iron ingots are separate choices. Workers move incompatible stock out first. Leave space elsewhere to finish the transfer.
+
+Research **Storehouse capacity** at an Industrial Science Hall, then install each tier at the Storehouses you want to expand. Inventory remains available during installation. The first two tiers require no Orange crystals. Tier III costs six Orange crystals to research once and four more per installation.
+
+| Tier | General | Dedicated | Research points | Materials per Storehouse |
+| --- | ---: | ---: | ---: | --- |
+| Base | 160 | 240 | — | 4 iron |
+| I | 240 | 360 | 486 | 4 iron, 2 copper |
+| II | 320 | 480 | 729 | 8 iron, 4 copper |
+| III | 480 | 720 | 1,215 | 12 iron, 6 copper, 4 Orange |
 
 ### Roles and education
 
@@ -38,9 +47,9 @@ The temple holds 40 items. A storehouse holds 160 by default. **Dedicate storeho
 | Circle | Worker | Research Worker education. Train builders at a Worker Training School and unlock courses in masonry, prospecting and portage. |
 | Triangle | Faith | Assign a worker to the temple. Cast Revelation within temple range with two dots praying, then build a Faith School on the marked ground. |
 | Hexagon | Scientist | Assign a worker at a Science Hall. Research University charter after copper and build a Scientist University. |
-| Square | Military | In Age II, research Military construction and assign a worker at a station to patrol or challenge guardians. |
+| Square | Military | In Age II, research Military construction and assign a worker at a station. Research the Military School and doctrines to train soldiers through level IV. |
 
-Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available.
+Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available. Faith Military students keep their station seats reserved.
 
 Training for **level II, III or IV takes 30 seconds** per level. **All other classes take 15 seconds** each. Industrial research lets you shorten classes at individual Worker Training Schools and Scientist Universities by 30% or 60%. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 12 seconds and any other class takes 6 seconds. School upgrades do not affect specialist conversion.
 
@@ -50,11 +59,17 @@ Use **Bump in school queue** beside a dot to claim the next available automatic 
 
 Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project. **All halls** changes the main project at every compatible hall, preserving junior projects, individual assignments and previous progress. Crystal fees apply once per project rank. Bars above halls and the temple show current progress. A pause symbol means the building has no active contributor. Inspect the building for percentages and estimated completion times.
 
-After a project finishes, the Temple or affected Science Hall gives you **30 game seconds** to choose the next project. At 4× speed that takes 7½ real seconds. Pausing or hiding the game freezes the countdown. If staff are idle, they start the eligible tier with the lowest listed point cost. A tie follows curriculum order. Automatic starts never spend crystals, but may resume a project you already paid for. If nothing qualifies, the building checks again every five game seconds. Look for the notification or open **Menu → Chronicle** to see what started. You can switch immediately and keep partial progress.
+### Choosing projects
+
+**Research** and **Ponder upgrades** each show a single scrolling list. Every category starts open, with active and ready projects first, followed by locked projects with their requirements and a compact record of completed work. A school shortcut jumps to its section.
+
+After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers start the cheapest eligible project. This also works when you first staff a building or reload an idle world. Ties follow curriculum order. When nobody can advance a selected project, idle staff take temporary work and switch back as soon as they qualify. They never spend crystals automatically, but can resume an unlock you have already paid for.
+
+If nothing qualifies, the building explains what is missing and checks again every five game seconds. Look for automatic starts in **Menu → Chronicle**. Use **Pause projects** or **Pause pondering** to keep a building on hold until you resume or issue a new selection. Prayer still generates mana. Pausing or hiding the game freezes the simulation clock.
 
 ### Temple teachings and the Faith School
 
-Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately under **Blessings & spells**. After Revelation, choose **Faith School** to unlock school improvements and classes. You can also go directly there from a school. Every standard tier needs a worshipper of the corresponding level to lead prayer. Tier III requires Age II.
+Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately under **Divine power & creation**. After Revelation, scroll to **Faith School improvements** and **Individual Faith classes** or jump there from the school. Every standard tier needs a worshipper of the corresponding level to lead prayer. Tier III requires Age II.
 
 | Blessing | Base | I | II | III |
 | --- | ---: | ---: | ---: | ---: |
@@ -116,7 +131,67 @@ Pondering continues even at full mana. A qualified worshipper leads advanced pro
 
 **One-Way Gate** uses only mana. Place the entrance and exit on clear ground near known locations. Dots use the shortcut automatically when faster. God flies normally. Each pair costs one mana per second and goes dormant when mana runs out.
 
-Build a second Science Hall and specialize it in Military science. Patrols safely reveal the map. **Spellbook → Known ruins** lets you send up to four stationed military dots to challenge a guardian. Support them with spells or retreat. Injured dots recover at the temple. Each cleared ruin grants five crystals of each color and becomes a permanent scouting beacon. Black nanite remains unmineable.
+### Military education
+
+Specialize a Science Hall in military science and research **Military construction**. Build a Military Station, convert workers into recruits, then research **Military School** (486 points). The school costs 12 iron and 6 copper, needs a level II builder and starts with one seat. Research **Military classrooms** and **Accelerated instruction** at a Military Science Hall and install them locally to expand to two then four base seats and shorten classes by 30% then 60%. Divine Scholar adds one seat.
+
+Each doctrine unlocks a 30-second promotion and the next tier of 15-second specialist lessons. You can learn every course. Automatic enrollment favors promotions, then damage and health to qualify for the next promotion. It leaves the last available soldier on duty unless you explicitly bump them.
+
+| Level | Base health | Base damage | Requirements |
+| --- | ---: | ---: | --- |
+| I · Recruit | 100 | 4 | Station conversion |
+| II · Soldier | 110 | 4.5 | Doctrine II (972 points) |
+| III · Veteran | 120 | 5 | Doctrine III (1,620) and two different tier I courses |
+| IV · Elite | 130 | 5.5 | Doctrine IV (2,430) and two different tier II courses |
+
+Each column gives the total benefit for that course. Field tactics adds one damage per research tier. Pathfinding multiplies the patrol radius after Far-ranging patrols.
+
+| Course | I | II | III |
+| --- | ---: | ---: | ---: |
+| Forced March · movement | +20% | +40% | +60% |
+| Weapon Mastery · damage | +1 | +2 | +3 |
+| Sweeping Strikes · extra targets and damage | 1 at 25% | 2 at 40% | 3 at 50% |
+| Conditioning · health | +20 | +40 | +60 |
+| Fortification · damage reduction | 5% | 10% | 15% |
+| Combat Rhythm · attack speed | +10% | +20% | +30% |
+| Pathfinding · patrol sight | +20% | +40% | +60% |
+| Recuperation · temple healing | 3 HP/s | 4 HP/s | 6 HP/s |
+
+### Military Faith Outpost
+
+After Military construction and Revelation, research **Military Faith Outpost** for 729 points at a Military Science Hall. Select a completed Military Station and choose **Install Faith wing**. A level II builder needs 10 iron, 6 copper and 210 base seconds. Each station can have one wing. Its two Faith seats are in addition to the four, six or eight military positions.
+
+Transfer existing Faith dots from the temple or assign unposted ones. The station recommends the most versatile casters first and warns when prayer would stop. These dots keep their names, Faith levels, learned spells and homes. The **Faith Military** label follows them through study, supply trips, rest and combat until released. They do not contribute prayer while assigned.
+
+A recruit without spells gets priority for the next automatic Faith School seat after explicit player bumps. The school teaches any required Faith level first. After learning a spell, the caster returns to duty before studying more at lower priority. At a manual school, enroll the caster yourself.
+
+Each caster gathers up to **five Purple and five Lime crystals** from finished processor output, Storehouses and the temple within 300 units of the station. **Crystal pouches** increases each limit to eight then twelve. Set settlement-wide reserves in the station panel to protect shared stock, initially three of each color. Casters resupply between missions and return unused crystals on release.
+
+Ponder each unlock, then teach the lesson to individual Faith dots. Violet Burst and Renewal Circle need Faith III. Other lessons need Faith II. Battle Blessing costs 729 pondering points and three Lime crystals to unlock. Choose Balanced, Attack or Support casting in the station. Each caster spends personal crystals and has separate cooldowns from God.
+
+| Ponder | Field lesson | Effect | Crystals | Cooldown |
+| --- | --- | --- | --- | ---: |
+| Divine Bolt | Violet Bolt | 18 damage | 1 Purple | 6s |
+| Radiant Burst | Violet Burst | 32 area damage | 3 Purple | 18s |
+| Mending Light | Mending Ray | Restore 24 HP | 1 Lime | 8s |
+| Circle of Renewal | Renewal Circle | Restore 16 HP to nearby allies | 2 Lime | 18s |
+| Fleetfoot | Swift Passage | +25% march speed for 20s | 1 Lime | 30s |
+| Battle Blessing | Battle Blessing | +15% allied damage for 12s | 2 Lime | 24s |
+
+### Guardian expeditions
+
+Research Patrols to reveal the map safely. Open **Focus → Known ruins** or **Plan expedition** at a station. Pick one to four soldiers and up to two ready Faith Military dots. **Each caster needs at least one soldier from its own station in the departing party.** You can mix stations. Once deployed, casters support the whole party.
+
+Move a durable soldier to the front. **Shield Wall** reduces direct damage by 25% and outgoing damage by 10%. **Assault** raises outgoing damage by 15% and incoming damage by 10%. **Spread** halves area damage and reduces outgoing damage by 5%.
+
+| Ruin | Distance from temple | Guardian HP | Escorts | Reward of each crystal color |
+| --- | ---: | ---: | ---: | ---: |
+| I · Ancient | Under 600 | 300 | 0 | 5 |
+| II · Guarded | 600–1,199 | 480 | 1 | 8 |
+| III · Fortified | 1,200–1,999 | 710 | 2 | 12 |
+| IV · Exalted | 2,000+ | 1,080 | 3 | 18 |
+
+Combat begins when the party assembles. Soldiers attack escorts first. Higher guardians send an area attack every four seconds that can also injure casters in the rear. Cast God spells or retreat at any time. Wounded dots recover at the temple before returning to their station. If all soldiers leave, the casters withdraw too. Defeat the guardian and its escorts to collect crystals and light a permanent scouting beacon. Black nanite remains unmineable.
 
 ## Controls and saves
 
@@ -126,7 +201,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 

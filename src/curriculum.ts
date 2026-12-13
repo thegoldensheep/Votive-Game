@@ -1,6 +1,6 @@
 import { faithCourses, faithEffect, faithNames, instruction, reservoirs, sacredHalls, tuition } from './faith'
 import type { Good } from './model'
-import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, workRates } from './data'
+import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, storageSizes, workRates } from './data'
 
 export type Branch = 'basic' | 'industrial' | 'military' | 'faith'
 export interface Subject {
@@ -124,6 +124,11 @@ export const science: Record<string, Subject> = {
     3,
   ),
   houses: industrial('Larger houses', 'Upgrade a house from 6 to 12 beds.', 1),
+  storage: industrial(
+    'Storehouse capacity',
+    (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated.',
+    3,
+  ),
   schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School or Scientist University to ' + 2 ** i + ' base seats.'),
   tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + tuition[i] + '%.'),
   craft: industrial('Masonry', 'Offer a permanent +25% construction course at Worker Training Schools.', 1),
@@ -149,7 +154,25 @@ export const science: Record<string, Subject> = {
     'Double the distance patrolling dots can see, from 88 to 176.',
     'patrol',
   ),
-  tactics: military('Field tactics', (i) => 'Increase military damage by ' + 25 * i + '%.', 'station', 2),
+  tactics: military('Field tactics', (i) => 'Add ' + i + ' damage to every soldier’s attack.', 'station', 2),
+  militarySchool: military('Military School', 'Build Military Schools to teach promotions and specialist courses.'),
+  militarySeats: military('Military classrooms', (i) => 'Expand a Military School to ' + 2 ** i + ' base seats.', 'militarySchool', 2),
+  militaryTuition: military('Accelerated instruction', (i) => 'Shorten Military School classes by ' + tuition[i] + '%.', 'militarySchool', 2),
+  doctrine: {
+    ...military('Doctrine', (i) => 'Train ' + ['Soldiers', 'Veterans', 'Elites'][i - 1] + ' and teach tier ' + ['I', 'II', 'III'][i - 1] + ' specialist courses.', 'militarySchool'),
+    costs: [720, 1200, 1800].map(studyCost),
+    levels: [2, 3, 4],
+  },
+  outpost: {
+    ...military('Military Faith Outpost', 'Attach a wing with two dedicated Faith seats to a Military Station.'),
+    requires: ['station', 'revelation'],
+    costs: [studyCost(540)],
+  },
+  pouches: {
+    ...military('Crystal pouches', (i) => 'Each Faith Military dot carries up to ' + (i === 1 ? 8 : 12) + ' crystals of each color.', 'outpost'),
+    costs: [540, 1080].map(studyCost),
+    levels: [3, 4],
+  },
 }
 
 function prayer(name: string, description: Subject['description']): Subject {
@@ -218,4 +241,9 @@ export const faith: Record<string, Subject> = {
   renewal: spell(4, 'Orange'),
   burst: spell(4, 'Purple'),
   circle: spell(4, 'Lime'),
+  blessing: {
+    ...spell(3, 'Lime'),
+    name: 'Battle Blessing',
+    description: 'Teach Faith Military dots to boost allied damage by 15% for 12 seconds.',
+  },
 }

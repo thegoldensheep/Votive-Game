@@ -1,0 +1,49 @@
+.formations, .expedition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 8px;
+}
+.formations button, .expedition-unit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  text-align: left;
+  line-height: 1.35;
+  align-content: start;
+}
+.formations button[aria-pressed=true] {
+  background: #3a3023;
+  border-color: var(--gold);
+}
+.formations button[aria-pressed=true] strong {
+  color: var(--gold);
+}
+.expedition-unit {
+  background: #141d29;
+  padding: 12px;
+  border: 1px solid var(--rule);
+  border-radius: 7px;
+}
+.expedition-unit strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.expedition-unit strong svg { color: var(--tone) }
+.expedition-unit .row { margin: 0 }
+.expedition-unit .meter, .expedition-grid .meter { margin-block: 2px }
+.expedition-unit { display: flex; flex-direction: column }
+.expedition-unit button { margin-top: auto }
+.expedition-grid.enemies {
+  grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr));
+  padding-block: 10px;
+  border-block: 1px solid var(--rule);
+  margin-bottom: 7px;
+}
+.enemies .meter i { background: #ff806b }
+.expedition-confirm {
+  border-top: 1px solid var(--rule);
+  width: min(54rem, calc(100% - 28px));
+  margin-inline: auto;
+  padding-top: 7px;
+}

@@ -1,0 +1,10 @@
+.wing-seats { margin-top: .5rem }
+.wing-seats .seat > div { min-width: 0; width: 100% }
+.wing-seats .seat .act { max-width: 100% }
+.wing-status .row { gap: .45rem }
+.wing-status .row strong { flex: none }
+.wing-status [aria-pressed=true] { background: color-mix(in srgb, var(--tone) 10%, var(--ink)) }
+.wing-limit strong { min-width: 2em; text-align: center }
+
+.dock #rename { flex: 1 }
+.dock #rename + button { flex: none }

@@ -123,7 +123,7 @@ describe('temple projects', () => {
     advance(360) // Includes a sleep cycle for both worshippers.
     expect(f.levels.rite).toBe(1)
     expect(f.charge).toBe(100)
-    expect(f.ponder).toBe('')
+    expect(f.ponder).toBe('devotion') // The next eligible project starts after 15 idle seconds.
   })
 
   it('requires the longer prayer tiers, qualified leaders and Age II', () => {

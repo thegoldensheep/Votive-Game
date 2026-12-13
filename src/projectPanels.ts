@@ -1,50 +1,54 @@
+import './projectPanels.css'
 import { type Entity, type World, live } from './model'
 import { numerals as ranks } from './data'
 import { faithCourses } from './faith'
-import { projects, type Project } from './progression'
+import { fieldCourses, fieldNames, fieldUnlock } from './military'
+import { autoProjectBlocker, projects, type Project } from './progression'
 import { action, btn, esc, go, icon, type Icon } from './ui'
-import { details, meter, roster, title } from './inspectorParts'
+import { details, meter, roster } from './inspectorParts'
 import { queueControl } from './trainingPanels'
 
 type Track = 'research' | 'ponder'
-const paths: Record<string, string> = {
-  reservoir: 'Divine Power',
-  spawn: 'Divine creation',
-  seats: 'Worship',
-  revelation: 'Revelation',
-  rite: 'Worship',
-  gate: 'Travel',
-  fleetfoot: 'Travel',
-  haste: 'Industry',
-  renewal: 'Industry',
-  bolt: 'Judgment',
-  burst: 'Judgment',
-  mend: 'Restoration',
-  circle: 'Restoration',
+type Group = [anchor: string, heading: string, glyph: Icon, ids: string[]]
+
+const categories: Record<Track, Group[]> = {
+  research: [
+    ['science', 'Fundamental science & extraction', 'Atom', ['copper', 'science', 'ice', 'orange', 'purple', 'lime']],
+    ['workers', 'Worker development', 'Users', ['craft', 'mining', 'hauling', 'efficiency', 'logistics', 'movement']],
+    ['industry', 'Industrial production', 'Hammer', ['industrial', 'speed', 'mastery', 'yield', 'transmute']],
+    ['storage', 'Storage & infrastructure', 'Boxes', ['houses', 'storage']],
+    ['education', 'Education', 'BookOpen', ['education', 'university', 'schoolSeats', 'tuition']],
+    ['station', 'Military construction & stations', 'Shield', ['military', 'station', 'garrison', 'patrol', 'scouting']],
+    ['militarySchool', 'Military doctrines & education', 'ScrollText', ['militarySchool', 'doctrine', 'militarySeats', 'militaryTuition', 'tactics']],
+    ['outpost', 'Military Faith & supplies', 'Triangle', ['outpost', 'pouches']],
+  ],
+  ponder: [
+    ['power', 'Divine power & creation', 'Droplet', ['spawn', 'reservoir']],
+    ['worship', 'Worship & ascension', 'Triangle', ['seats', 'rite']],
+    ['travel', 'Revelation & travel', 'Eye', ['revelation', 'gate']],
+    ['blessings', 'Industrial blessings', 'Layers', ['haste', 'renewal']],
+    ['attack', 'Attack spells', 'Star', ['bolt', 'burst']],
+    ['healing', 'Healing & support', 'Plus', ['mend', 'circle', 'fleetfoot']],
+    ['faithSchool', 'Faith School improvements', 'BookOpen', ['sacredHalls', 'instruction']],
+    ['classes', 'Individual Faith classes', 'Users', faithCourses],
+    ['fieldMagic', 'Military field magic', 'Shield', ['blessing']],
+    ['energy', 'Energy & sleep', 'Clock', ['faithEnergy', 'faithSleep', 'faithInfinite']],
+  ],
 }
-const schoolPaths: Record<string, string> = {
-  sacredHalls: 'Faith School',
-  instruction: 'Faith School',
-  ...Object.fromEntries(faithCourses.map((id) => [id, 'Faith classes'])),
-  faithEnergy: 'Energy & sleep',
-  faithSleep: 'Energy & sleep',
-  faithInfinite: 'Energy & sleep',
-}
-const glyphs: Record<string, Icon> = {
-  'Faith classes': 'BookOpen',
-  'Energy & sleep': 'Clock',
-  'Divine Power': 'Droplet',
-  'Faith School': 'Triangle',
-  'Divine creation': 'Sparkles',
-  Worship: 'Triangle',
-  Revelation: 'Eye',
-  Travel: 'Orbit',
-  Industry: 'Layers',
-  Judgment: 'Star',
-  Restoration: 'Plus',
-  Basic: 'Atom',
-  Industrial: 'Hammer',
-  Military: 'Shield',
+
+// Morphdom keys each project by id, so a progress update or a change of
+// state can move it within a group without losing its focus or scroll anchor.
+export function captureProjectScroll() {
+  const body = document.querySelector('#sheet .body')
+  if (!body?.scrollTop) return
+  const top = body.getBoundingClientRect().top
+  const anchor = [...body.querySelectorAll('.project-list li')].find((el) => el.getBoundingClientRect().bottom > top)
+  if (!anchor) return
+  const before = anchor.getBoundingClientRect().top
+  return () => {
+    if (body.isConnected && body.contains(anchor))
+      body.scrollTop += anchor.getBoundingClientRect().top - before
+  }
 }
 
 export function projectNotice(w: World) {
@@ -56,19 +60,33 @@ export function projectNotice(w: World) {
   return starts.reverse().join(' · ')
 }
 
-function countdown(w: World, post?: Entity) {
-  if (post?.autoProjectAt === undefined) return ''
-  const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
-  return `<small>Checking for the cheapest eligible project in ${seconds}s. Auto-start never spends crystals.</small>`
-}
-
-function progress(w: World, p: Project) {
+function progress(w: World, p: Project, paused = false) {
   const n = w.factions.p.progress[p.id] || 0
   const rate = p.rate
     ? ` · ${p.rate}/s · ${Math.ceil((p.cost - n) / p.rate)}s left`
-    : p.active ? ' · Waiting for eligible staff' : ''
+    : p.active && !paused
+      ? ' · ' + esc(p.blocked || 'Waiting for a free level ' + ranks[p.level - 1] + (p.branch === 'faith' ? ' worshipper' : ' scientist'))
+      : ''
   return `${meter(n, p.cost)}
     <small>${Math.floor(100 * n / p.cost)}% · ${Math.floor(n)} / ${p.cost} pts${rate}</small>`
+}
+
+function automation(w: World, post: Entity | undefined, list: Project[]) {
+  if (!post) return ''
+  const paused = !!post.autoPaused
+  const temporary = list.find((p) => p.id === post.temporaryProject)
+  const verb = paused ? 'Resume' : 'Pause'
+  const label = verb + (post.type === 'temple' ? ' pondering' : ' projects')
+  let status = ''
+  if (paused) status = '<small>Paused until you resume or choose a new project.</small>'
+  else if (temporary) status = `<strong>Temporary · ${esc(temporary.name)}</strong>${progress(w, temporary)}
+    <small>Idle staff return to your selection as soon as they qualify.</small>`
+  else if (post.autoProjectAt !== undefined) {
+    const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
+    const blocker = autoProjectBlocker(w, post, list)
+    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting the cheapest eligible project'} in ${seconds}s. Auto-start never spends crystals.</small>`
+  }
+  return `${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
 }
 
 export function projectSummary(w: World, post: Entity) {
@@ -77,13 +95,13 @@ export function projectSummary(w: World, post: Entity) {
   const item = list.find((p) => p.id === (faith ? w.factions.p.ponder : post.project))
   const junior = !faith && list.find((p) => p.id === post.fallback)
   const summary = (p: Project, prefix = '') =>
-    `<strong>${prefix}${esc(p.name)}</strong>${progress(w, p)}${p.rate && !p.contributing ? '<small>Other halls are contributing.</small>' : ''}`
-  const personal = list.filter((p) => p.contributing && p !== item && p !== junior)
+    `<strong>${prefix}${esc(p.name)}</strong>${progress(w, p, post.autoPaused)}${p.rate && !p.contributing ? '<small>Other halls are contributing.</small>' : ''}`
+  const personal = list.filter((p) => p.contributing && p !== item && p !== junior && p.id !== post.temporaryProject)
   return `<h3>${faith ? 'Pondering' : 'Main project'}</h3>
-    ${countdown(w, post)}
     ${item ? summary(item) : '<p>Choose a project. Switching preserves progress.</p>'}
     ${junior && junior !== item ? summary(junior, 'Junior · ') : ''}
     ${personal.map((p) => summary(p, 'Individual · ')).join('')}
+    ${automation(w, post, list)}
     <div class="row">${
       faith
         ? go('Sparkles', 'Ponder upgrades', 'ponder', 'primary')
@@ -92,12 +110,17 @@ export function projectSummary(w: World, post: Entity) {
     }</div>`
 }
 
+const orderByState = { active: 0, ready: 1, blocked: 2, complete: 3 }
+const branchName = { basic: 'Any hall', industrial: 'Industrial', military: 'Military', faith: 'Temple' }
+
 export function projectList(w: World, track: Track, id?: string, candidate?: string, seat?: number) {
   const faith = track === 'ponder',
     f = w.factions.p
-  const school = faith && candidate === 'faithSchool'
   const halls = live(w, 'p').filter((b) => b.type === 'hall' && b.built)
-  const post = faith ? w.entities[f.temple] : (halls.find((b) => b.id === id) ?? halls[0])
+  const branch = ['station', 'militarySchool', 'outpost'].includes(candidate ?? '') ? 'military'
+    : ['storage', 'industry', 'education', 'workers'].includes(candidate ?? '') ? 'industrial' : undefined
+  const post = faith ? w.entities[f.temple] : (halls.find((b) => b.id === id) ??
+    (branch && halls.find((b) => b.branch === branch)) ?? halls[0])
   const list = projects(w, track, faith ? undefined : post)
   const scientists = faith || !post ? [] : roster(w).filter((d) => d.post === post.id)
   const dot = seat === undefined ? undefined : scientists.find((d) => d.seat === seat)
@@ -112,11 +135,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     ? action('Hammer', 'Build a Science Hall', 'panel', { panel: 'build', blueprint: 'hall' })
     : faith
       ? `<div class="row">${details(post)}${go('Sparkles', 'Spellbook', 'spells')}</div>
-     <div class="row">
-       ${btn('Blessings & spells', 'panel', { panel: 'ponder' }, school ? '' : 'selected')}
-       ${btn('Faith School', 'panel', { panel: 'ponder', candidate: 'faithSchool' }, school ? 'selected' : '')}
-     </div>
-     <small>${school ? 'School upgrades apply immediately. Train each worshipper in the classes you unlock.' : 'Higher blessings require a trained worshipper to lead the temple.'}</small>`
+      <small>Higher blessings require a trained worshipper to lead the Temple. School improvements apply immediately. Train individual worshippers in each class you unlock.</small>`
       : `<div class="row">${details(post)}
       ${halls.length > 1 ? halls.map((h, i) => btn(h.name + ' ' + (i + 1), 'panel', { panel: 'research', id: h.id }, post === h ? 'selected' : '')).join('') : ''}</div>
     <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
@@ -126,52 +145,45 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
 
   function node(item: Project) {
     const active = item.id === current
-    const block =
-      item.blocked ||
+    const temporary = post?.temporaryProject === item.id
+    const block = item.blocked ||
       (dot && dot.level < item.level ? 'Train ' + dot.name + ' to level ' + ranks[item.level - 1] : '')
-    const state = item.done ? 'complete' : active ? 'active' : block ? 'blocked' : 'ready'
+    const state = item.done ? 'complete' : item.active ? 'active' : block ? 'blocked' : 'ready'
     const all = !faith && !junior && !dot && item.availableHalls
       ? btn('All halls · ' + item.availableHalls, 'research', { id: item.id, all: true }, '', item.assignedHalls === item.availableHalls)
       : ''
     const assign = active
-      ? ''
+      ? '<small>' + (post.autoPaused ? 'Paused' : 'Selected') + '</small>'
       : block
-        ? `<small>${esc(block)}</small>`
+        ? `<small>${icon('LockKeyhole', 13)} ${esc(block)}</small>`
         : btn(faith ? 'Ponder' : dot ? 'Assign' : junior ? 'Set junior' : 'Research', track, order(item.id))
-    return `<li class="${state}"><div class="card">
+    const lesson = faith && fieldCourses.find((course) => fieldUnlock[course] === item.id)
+    const html = `<li id="project-${esc(item.id)}" class="${state}">
       <h4>${item.done ? icon('Check', 16) : ''}${esc(item.name)}</h4>
-      ${
-        item.done
-          ? ''
-          : `<small>Age ${ranks[item.age - 1]} · ${faith ? 'Faith' : 'Scientist'} ${ranks[item.level - 1]}</small>
-      <p>${esc(item.description)}</p>
-      ${progress(w, item)}
-      <div class="between">${active ? '<small>' + esc(block || 'Selected') + '</small>' : assign}${all}</div>`
-      }
-    </div></li>`
+      ${item.done ? '' : `<small>${temporary ? 'Temporary · ' : item.active && !active ? 'Active · ' : ''}Age ${ranks[item.age - 1]} · ${faith ? 'Faith' : 'Scientist'} ${ranks[item.level - 1]} · ${branchName[item.branch]}</small>
+      <p>${esc(item.description)}${lesson ? ' Teaches ' + esc(fieldNames[lesson]) + ' at the Faith School.' : ''}</p>
+      ${progress(w, item, post?.autoPaused)}
+      <div class="between">${assign}${all}</div>`}
+    </li>`
+    return { order: orderByState[state], html }
   }
 
-  const groups = new Map<string, Project[]>()
-  for (const item of list) {
-    if (faith && school !== Object.hasOwn(schoolPaths, item.id)) continue
-    const path = faith ? (schoolPaths[item.id] ?? paths[item.id] ?? 'Worship') : title(item.branch)
-    if (!groups.has(path)) groups.set(path, [])
-    groups.get(path)!.push(item)
-  }
+  const groups = categories[track].map(([anchor, heading, glyph, ids]) => {
+    const items = list.filter((p) => ids.includes(p.id))
+    if (!items.length) return ''
+    const nodes = items.map(node).sort((a, b) => a.order - b.order)
+    return `<section id="projects-${anchor}" class="project-group">
+      <h3>${icon(glyph)}${esc(heading)}<small>${items.filter((p) => p.done).length}/${items.length}</small></h3>
+      ${anchor === 'fieldMagic' ? '<p>Attack and support spells above also unlock field magic. Teach each caster at a Faith School before sending them out.</p>' : ''}
+      <ol>${nodes.map((n) => n.html).join('')}</ol></section>`
+  })
   return `<div class="inspect-grid"><section>
     <h3>${faith ? 'Pondering' : dot ? esc(dot.name) : junior ? 'Junior project' : 'Main project'}</h3>
-    ${countdown(w, post)}
-    ${
-      selected
-        ? `<strong>${esc(selected.name)}</strong>${progress(w, selected)}
-      ${btn(dot ? 'Use hall projects' : 'Pause project', track, order(''))}`
-        : `<p>${dot ? 'Following hall projects. Select a discovery for this scientist.' : 'Choose a project. Switching preserves progress.'}</p>`
-    }
+    ${selected
+      ? `<strong>${esc(selected.name)}</strong>${progress(w, selected, post?.autoPaused)}
+      ${dot || junior ? btn(dot ? 'Use hall projects' : 'Clear junior', track, order('')) : ''}`
+      : `<p>${dot ? 'Following hall projects. Select a discovery for this scientist.' : 'Choose a project. Switching preserves progress.'}</p>`}
+    ${automation(w, post, list)}
     </section><section>${controls}</section></div>
-    <div class="branches">${Array.from(
-      groups,
-      ([key, items]) => `<section class="branch">
-      <h3>${icon(glyphs[key] || 'Atom')}${esc(key)}<small>${items.filter((p) => p.done).length}/${items.length}</small></h3>
-      <ol>${items.map(node).join('')}</ol></section>`,
-    ).join('')}</div>`
+    <div class="project-list">${groups.join('')}</div>`
 }

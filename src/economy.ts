@@ -481,7 +481,8 @@ export function tickEconomy(w: World) {
       planGod(w, god, crew, places, sites)
     if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && !u.task)) {
       const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
-      for (const u of crew) if (!isGod(u) && !u.task) plan(w, u, crew, places, sites, deposits)
+      const gathering = new Set(own.flatMap((d) => d.gathering && !unavailable(d) ? [d.gathering] : []))
+      for (const u of crew) if (!isGod(u) && !u.task) plan(w, u, crew, places, sites, deposits, gathering)
     }
   }
   for (const u of crew) if (u.task) drive(w, u, u.task)
@@ -717,10 +718,11 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
 
 // Reserve each incoming load for this planning pass. The task itself is the
 // reservation, so redirects, saves and specialization cannot strand stock.
-function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[]) {
+function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[], gathering: Set<string>) {
   const claimed = (target: Entity, good: Good) =>
     crew.some((d) => d.task?.target === target.id && d.task.good === good)
   const booked = (source: Entity, good: Good) =>
+    ((good === 'Purple' || good === 'Lime') && gathering.has(source.id)) ||
     crew.some((d) => d.task?.source === source.id && d.task.good === good)
   const mineCount = (g: Good) =>
     crew.reduce(

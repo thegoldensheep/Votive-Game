@@ -208,7 +208,7 @@ describe('Military expeditions', () => {
     expect(act('retreat')).toBe('')
     step(w, 80)
     expect(act('challenge', challenge)).toBe('')
-    step(w, 480)
+    step(w, 600)
     expect(f.encounter).toBeUndefined()
     expect(ruin.hp).toBe(300)
     expect(d.returningHome).toBe(true)
@@ -226,7 +226,7 @@ describe('Military expeditions', () => {
     home.inv = { Purple: 4, Lime: 3, Fe: 33 }
     expect(act('challenge', challenge)).toBe('')
     expect(cast('bolt', { target: ruin.id })).toBeTruthy()
-    step(w, 250)
+    step(w, 320)
     expect(restore().factions.p.encounter?.units).toEqual(challenge.actors)
     expect(squad[0].hp).toBeLessThan(100)
     expect(cast('mend', { target: squad[0].id })).toBe('')

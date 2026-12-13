@@ -1,4 +1,4 @@
-import { goods, processors, products } from './data'
+import { goods, processors, products, storageSizes } from './data'
 import { live, log, type Cost, type Entity, type Good, type World } from './model'
 
 export const contents = (inv: Cost) => Object.keys(inv) as Good[]
@@ -8,7 +8,7 @@ export const outputLimit = 8
 
 export function storageCapacity(b: Entity) {
   if (b.type === 'temple') return 40
-  return b.type === 'storehouse' ? (b.dedicated ? 240 : 160) : 0
+  return b.type === 'storehouse' ? storageSizes[b.improvements?.storage ?? 0] * (b.dedicated ? 1.5 : 1) : 0
 }
 
 export function recipe(b: Entity) {

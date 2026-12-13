@@ -24,9 +24,9 @@ export function agePanel(w: World) {
       <div class="inspect-grid"><section><h3>Expand</h3>
       <p>Train level III builders, then refine ice for mana and crystals for spells and industry.</p>
       ${nav('Schools and processors', 'build')}</section>
-      <section><h3>Explore</h3><p>Specialize a second Science Hall in military science. Send patrols to discover ruins.</p>
+      <section><h3>Explore</h3><p>Specialize a second Science Hall in military science. Research Military construction, build a station and send patrols to discover ruins.</p>
       ${nav('Research', 'research')}</section>
-      <section><h3>Awaken</h3><p>Lead a challenge at a ruin. Heal your expedition and strike the guardian with crystal magic.</p>
+      <section><h3>Awaken</h3><p>Research the Military School and Doctrine II to train your first Soldiers. Attach a Military Faith Outpost to a station to send casters with its garrison.</p>
       ${nav('Learn spells', 'ponder')}</section></div>`
   }
 
