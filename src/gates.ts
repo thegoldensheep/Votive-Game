@@ -1,13 +1,18 @@
 import { pilgrimSpeed } from './faith'
 import { dist, move, type Entity, type Faction, type Gate, type Point, type World } from './model'
 
-export function gateUpkeep(f: Faction, reserve: number) {
+export function interference(f: Faction, tick: number) {
+  const t = f.work?.tide
+  return t?.kind === 'Interference' && !t.warded && t.start <= tick && tick < t.end ? 1 : 0
+}
+export function gateUpkeep(f: Faction, reserve: number, extra = 0) {
   // As with prayer, use fortieths to avoid drifting across a one-mana threshold.
   // Earlier gates have priority if there isn't enough for both.
   let mana = Math.round(f.charge * 40)
   for (const gate of f.gates ?? []) {
-    gate.active = gate.enabled && mana >= 2 + reserve * 40
-    if (gate.active) mana -= 2
+    const cost = 2 + (gate === f.gates![0] ? extra * 2 : 0)
+    gate.active = gate.enabled && mana >= cost + reserve * 40
+    if (gate.active) mana -= cost
   }
   f.charge = mana / 40
 }
@@ -35,7 +40,8 @@ function walkingRoute(w: World, u: Point, destination: Point, range = 0) {
   return { distance, best }
 }
 
-const travelBonus = (d: Entity) => pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
+const travelBonus = (d: Entity) =>
+  (d.career === 'ranger' ? 1.25 : 1) * pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
 const walkSpeed = 55
 const fleetfoot = 1.4
 

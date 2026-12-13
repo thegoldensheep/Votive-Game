@@ -69,6 +69,7 @@ it('remembers a miner’s last job between orders when choosing an unlocked cour
   const deposit = live(w).find((e) => e.type === 'O' && e.seen)!
   deposit.surveyed = true
   worker.level = 2
+  worker.career = 'prospector'
   expect(command(w, 'mine', { actor: worker.id, target: deposit.id })).toBe('')
   expect(command(w, 'auto', { actor: worker.id })).toBe('')
   expect(command(w, 'schoolAuto', { target: school.id, enabled: true })).toBe('')

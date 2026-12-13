@@ -1,6 +1,10 @@
-# Votive
+# Votive · The Great Work
 
-A real-time, single-player settlement game. Begin with one temple, an Iron Processor blueprint, one god, 100 mana and no dots. Lead your settlement through First Light and choose a permanent gift as you enter Awakening.
+A real-time, single-player settlement game. Begin with one temple, an Iron Processor blueprint, one god, 100 mana and no dots. Grow a network of workshops, open three districts and assemble an eight-part orrery above the Temple. The world continues after victory.
+
+Open **New Universe** to begin from scratch. To jump ahead, choose **Saved Worlds → Try a chapter**, pick Ascension, Districts or Convergence and press **Resume**. Each creates an independent, playable world. Districts and Convergence start with 25 supply lines already connected. The orbit button beneath the clock opens **The Great Work**. Its label changes with the next decision or deadline.
+
+**Playing offline** · Open the standalone `Votive.html` in a browser. If your browser limits storage for local files, run the static build on a local server. Export your world before switching browser profiles, devices or URLs. Use **Saved Worlds → Import world** to bring it back.
 
 ![An Age II settlement with two specialized halls, three schools and a one-way gate from the military station toward a ruin](docs/votive.png)
 
@@ -11,11 +15,13 @@ A real-time, single-player settlement game. Begin with one temple, an Iron Proce
 3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
 4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 
+At three dots, open **The Great Work**. Send four iron with one courier, or send two workers to survey a ruin for 45 seconds. Both bring back the celestial blueprint. Take rotating orders to exchange surplus stock, or send a salvage party. A courier visits the source building and travels to the district. You can interrupt work, and anything already delivered stays on site. A **Vow** shortens a contract deadline by 40% for a star in the Chronicle.
+
 **Rekindle** helps a stranded god complete the opening before the first worker arrives. It restores a starter reserve of up to 80 mana that cannot pay for spells. Spawning uses carried ingots first and can draw on stored ingots and finished processor output within 300 units of the temple. Manual and automatic births share a 20-second starting cooldown. Auto-spawn reserves iron for marked construction sites when you have workers.
 
 God spends mana during every working tick. Flying costs 1 mana/s, building and upgrading cost 1.5/s, surveying costs 2/s for two seconds, and mining costs 2.5/s for two units. Hauling costs flight mana plus 1.5 mana per pickup or delivery. Holding position, waiting for supplies and the emergency return to Rekindle are free. Open God or the temple to see generation, current work costs and gate upkeep. The HUD shows their net rate. Transfers, births and spells are separate one-time charges.
 
-When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels and trade courses. Energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
+When the mana meter shows zero and no one is assigned to pray, **Auto-assign faith worker** offers an available faith dot first, then a worker with the least training. Check the name before clicking. Converting a worker to faith is permanent and removes worker levels, specialty and trade courses. Energy and sleep upgrades carry over. Assigning a dot or dismissing this offer closes it permanently for that world.
 
 ### Building a settlement
 
@@ -31,9 +37,9 @@ Displaced residents, staff and students have first claim on matching vacancies i
 
 ### Production and storage
 
-Every processor is built with its own raw material. Other construction uses iron ingots and, for advanced projects, additional processed goods. Workers automatically deliver materials to sites, supply machines and collect finished goods. Research speed and extraction improvements, then install them at individual plants. Fully improved plants process two raw units in four seconds.
+Every processor is built with its own raw material. Other construction uses iron ingots and, for advanced projects, additional processed goods. Workers automatically deliver materials to sites, supply machines and collect finished goods. Research speed and extraction improvements, then install them at individual plants. After the first ranks, specialize each machine. **Overdrive** makes an ingot from four raw units in four seconds. **Precision** uses two in eight seconds. Give the fastest line a reliable supply or prioritize efficiency where the ore is scarce.
 
-Queue a number of copper ingots at a transmutation-equipped Iron Processor. Its normal work pauses until the queue finishes or you cancel it. The recipe starts at four iron ingots per copper ingot and improves to three, then two.
+Queue a number of copper ingots at a transmutation-equipped Iron Processor. Its normal work pauses until the queue finishes or you cancel it. The recipe starts at four iron per copper. A **Catalytic** fitting reduces this to three and lets the plant convert four copper into a researched crystal. Existing machines retain their earned ranks.
 
 The temple holds 40 items. **Dedicate storehouse** permanently restricts a Storehouse to one item and adds 50% capacity. Iron ore and iron ingots are separate choices. Workers move incompatible stock out first. Leave space elsewhere to finish the transfer.
 
@@ -45,6 +51,14 @@ Research **Storehouse capacity** at an Industrial Science Hall, then install eac
 | I | 240 | 360 | 486 | 4 iron, 2 copper |
 | II | 320 | 480 | 729 | 8 iron, 4 copper |
 | III | 480 | 720 | 1,215 | 12 iron, 6 copper, 4 Orange |
+
+### Running the network
+
+Open **Supply network** beside the orbit button. Select a source, material and destination. **Keep** reserves stock at the source. **Supply** sets the desired inventory at the destination. Choose a priority and connect the line. For example, keep four iron at a Storehouse and supply eight to the Exchange. Free workers carry the excess until the Exchange has eight. Higher priority lines get first claim on available carriers. Follow a line to see its current trip or why it is waiting. **Show lines** returns to the map.
+
+A **Vault** doubles capacity but caps outbound priority at Normal. An **Exchange Depot** handles two outbound trips at half capacity. A **Waystation** trades half its storage and dedication for a place to rest away from home. A **Logistics Hall** unlocks an overflow destination. Use a separate hall for Industrial or Military research. For homes, choose between twelve beds in a **Tenement** or six beds with faster sleep in a **Retreat**.
+
+Use **Branches** to compare specializations before committing. The lock applies to that building or dot only. A second building or another dot can take a different path.
 
 ### Dot assignments
 
@@ -77,6 +91,19 @@ Use **Bump in school queue** beside a dot to claim the next available automatic 
 
 Any worker can deliver supplies. Only builders at the required level can work on an advanced site. God can help alongside a qualified builder. Each Science Hall accepts a main project, a junior project and individual scientist assignments. Scientists must meet the project's level requirement. Multiple halls share progress on the same project. **All halls** changes the main project at every compatible hall, preserving junior projects, individual assignments and previous progress. Crystal fees apply once per project rank. Bars above halls and the temple show current progress. A pause symbol means the building has no active contributor. Inspect the building for percentages and estimated completion times.
 
+### Permanent specialties
+
+Open **Branches** and select a dot, or inspect it directly. The choice is permanent for that dot’s profession. Automatic enrollment leaves this decision to you. You can mix specialties across the settlement. Converting a worker to another role clears the worker specialty and trade lessons, while keeping its energy and sleep benefits.
+
+| Eligible dot | Choose one |
+| --- | --- |
+| Worker II | **Artisan** gains 50% construction speed after five uninterrupted seconds. **Prospector** mines 75% faster beyond 300 units or below half stock. **Porter** carries four more items and builds 25% slower. **Engineer** installs upgrades 75% faster, runs district machinery 25% faster and mines 25% slower. |
+| Faith III | **Devotion** shifts one point per second from pondering to mana. **Revelation** reverses the trade and improves spell discounts. **Pilgrimage** gives up Temple class bonuses for stronger field healing and faster field cooldowns. |
+| Scientist III | **Theorist** adds one research point per second on first ranks. **Analyst** gets that bonus on higher ranks and improves contract efficiency. Release an **Engineer** from the hall to speed up nearby installations by 50%. |
+| Military III | **Sentinel** protects the party after four seconds in battle. **Vanguard** excels in the first six seconds. **Ranger** moves faster and sees farther on patrol. **Templar** recovers health and takes less damage alongside Faith support. |
+
+After research, Artisans and worker Engineers can study Masonry, Prospectors can study Prospecting and Porters can study Portage. Dots from older worlds keep every previously earned lesson.
+
 ### Choosing projects
 
 **Research** and **Ponder upgrades** each show a single scrolling list. Every category starts open, with active and ready projects first, followed by locked projects with their requirements and a compact record of completed work. A school shortcut jumps to its section.
@@ -99,7 +126,7 @@ Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately u
 | Sacred Halls · seats per Faith School | 1 | 2 | 4 | 6 |
 | Sacred Instruction · shorter classes | 0% | 20% | 40% | 60% |
 
-These blessings cost 243, 729 and 1,944 pondering points. Each takes effect immediately. Divine Reservoir increases capacity without refilling mana. Divine Scholar adds one more seat per school.
+These blessings cost 243, 729 and 1,944 pondering points. Each takes effect immediately. Divine Reservoir increases capacity without refilling mana. Divine Scholar adds one more seat per school. One unposted, qualified scientist or worshipper can cover a peer’s seat during class or rest, using their own energy.
 
 **For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 7.5 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
 
@@ -117,28 +144,55 @@ Each column gives the full benefit at that tier. Devotion and Contemplation add 
 
 Every dot has a bed. The first six live at the temple, then new arrivals fill completed houses. Each dot starts with five minutes of active work. Work travel, mining, hauling, construction, research, prayer, patrols and guardian challenges use energy. Idle time, training and the journey home are free. God uses mana and never sleeps.
 
-At zero energy a dot returns home, sleeps for 60 seconds and resumes its duties. Travel time is separate. The dot keeps its cargo and reserved seat while away. An exhausted soldier leaves a challenge immediately. If everyone withdraws, the challenge ends.
+At zero energy a dot travels home or to a nearer Waystation and sleeps for 60 seconds by default. Travel time is separate. Residents of a Retreat sleep in half the time. Cargo stays with its carrier. An exhausted soldier leaves a challenge immediately. If everyone withdraws, the challenge ends.
 
-Faith dots study energy and sleep at a **Faith School**. Ponder each tier at the Temple for 162 and 405 points. Ponder Infinite Energy for 1,944 points after unlocking both second tiers. Other roles study at a **Worker Training School**. Choose a student manually or leave automatic enrollment on to fill spare seats after regular classes. Energy reserves and Efficient sleep can be studied independently.
+Faith dots study energy and sleep at a **Faith School**. Ponder each tier at the Temple for 162 and 405 points. Ponder Advanced Rest for 1,944 points after unlocking both second tiers. Other roles study at a **Worker Training School**. Choose a student manually or leave automatic enrollment on to fill spare seats after regular classes. Energy reserves and Efficient sleep can be studied independently.
 
 | Course | Age I | Age II |
 | --- | --- | --- |
 | Energy reserves | 7½ minutes | 10 minutes |
 | Efficient sleep | 45 seconds | 30 seconds |
 
-After completing both second tiers, a dot can study **Infinite energy** and will never need sleep again. Each tier and Infinite energy take 7.5 seconds before school upgrades.
+After both second tiers, inspect the dot and choose one permanent rest path. **Endurance** grants 15 minutes of activity. **Restoration** shortens sleep to 15 seconds. **Shift Training** lets a spare peer cover research or prayer, or take over eligible mining, construction or patrol duties. Pick a replacement of the same role and equal or higher level, or leave selection automatic. Explicit assignments remain with their owners. Existing Infinite Energy benefits and unfinished classes survive migration.
 
 ### Ascension
 
-Open **Goals** at the top of the screen or **Temple → Ascension** to check your progress. The four requirements update as you play, including when you spend saved ingots. Train a worker, a scientist and a faith dot to level II. Research and install the Industrial specialization on a Science Hall. It keeps its basic projects. Research Processing speed, upgrade a Copper Processor and complete Mastery of Metallurgy. Have a level II worshipper lead the Rite of Awakening.
+Check **Goals** for progress. Finish any three of the following four trials.
 
-Once the upgrade, Mastery and Rite are complete, auto-spawn saves iron for Ascension. You can still spend it manually. Offer 20 iron and 10 copper ingots and choose once. The entire settlement carries over.
+- Train a worker, scientist and worshipper to level II.
+- Operate an Industrial Science Hall and an improved Copper Processor.
+- Complete three deliveries or civilian expeditions.
+- Research Mastery of Metallurgy.
 
-- **Keeper of Gates** lets you maintain a second one-way portal pair.
-- **Divine Scholar** adds a seat to every current and future school.
-- **Master Alchemist** lets an Iron Processor turn two copper ingots into a crystal of any researched color.
+Have a level II worshipper lead the Rite of Awakening. Auto-spawn now reserves the offering once the Rite and three trials are complete. Offer 20 iron and 10 copper and choose one gift. This closes the other two choices for the world.
+
+- **Keeper of Gates** maintains two pairs and can redirect an exit for free once per cycle.
+- **Divine Scholar** adds a seat to each school and enables an understudy to cover a specialist.
+- **Master Alchemist** can make researched crystals at an Iron Processor for two copper each. One order at a time can substitute ten iron per crystal.
 
 ## Awakening
+
+Open the Exchange, Reliquary and Crucible in any order after returning the blueprint. You can mix construction and expeditions. A restoration needs one worker, paid materials and a seated scientist. For an expedition, escort a convoy, defeat the local guardian or secure the Crucible with four soldiers. You can restore all three districts without recruiting a soldier.
+
+| District | Component | Material target per casting |
+| --- | --- | --- |
+| Exchange | Living Conduit | 8 iron, 4 Lime, 3 Ice |
+| Reliquary | Celestial Lens | 6 copper, 4 Purple, 2 Ice |
+| Crucible | Solar Assembly | 12 iron, 6 copper, 3 Orange |
+
+**Black Tides** are forecast before they disrupt gates, production, energy or transport for 60 seconds. Ward a forecast with two Ice and two copper, send a patrol or redirect work until it passes. Returning worlds from earlier revisions are sheltered until you start forecasts.
+
+Set up supply lines to maintain each recipe or choose **Stage materials** for a one-off delivery. Once all three districts are open, synchronize two of them. Allow one worker per press. Bring the two test pieces home and finish assembly within 120 seconds.
+
+## Convergence
+
+Choose a permanent doctrine. Once per cycle, **The Eternal Forge** spends two extra Ice at the strained press to speed it up, **The Great Passage** opens an express return, or **The Living Temple** puts God on a second assembly line at home for one mana per second. You can win without soldiers. Sending two soldiers to scout a route for 35 seconds doubles the next return speed there and protects that shipment from crosswinds.
+
+Each cycle uses two distinct districts while both pieces can fit. A normal press takes 40 seconds, a strained one takes 55. At 60 seconds a crosswind can slow a returning component. The Temple takes 30 seconds per part, so aim for the first by 60 seconds and the second by 90. A cycle Vow awards a star for finishing without divine aid. Spells and the Living Temple intervention break that Vow.
+
+A miss preserves installed parts and unspent supplies. Reheat an unfinished part with one Ice for a 15-second press. If a single press is needed to finish, send just one worker. Six sockets need two of each component and the last two accept any kind. Complete all eight to end the Black Tide, review the Chronicle and **Continue building**.
+
+## Advanced production and expeditions
 
 Train level III and IV dots. Research ice, then each shard color. Survey the deposits and construct separate processors.
 
@@ -157,7 +211,7 @@ Pondering continues even at full mana. A qualified worshipper leads advanced pro
 
 Specialize a Science Hall in military science and research **Military construction**. Build a Military Station, convert workers into recruits, then research **Military School** (486 points). The school costs 12 iron and 6 copper, needs a level II builder and starts with one seat. Research **Military classrooms** and **Accelerated instruction** at a Military Science Hall and install them locally to expand to two then four base seats and shorten classes by 30% then 60%. Divine Scholar adds one seat.
 
-Each doctrine unlocks a 15-second promotion and the next tier of 7.5-second specialist lessons. You can learn every course. Automatic enrollment favors promotions, then damage and health to qualify for the next promotion. It leaves the last available soldier on duty unless you explicitly bump them.
+Each doctrine unlocks a 15-second promotion and the next tier of 7.5-second specialist lessons. Tier I lessons are open to all soldiers of the right level. Select a specialty at Veteran to open its matching tiers II and III. Automatic enrollment favors promotions, then damage and health to qualify for the next promotion. It leaves the last available soldier on duty unless you explicitly bump them.
 
 | Level | Base health | Base damage | Requirements |
 | --- | ---: | ---: | --- |
@@ -231,7 +285,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Revision 6 adds the campaign, network and individual specializations. Before converting an older version 4 world, the archive keeps a copy labeled **Before the Great Work**. Save a checkpoint from the campaign panel to try another approach later. The last three checkpoints are retained separately. Retrying one creates a new slot. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -241,6 +295,7 @@ Use Node.js 24 and npm.
 npm ci
 npm test
 npm run build
+npm run standalone  # creates dist/Votive.html
 npm run dev
 ```
 
@@ -251,11 +306,15 @@ npx playwright install chromium webkit
 node tests/browser.mjs
 WEBKIT=1 node tests/browser.mjs
 node tests/buildSelection.mjs
+node tests/networkBrowser.mjs
+node tests/workBrowser.mjs
 node tests/assignmentBrowser.mjs
 WEBKIT=1 node tests/assignmentBrowser.mjs
 ```
 
 Set `CHROMIUM` for an existing Chromium executable or `URL` for a different server. Production output is the static `dist/` directory.
+
+See [campaign balance runs](docs/balance.md) for reproducible peaceful, expedition and automated route tests, timing measurements and how to export playable chapter saves. Set `VICTORY` to the full path of an exported victory save to exercise the finale in `tests/workBrowser.mjs`.
 
 The simulation advances at 20 ticks per second. Building and production values live in `src/data.ts`. Research branches and prerequisites live in `src/curriculum.ts`. The opening test plays three seeds using player commands, targeting the first copper ingot in 6½–9 minutes and Ascension in 23–36 minutes with two scientists. It continues the first-light world through all four Age II processing chains and a guardian victory. To export playable checkpoints into an existing directory, run the following command.
 

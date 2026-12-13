@@ -1,3 +1,7 @@
+import {initWork,validWork} from './campaign'
+import {validNetwork} from './network'
+import {validFitting} from './fittings'
+import {validCareer} from './careers'
 import { dist, type Entity, type World, type Cost, type Point, type Task } from './model'
 import { assignmentIssue } from './assignmentRules'
 import { matchesWorkerTask } from './assignmentPlanner'
@@ -15,7 +19,7 @@ import { isFieldCourse, fieldUnlock, fieldCosts, isMilitaryCourse, maxHealth, st
 import { pouchCapacity } from './outpost'
 import { price, validProjectQueues } from './projectQueue'
 import { spells } from './divine'
-import { storageCapacity, inputLimit, outputLimit } from './production'
+import { refreshPledges, storageCapacity, inputLimit, outputLimit } from './production'
 
 export type Snapshot = { format: 'votive'; version: 4; world: World; view: any }
 export const maxBytes = 32 * 1024 * 1024
@@ -82,7 +86,7 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
       (id(task.source) &&
         task.good !== undefined &&
         (task.kind === 'assist' || task.kind === 'unload') &&
-        w.entities[task.source]?.kind === 'building'),
+        (w.entities[task.source]?.kind === 'building' || (task.route && task === e.task && task.kind === 'unload'))),
     'pickup point',
   )
   switch (task.kind) {
@@ -97,7 +101,9 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
       break
     case 'assist':
     case 'unload':
-      requireValid(target?.kind === 'building', 'delivery or construction site')
+      // Network shipments may end at a district. validNetwork verifies the full route.
+      requireValid(target?.kind === 'building' || (task.route && task === e.task && task.kind === 'unload' &&
+        !!target && (target.kind === 'landmark' || target.type === 'N')), 'delivery or construction site')
       break
     case 'rekindle':
       requireValid(e.kind === 'god', 'return to temple')
@@ -119,7 +125,7 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
 function checkAssignment(w: World, d: Entity) {
   const a = d.assignment
   if (a === undefined) return
-  requireValid(w.revision === 5 && d.kind === 'dot' && !d.dead && !d.conversion &&
+  requireValid((w.revision ?? 0) >= 5 && d.kind === 'dot' && !d.dead && !d.conversion &&
     record(a) && natural(a.revision) && bounded(a.revision, 1, w.serial), 'assignment owner or revision')
   requireValid(!assignmentIssue(w, d, a, true), 'assignment actions')
   requireValid(!d.training?.post && !d.training?.task && d.training?.override === undefined &&
@@ -504,6 +510,9 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
 
 function checkDivine(w: World) {
   const f = w.factions.p
+  if (f.redirectedCycle !== undefined)
+    requireValid(f.gift === 'gates' && natural(f.redirectedCycle) && f.redirectedCycle <= (f.work?.cycleIndex ?? 0),
+      'gate redirection')
   requireValid(optionalFlag(f.autoIce), 'temple settings')
   requireValid(f.consecration === undefined || point(f.consecration), 'consecration site')
   if (f.cooldowns !== undefined)
@@ -668,7 +677,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 5)), 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 6)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -705,11 +714,21 @@ function checkWorld(w: World) {
   checkDisplaced(w)
   const reserved = new Set<string>()
   const ids = new Set<string>()
+  let substitution = false
   for (const [key, e] of Object.entries(w.entities)) {
     checkEntity(w, key, e, reserved)
+    requireValid(validCareer(w,e), 'career')
+    requireValid(validFitting(w,e), 'building specialization')
+    if (e.order?.substitute !== undefined) {
+      requireValid(!substitution && e.kind === 'building' && e.order.substitute === true && f.gift === 'alchemy' &&
+        e.order.good !== 'Cu' && f.levels[e.order.good.toLowerCase()], 'crystal substitution')
+      substitution = true
+    }
     ids.add(key)
   }
   requireValid(optionalFlag(f.faithPromptDone), 'prayer notification')
+  if ((w.revision ?? 0)<6 && w.revision!==1 && Array.isArray(f.schoolQueue))
+    f.schoolQueue=f.schoolQueue.filter(key=>!w.entities[key] || !!nextCourse(w,w.entities[key]))
   if (f.schoolQueue !== undefined)
     requireValid(
       Array.isArray(f.schoolQueue) &&
@@ -820,6 +839,13 @@ function checkWorld(w: World) {
   }
   // Assignments are optional. Earlier worlds retain every existing job.
   if (w.revision === 4) w.revision = 5
+  if (w.revision === 5) {
+    initWork(w,true)
+    w.revision = 6
+  }
+  requireValid(validWork(w),'Great Work')
+  requireValid(validNetwork(w),'network')
+  refreshPledges(w)
   checkHomes(w)
 }
 

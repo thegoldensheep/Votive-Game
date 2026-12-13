@@ -287,6 +287,7 @@ it('prefers levels, then relevant unlocked trades, preserving paused study until
   f.levels = { craft: 1, hauling: 1, mining: 1 }
   const miner = dot('worker', 98), junior = dot('worker', 10)
   miner.level = 2
+  miner.career = 'prospector'
   miner.task = { kind: 'mine', target: 'ore' }
   dot().task = { kind: 'hold', manual: true }
   const b = school('workerSchool')

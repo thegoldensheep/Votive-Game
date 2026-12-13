@@ -37,6 +37,7 @@ export function recordFocus(w: World, type: string, p: Record<string, any>) {
       key = 'site:' + b.id
       break
     }
+    case 'fit':
     case 'upgrade':
     case 'assist':
     case 'transmute':
@@ -128,7 +129,7 @@ export function godPriorities(w: World, sites: Entity[], plants: Entity[], start
   }
   const first = starter && !plants.some((b) => b.type === 'ironPlant') && sites.find((b) => b.type === 'ironPlant')
   const construction: Goal[] = sites.map((b) => {
-    const age = f.age === 1 && (
+    const age = f.age === 1 && !saving && (
       (['copperPlant', 'workerSchool'].includes(b.type) && !copper) ||
       (['hall', 'university'].includes(b.type) && !f.levels.mastery) ||
       (b.type === 'faithSchool' && !f.levels.rite)
@@ -189,9 +190,8 @@ export function godReason(w: World) {
   if (!own.some((b) => b.type === 'hall')) return 'Place a Science Hall to research copper'
   if (!f.levels.copper) return 'Waiting for Copper extraction research'
   if (!own.some((b) => b.type === 'copperPlant')) return 'Place a Copper Processor for Ascension'
-  if (!f.levels.mastery) return 'Waiting for Mastery of Metallurgy'
   if (!f.levels.rite) return 'Waiting for the Rite of Awakening'
-  if (!savingOffering(w)) return 'Upgrade a Copper Processor for Ascension'
+  if (!savingOffering(w)) return 'Complete any three Ascension trials in Goals'
   return stored(w, 'Fe') >= offering.Fe && stored(w, 'Cu') >= offering.Cu
     ? 'Choose your Ascension gift'
     : 'Waiting for the Ascension offering'

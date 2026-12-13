@@ -1,139 +1,18 @@
-import { writeFileSync } from 'node:fs'
-import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { command, createWorld, population, step } from '../src/sim'
-import { dist, live, type Entity } from '../src/model'
+import { live } from '../src/model'
 import { stored } from '../src/economy'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { chains, playOpening } from './playthrough'
 
 // No gifts, forged inventory, edited levels or accelerated simulation clocks.
 // The two scientists share projects, taking turns at the university.
 it.each(['first-light', 'candle', 'votive'])(
   'plays through Ascension on %s',
   (seed) => {
-    const w = createWorld({ seed })
-    const f = w.factions.p,
-      home = w.entities[f.temple]
-    const own = () => live(w, 'p')
-    const workers = () => own().filter((e) => e.kind === 'dot' && e.dotType === 'worker')
-    const deposit = (type: string) =>
-      live(w)
-        .filter((e) => e.kind === 'resource' && e.seen && e.type === type)
-        .sort((a, b) => dist(a, home) - dist(b, home))[0]
-    const order = (type: string, p: Record<string, unknown> = {}) =>
-      expect(command(w, type, p), type + ' ' + JSON.stringify(p) + ' at ' + w.tick / 20 + 's').toBe('')
-    function checkpoint(name: string) {
-      const folder = process.env.VOTIVE_EXPORT
-      if (!folder || seed !== 'first-light') return
-      const view = { camera: { x: 0, y: -45, z: 1.34 } }
-      writeFileSync(join(folder, name + '.json'), encodeSnapshot(w, view))
-    }
-    const milestones: Record<string, number> = {}
-    function until(label: string, reached: () => boolean, limit = 600) {
-      const deadline = w.tick + limit * 20
-      while (!reached() && w.tick < deadline) step(w, 5)
-      milestones[label] = w.tick / 20
-      if (!reached()) {
-        throw new Error(
-          label +
-            ' stalled ' +
-            JSON.stringify({
-              milestones,
-              f,
-              entities: own().map((e) => [
-                e.name,
-                e.status,
-                e.inv,
-                e.task,
-                e.level,
-                e.post,
-                e.project,
-                e.improvements,
-                e.training,
-              ]),
-            }),
-        )
-      }
-    }
-    function build(type: string, x: number, y: number) {
-      order('build', { type, x, y })
-      return own().find((e) => e.type === type && e.x === x && e.y === y)!
-    }
-    const assign = (dot: Entity, b: Entity) => order('assign', { actor: dot.id, target: b.id, confirm: true })
-    const iron = deposit('O'),
-      copper = deposit('C')
-    const plant = own().find((e) => e.type === 'ironPlant')!
-    expect(plant.built).toBe(false)
-    until('survey', () => iron.surveyed)
-    until('starter ore', () => plant.inv.O === 8)
-    until('plant', () => plant.built)
-    until('first worker', () => workers().length > 0)
-    const priest = workers()[0]
-    assign(priest, home)
-    order('ponder', { id: 'revelation' })
-    until('crew', () => workers().length >= 3)
-    const second = build('ironPlant', 42, -57)
-    until('second plant', () => second.built)
-    const hall = build('hall', -75, 35)
-    until('science hall', () => hall.built)
-    const [a, b] = workers()
-    assign(a, hall)
-    assign(b, hall)
-    const research = (id: string) => order('research', { id, target: hall.id })
-    research('copper')
-    const house = build('house', -53, -17)
-    build('storehouse', -9, 60)
-    until('copper research', () => !!f.levels.copper)
-    const cu = build('copperPlant', -96, -34)
-    research('education')
-    until('copper survey', () => copper.surveyed)
-    until('copper ingot', () => stored(w, 'Cu') > 0)
-    expect(house.built).toBe(true)
-    until('education', () => !!f.levels.education && population(w).dots >= 8)
-    research('university')
-    const school = build('workerSchool', -8, -70)
-    const [builder, secondPriest] = workers().filter((d) => d.rest === undefined)
-    // Queue priorities before construction finishes. All three schools enroll automatically.
-    const bump = (dot: Entity) => order('schoolQueue', { actor: dot.id, enabled: true })
-    bump(builder)
-    bump(priest)
-    bump(a)
-    assign(secondPriest, home)
-    until('two praying', () => !!secondPriest.seated && !!f.levels.revelation)
-    until('Revelation mana', () => f.charge >= 20 && !!priest.seated && !!secondPriest.seated)
-    order('cast', { id: 'revelation', x: -68, y: -153 })
-    const chapel = build('faithSchool', -68, -153)
-    until('worker school', () => school.built)
-    until('builder enrolled', () => builder.post === school.id)
-    until('faith school', () => chapel.built)
-    until('priest enrolled', () => priest.post === chapel.id)
-    until('university research', () => !!f.levels.university)
-    const university = build('university', 0, -133)
-    until('university', () => university.built)
-    until('first scientist enrolled', () => a.post === university.id)
-    until('priest II', () => priest.level === 2 && priest.post === home.id && !!priest.seated)
-    order('ponder', { id: 'rite' })
-    until('scientist II', () => a.level === 2 && a.post === hall.id && !!a.seated)
-    research('industrial')
-    until('second scientist enrolled', () => b.post === university.id)
-    until('industrial', () => !!f.levels.industrial && builder.level === 2)
-    order('upgrade', { target: hall.id, key: 'industrial' })
-    until('industrial hall', () => !!hall.branch)
-    research('speed')
-    until('speed', () => !!f.levels.speed)
-    order('upgrade', { target: cu.id, key: 'speed' })
-    research('mastery')
-    until(
-      'ready',
-      () =>
-        !!f.levels.mastery &&
-        !!f.levels.rite &&
-        !!cu.improvements?.speed &&
-        stored(w, 'Fe') >= 20 &&
-        stored(w, 'Cu') >= 10,
-    )
-    checkpoint('Votive-Ascension')
-    order('ascend', { gift: 'scholar', confirm: true })
+    const {
+      w, f, order, workers, deposit, until, build, assign, bump, research, checkpoint, milestones,
+      builder, priest, a, b, university, school, chapel,
+    } = playOpening(seed)
     expect(f.age).toBe(2)
     expect(decodeSnapshot(encodeSnapshot(w)).world.factions.p.gift).toBe('scholar')
     if (process.env.TIMINGS) console.log(seed, milestones)
@@ -163,12 +42,6 @@ it.each(['first-light', 'candle', 'votive'])(
     order('dedicate', { target: extra.id, good: 'Ice', confirm: true })
     until('class III', () => [a, b, builder, priest].every((d) => d.level >= 3))
     const military = build('hall', -155, -145)
-    const chains = [
-      ['ice', 'I', 'Ice', 65, 146],
-      ['orange', 'R', 'Orange', -181, -85],
-      ['purple', 'X', 'Purple', 155, -48],
-      ['lime', 'Z', 'Lime', -63, -211],
-    ] as const
     for (const [tech, raw, product, x, y] of chains) {
       const rock = deposit(raw)
       research(tech)

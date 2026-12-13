@@ -1,13 +1,15 @@
 import { buildings } from './data'
 import { travelUnit } from './gates'
-import { live, type Entity, type World } from './model'
+import { dist, live, type Entity, type World } from './model'
 
 export const conversionTicks = 15 * 20
 export const energySeconds = [300, 450, 600]
 export const sleepSeconds = [60, 45, 30]
-export const maxEnergy = (d: Entity) => energySeconds[d.energyRank ?? 0] * 20
-export const sleepTicks = (d: Entity) => sleepSeconds[d.sleepRank ?? 0] * 20
-export const unavailable = (d: Entity) => d.rest !== undefined || !!d.conversion
+export const maxEnergy = (d: Entity) => (d.restPath === 'endurance' ? 900 : energySeconds[d.energyRank ?? 0]) * 20
+export const sleepTicks = (d: Entity, w?: World) =>
+  (d.restPath === 'restoration' ? 15 : sleepSeconds[d.sleepRank ?? 0]) *
+  (w?.entities[d.home]?.fit === 'retreat' ? 10 : 20)
+export const unavailable = (d: Entity) => d.rest !== undefined || !!d.conversion || !!d.mission
 export const energyFraction = (d: Entity) => d.infinite ? 1 : (d.energy ?? maxEnergy(d)) / maxEnergy(d)
 
 function residences(own: Entity[]) {
@@ -46,16 +48,19 @@ export function assignHomes(w: World) {
 // A dot can arrive and start work in the same tick. Debit that tick only once.
 const active = new WeakSet<Entity>()
 export function useEnergy(d: Entity) {
-  if (d.kind === 'dot' && !d.infinite && !unavailable(d)) active.add(d)
+  if (d.kind === 'dot' && !d.infinite && d.rest === undefined && !d.conversion) active.add(d)
 }
 
 export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => void) {
-  for (const d of live(w, 'p')) {
+  const own = live(w, 'p')
+  let stops: Entity[] | undefined
+  for (const d of own) {
     if (d.kind !== 'dot' || d.infinite) continue
     if (d.rest === -1) {
-      const home = w.entities[d.home]
+      stops ??= own.filter((e) => e.built && e.fit === 'waystation')
+      const home = stops.reduce((near, e) => dist(e, d) - e.r < dist(near, d) - near.r ? e : near, w.entities[d.home])
       if (travelUnit(w, d, home, 55, home.r + d.r)) {
-        d.rest = sleepTicks(d)
+        d.rest = sleepTicks(d, w)
         d.status = 'Sleeping'
       }
     } else if (d.rest !== undefined) {

@@ -10,6 +10,7 @@ import { accepts, trimScientistQueue } from './projectQueue'
 
 export function assignmentAvailability(w: World, d: Entity): string {
   if (!d || d.kind !== 'dot' || d.dead || d.owner !== w.factions.p.id) return 'Choose one of your dots'
+  if (d.mission) return 'Wait for this dot to return from the district'
   if (d.conversion) return 'Wait for specialist training to finish'
   if (d.rest !== undefined) return 'Wait for this dot to finish resting'
   if (d.inBattle || d.deployed || d.patrol || d.returningHome || (d.post && w.entities[d.post]?.unitOrder))

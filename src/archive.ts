@@ -1,8 +1,13 @@
+import ascensionScenario from '../scenarios/Votive-Ascension.json?url'
+import districtScenario from '../scenarios/Votive-Districts.json?url'
+import convergenceScenario from '../scenarios/Votive-Convergence.json?url'
 import type { World } from './model'
 import { esc } from './ui'
 import { bytes, decodeSnapshot, encodeSnapshot, inspectSnapshot, maxBytes, playable } from './snapshot'
 
 export interface Summary {
+  original?: boolean
+  checkpoint?: string
   id: string
   name: string
   color: string
@@ -19,7 +24,7 @@ export interface Loaded {
   view: any
   readOnly: boolean
 }
-type Entry = { id: string; rev: number; time: number; manual: boolean; text: string; hash: number }
+type Entry = { id: string; rev: number; time: number; manual: boolean; checkpoint?: true; text: string; hash: number }
 type Session = {
   id: string
   head: number
@@ -61,6 +66,14 @@ function verify(entry: Entry) {
     throw new Error('Unreadable snapshot. Choose an earlier copy.')
   return inspectSnapshot(entry.text)
 }
+function checkpointTitle(w: World) {
+  const { age, work } = w.factions.p
+  if (work?.wonAt !== undefined) return 'The Great Work'
+  if (work?.synced) return 'Convergence · ' + work.installed.length + ' installed'
+  if (age === 2) return work?.cycle ? 'Synchronization' : 'Awakening'
+  return work?.blueprint ? 'First Light' : 'First Offering'
+}
+
 function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): Summary {
   const p = w.version === 4 ? w.factions.p : w
   return {
@@ -68,6 +81,9 @@ function summary(entry: Entry, w: ReturnType<typeof inspectSnapshot>['world']): 
     rev: entry.rev,
     time: entry.time,
     manual: entry.manual,
+    checkpoint: entry.checkpoint && w.version === 4 ? checkpointTitle(w) : undefined,
+    // Retain the original bytes of the last pre-Great Work snapshot even after rotation.
+    original: w.version === 4 && w.revision === 6 && (JSON.parse(entry.text).world.revision ?? 0) < 6,
     bytes: bytes(entry.text),
     name: p.name || w.seed,
     color: p.color,
@@ -213,10 +229,15 @@ function commit(state: Session, row: Entry) {
           tx.abort()
           return
         }
+        // Retrying a scenario should still be possible after normal saves rotate.
+        // Keep three bookmarks independently from the two manual and three auto slots.
         const previous = versions
-          .filter((v) => v.id === row.id && v.version === 4 && v.manual === row.manual)
+          .filter((v) => v.id === row.id && v.version === 4 && v.manual === row.manual &&
+            !!v.checkpoint === !!row.checkpoint)
           .sort((a, b) => b.rev - a.rev)
-        for (const old of previous.slice(row.manual ? 1 : 2)) {
+        const original = versions.find(v => v.id === row.id && v.original)
+        for (const old of previous.slice(row.manual && !row.checkpoint ? 1 : 2)) {
+          if (old === original) continue
           remove.push(old.rev)
           target.delete([row.id, old.rev])
         }
@@ -225,10 +246,10 @@ function commit(state: Session, row: Entry) {
   })
 }
 
-async function write(state: Session, world: World, view: any, manual: boolean) {
+async function write(state: Session, world: World, view: any, manual: boolean, checkpoint?: true) {
   // Capture now, never after an asynchronous frame or a wait for another save.
   const text = encodeSnapshot(world, view)
-  const row: Entry = { id: state.id, time: Date.now(), text, hash: checksum(text), manual, rev: 0 }
+  const row: Entry = { id: state.id, time: Date.now(), text, hash: checksum(text), manual, checkpoint, rev: 0 }
   const info = summary(row, world)
   const job = state.writes.then(async () => {
     if (!(await state.locked)) throw new Error(lockedMessage)
@@ -248,16 +269,22 @@ async function write(state: Session, world: World, view: any, manual: boolean) {
   )
   return job
 }
-export async function saveWorld(slot: string, world: World, view: any = {}, manual = false) {
+export async function saveWorld(
+  slot: string, world: World, view: any = {}, manual = false, { checkpoint }: { checkpoint?: true } = {},
+) {
   try {
     if (active?.id !== slot) throw new Error('Reopen this world to save it.')
-    const info = await write(active, world, view, manual)
+    const info = await write(active, world, view, manual || !!checkpoint, checkpoint)
     failure = ''
     return info
   } catch (e) {
     failure = 'Save failed. ' + message(e)
     throw new Error(failure)
   }
+}
+
+export function saveCheckpoint(slot: string, world: World, view: any = {}) {
+  return saveWorld(slot, world, view, true, { checkpoint: true })
 }
 
 async function fork(world: World, view: any): Promise<Loaded> {
@@ -346,6 +373,16 @@ export async function archiveAction(
       const { entry, data } = await getEntry(id, Number(rev))
       download(entry.text, data.world.tick)
     }
+    if (op === 'scenario') {
+      const [url, name] = id === 'gift' ? [ascensionScenario, 'Ascension']
+        : id === 'test' ? [districtScenario, 'Districts'] : [convergenceScenario, 'Convergence']
+      const sample = await fetch(url)
+      if (!sample.ok) throw new Error('This chapter could not be loaded. Try again when connected.')
+      const { world, view } = decodeSnapshot(await sample.text())
+      if (beforeSwitch && !(await beforeSwitch())) return
+      world.factions.p.name = name
+      return await fork(world, view)
+    }
     if (op === 'import') {
       const file = await pickFile()
       if (!file) return
@@ -372,22 +409,34 @@ function revision(s: Summary, older = false) {
     second: '2-digit',
   })
   const dest = s.id + ':' + s.rev
+  // An explicit revision always goes through archiveAction's fork path, even
+  // when the checkpoint is also the latest revision of the current world.
+  const open = !older ? `<button data-archive="load:${s.id}">Open</button>` : ''
+  const retry = s.checkpoint || older
+    ? `<button data-archive="load:${dest}">${s.checkpoint ? 'Retry checkpoint' : 'Restore copy'}</button>`
+    : ''
   const elapsed = Math.floor(s.tick / 1200) + 'm ' + Math.floor((s.tick % 1200) / 20) + 's'
   return `<div style="color:var(--muted,#a9b5c7);font-size:.89em;margin:6px 0;line-height:1.6">
-    ${s.manual ? 'Manual' : 'Auto'} · ${esc(stamp)} · ${formatSize(s.bytes)}<br>
+    ${s.original ? 'Before the Great Work' : s.checkpoint ? 'Checkpoint · ' + esc(s.checkpoint) : s.manual ? 'Manual' : 'Auto'} · ${esc(stamp)} · ${formatSize(s.bytes)}<br>
     ${elapsed} played · Tick ${s.tick}</div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-      ${s.version === 4 ? `<button data-archive="load:${older ? dest : s.id}">${older ? 'Restore copy' : 'Open'}</button>` : `<small>Version ${s.version}</small>`}
+      ${s.version === 4 ? open + retry : `<small>Version ${s.version}</small>`}
       <button data-archive="export:${dest}">Export</button>
     </div>`
 }
 function listWorlds(items: Summary[], activeSlot?: string) {
   return items
     .map((s) => {
-      const older = versions.filter((v) => v.id === s.id && v.rev !== s.rev)
+      const copies = versions.filter((v) => v.id === s.id && v.rev !== s.rev)
+      const checkpoints = copies.filter((v) => v.checkpoint)
+      const older = copies.filter((v) => !v.checkpoint)
       return `<section style="padding:16px 0;border-top:1px solid #344050;overflow-wrap:anywhere">
       <strong><span style="color:${s.color}">●</span> ${esc(s.name)}</strong>${s.id === activeSlot ? ' · Current' : ''}
       ${revision(s)}
+      ${checkpoints.length || s.checkpoint
+        ? '<p><small>The last three checkpoints are kept separately. Each retry creates a new world.</small></p>'
+        : ''}
+      ${checkpoints.map((v) => revision(v, true)).join('')}
       ${
         older.length
           ? `<details><summary style="cursor:pointer;line-height:44px">Earlier saves (${older.length})</summary>
@@ -413,5 +462,11 @@ export function archivePanel(activeSlot?: string) {
       <button data-archive="import">Import world</button><small>Creates a new slot</small>
     </div>
     <p><small>Saved in this browser. Export a copy to move devices.${quota ? '<br>' + quota : ''}</small></p>
+    <details id="scenarios" class="scenarios"><summary>Try a chapter</summary>
+      <p>These positions come from one uninterrupted settlement. Each opens a separate world.</p>
+      <div class="row"><button data-archive="scenario:gift">Ascension</button><small>Open Goals to choose your permanent gift.</small></div>
+      <div class="row"><button data-archive="scenario:test">Districts</button><small>Tune the supply network and synchronize two districts.</small></div>
+      <div class="row"><button data-archive="scenario:doctrine">Convergence</button><small>Choose a doctrine and finish the wonder with 25 supply lines.</small></div>
+    </details>
     ${list + older || '<p>No verified saves yet.</p>'}`
 }

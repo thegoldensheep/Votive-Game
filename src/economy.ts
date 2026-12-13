@@ -1,3 +1,5 @@
+import { cargoBonus, recordConstruction, workerRate } from './careers'
+import { awaitingCarrier, driveRoute, tickNetwork } from './network'
 import {
   buildings,
   divineWork,
@@ -65,7 +67,7 @@ const finite = (p: Point) =>
 export function capacity(w: World, u: Entity) {
   return isGod(u)
     ? divineWork.capacity
-    : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0)
+    : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0) + cargoBonus(u)
 }
 
 export type PlannedSite = Point & { type: string; r: number; name: string }
@@ -333,7 +335,7 @@ function dock(w: World, u: Entity, b: Entity, starter = false) {
 
 function workRate(w: World, u: Entity, course: 'mining' | 'craft') {
   if (isGod(u)) return course === 'craft' ? divineWork.constructionRate : divineWork.miningRate
-  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1)
+  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1) * workerRate(w, u, course)
 }
 
 const opening = (w: World, u: Entity) =>
@@ -502,6 +504,7 @@ function driveAssignment(w: World, u: Entity, t: Task) {
 
 function drive(w: World, u: Entity, t: Task) {
   if (u.assignment) return driveAssignment(w, u, t)
+  if (t.route) return driveRoute(w, u, t, capacity(w, u), dock)
   const target = w.entities[t.target ?? '']
   switch (t.kind) {
     case 'rekindle': {
@@ -577,6 +580,7 @@ export function tickEconomy(w: World) {
           claims.reserve(u)
         }
       }
+      tickNetwork(w, carriers, claims)
       if (carriers.some((u) => !isGod(u) && !u.assignment && !u.task)) {
         const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
         for (const u of carriers) {
@@ -658,6 +662,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     b.status = 'Under construction'
     const duration = siteTime(b)
     if (!isGod(u)) u.lastTrade = 'craft'
+    recordConstruction(w, u, b)
     b.work += seconds * workRate(w, u, 'craft')
     if (b.work < duration - 1e-9) return
     b.work = duration
@@ -822,17 +827,18 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   }
   // Auto-spawn draws directly from plant output. Leave its ingots in
   // place rather than paying two transfer fees just to move them home.
-  moveToStorage(u, places, (b, g) =>
+  moveToStorage(w, u, places, (b, g) =>
     (needBirth && isPlant(b) && g === 'Fe' && (b.inv.Fe ?? 0) <= spawnIron) || booked(b, g))
 }
 
-function moveToStorage(u: Entity, places: Entity[], booked: (source: Entity, good: Good) => boolean) {
+function moveToStorage(w: World, u: Entity, places: Entity[], booked: (source: Entity, good: Good) => boolean) {
   // A pending dedication accepts only its chosen item. Other goods remain
   // in place until workers can move them into compatible storage.
   for (const from of places) {
     if (!from.pending && !isPlant(from)) continue
     for (const g of contents(from.inv)) {
       if (!available(from, g) || from.pending === g || booked(from, g)) continue
+      if (isPlant(from) && awaitingCarrier(w, from, g)) continue
       const to = destinationFor(places, from, g, true)
       if (to) {
         assign(u, { kind: 'unload', target: to.id, source: from.id, good: g }, 'Fetching ' + goods[g])
@@ -939,7 +945,7 @@ function plan(
     u.status = 'Waiting for storage space'
     return
   }
-  if (moveToStorage(u, places, booked)) return
+  if (moveToStorage(w, u, places, booked)) return
 
   let best: Entity | undefined
   let score = Infinity

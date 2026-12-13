@@ -1,0 +1,198 @@
+.horizon {
+  position: absolute;
+  top: calc(var(--top) + var(--bar) + 8px);
+  right: var(--right);
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  max-width: calc(100% - var(--left) - var(--right));
+  padding-inline: 4px;
+}
+.horizon button,
+.work-tabs button {
+  background: transparent;
+  border: 0;
+  padding: 6px 10px;
+  font-size: 0.88rem;
+}
+.horizon .act {
+  color: var(--gold);
+}
+.horizon .act span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.work-tabs {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 0 0 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.work-tabs .selected {
+  color: var(--gold);
+  border-bottom: 2px solid var(--gold);
+  border-radius: 0;
+}
+.work-tabs button:last-child {
+  margin-left: auto;
+  color: var(--tone);
+}
+.horizon button:hover,
+.work-tabs button:hover {
+  background: #24354a;
+}
+.dock:is([data-panel='work'], [data-panel='branches']) .sheet-content {
+  max-width: 78rem;
+}
+.work-hero {
+  display: flex;
+  gap: 18px;
+  align-items: center;
+  background: radial-gradient(ellipse at left, #283444, #101c2b 65%);
+  border: 1px solid #46516a;
+  padding: 12px 18px;
+  border-radius: 12px;
+  margin: 0 0 12px;
+}
+.work-hero .orrery {
+  width: 84px;
+  color: var(--gold);
+  flex: none;
+}
+.work-hero > div:last-child {
+  margin-left: auto;
+  text-align: right;
+}
+.work-hero h3 {
+  font-size: 1.32rem;
+  margin: 4px 0;
+  color: var(--gold);
+  text-transform: none;
+  letter-spacing: 0;
+}
+.work-hero p {
+  margin: 0;
+}
+.work-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 12px;
+  margin: 10px 0 18px;
+}
+.work-card,
+.tide {
+  padding: 14px;
+  border: 1px solid #34455a;
+  background: #111e2d;
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.work-card button,
+.tide button {
+  margin: 6px 5px 0 0;
+}
+.work-card h4 {
+  margin: 0 0 5px;
+}
+.work-card.district {
+  border-top: 2px solid var(--hue);
+}
+.work-card.district h4 {
+  color: var(--hue);
+}
+.work-card progress {
+  accent-color: var(--tone);
+  width: 100%;
+}
+.bill {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin: 8px 0;
+}
+.bill span {
+  font-size: 0.84rem;
+  color: var(--hue);
+}
+.tide {
+  padding: 8px 14px;
+  color: #ffd7ab;
+  border-color: #795943;
+  background: #281e1b;
+}
+.tide summary {
+  cursor: pointer;
+  padding-block: 5px;
+}
+@media (max-width: 1079px) {
+  #app:has(.horizon) .objective {
+    max-width: calc(100% - 285px);
+  }
+  .horizon button {
+    padding-inline: 7px;
+  }
+}
+@media (max-width: 720px) {
+  .horizon {
+    top: calc(var(--top) + var(--bar) + 61px);
+  }
+  #app:has(.horizon) .objective {
+    max-width: 100%;
+  }
+  .work-hero {
+    padding: 8px;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .work-hero .orrery {
+    width: 56px;
+  }
+  .work-hero > div:nth-child(2) {
+    flex: 1;
+    min-width: 9rem;
+  }
+  .work-hero > div:last-child {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .work-tabs button {
+    font-size: 0.83rem;
+    padding-inline: 5px;
+  }
+}
+.scenarios {
+  margin: 12px 0;
+  border-top: 1px solid var(--rule);
+}
+.scenarios summary {
+  cursor: pointer;
+  padding: 12px 0;
+  color: var(--gold);
+}
+.edition {
+  font:
+    500 0.82rem 'Space Grotesk Variable',
+    sans-serif;
+  color: var(--gold);
+  letter-spacing: 0.34em;
+  text-align: center;
+  margin: -0.5rem 0 0.6rem;
+}
+@media (max-height: 560px) {
+  .edition {
+    display: none;
+  }
+}
+@media (min-height: 561px) {
+  .intro h1 {
+    margin-bottom: 0.32em;
+  }
+  .edition {
+    margin-bottom: 2.5rem;
+  }
+}

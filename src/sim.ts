@@ -1,3 +1,8 @@
+import { refreshPledges } from './production'
+import { initWork, cmdWork, tickWork } from './campaign'
+import { cmdCareer, tickCareers } from './careers'
+import { cmdFitting } from './fittings'
+import { cmdNetwork } from './network'
 import { cmdAssignment } from './assignments'
 import { log, spawn, type World } from './model'
 import { buildings, spawnIron, spawnMana } from './data'
@@ -28,7 +33,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 5,
+    revision: 6,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -76,6 +81,7 @@ export function createWorld(o: Options = {}): World {
     angle: -0.51,
   })
   populate(w)
+  initWork(w)
   discover(w)
   // This site fits between the temple and the starter deposit across all seed jitter.
   const error = cmdEconomy(w, w.factions.p, 'build', { type: 'ironPlant', x: 57, y: 13 })
@@ -116,6 +122,19 @@ function birth(w: World, automatic = false): string {
 export function command(w: World, type: string, p: Record<string, any> = {}, faction = 'p'): string {
   if (faction !== 'p' || !p || typeof p !== 'object') return 'Invalid order'
   const f = w.factions.p
+  if (type === 'work') {
+    const issue = cmdWork(w, p)
+    if (!issue) refreshPledges(w)
+    return issue
+  }
+  if (typeof p.actor === 'string' && w.entities[p.actor]?.mission && type !== 'rename')
+    return 'Finish or recall this district order first'
+  if (
+    type === 'challenge' &&
+    f.work?.jobs.some((j) => j.site === 'reliquary') &&
+    p.target === f.work.sites.reliquary.id
+  )
+    return 'Finish the Reliquary order first'
   if (type === 'deleteBuilding') return deleteBuilding(w, p.target, p.confirm)
   if (type === 'birth' || type === 'autoSpawn') {
     if ((p.target !== undefined && p.target !== f.god) || (p.actor !== undefined && p.actor !== f.god))
@@ -142,6 +161,9 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     return ''
   }
   const error =
+    cmdCareer(w, type, p) ??
+    cmdFitting(w, type, p) ??
+    cmdNetwork(w, type, p) ??
     cmdAssignment(w, type, p) ??
     cmdFaithPrompt(w, type, p) ??
     cmdOutpost(w, type, p) ??
@@ -150,6 +172,8 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     cmdEconomy(w, f, type, p) ??
     'Unknown order'
   if (!error) {
+    if (type === 'networkKeep') refreshPledges(w)
+    if (type === 'cast' && f.work?.cycle) f.work.cycle.usedGod = true
     recordFocus(w, type, p)
     if (type === 'release' || type === 'assign' || type === 'faithPrompt') restoreDisplaced(w)
   }
@@ -159,9 +183,11 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
 export function step(w: World, ticks = 1) {
   for (let i = 0; i < ticks; i++) {
     w.tick++
+    tickCareers(w)
     tickProgression(w)
     tickOutposts(w)
     tickDivine(w)
+    tickWork(w)
     tickEconomy(w)
     tickEnergy(w, leaveEncounter)
     restoreDisplaced(w)

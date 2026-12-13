@@ -1,3 +1,5 @@
+import {careerPanel} from './careers'
+import {fittingPanel} from './fittings'
 import { assignmentAvailability } from './assignments'
 import { actionLabel } from './assignmentSuggestions'
 import { maxEnergy, sleepTicks, unavailable } from './energy'
@@ -98,7 +100,7 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
     case 'specialize':
       return improvements(w, b, candidate)
     case 'batch':
-      return batch(b, candidate as Good)
+      return batch(w, b, candidate as Good)
     case 'enroll':
     case 'courses':
       return enrollment(w, b, candidate, seat)
@@ -189,7 +191,7 @@ function unit(w: World, e: Entity) {
     ${waiting?.jobs.some((job) => job.dot === e.id) ? '<small class="warn">Priority for a replacement post</small>' : ''}
     ${waiting?.classes.includes(e.id) ? '<small class="warn">Priority to resume class</small>' : ''}
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
-    ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e) / 20}s</small>
+    ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e,w) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${god ? '' : assignmentControls(w, e)}
     ${divineControls(w, e)}
@@ -323,7 +325,7 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     return (
       header +
       `<div class="card"><h4>${icon(roles[role])} ${esc(dotName(w, dot))} → ${title(role)}</h4>
-      <p>${convert ? 'This permanently replaces the worker’s level and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
+      <p>${convert ? 'This permanently replaces the worker’s level, specialization and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
       ${dot.assignment ? `<p class="warn" role="alert"><strong>This dot has an active assignment.</strong>
         Converting ${esc(dotName(w, dot))} permanently deletes the assignment and all ${dot.assignment.actions.length} assigned actions.</p>` : ''}
       <div class="row">${btn(dot.assignment ? 'Keep assignment' : 'Cancel', 'prev')}
@@ -348,10 +350,10 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
 }
 
 export function inspect(w: World, e: Entity, actor: Entity) {
-  if (e.kind === 'resource') return deposit(w, e, actor)
-  if (e.kind === 'god' || e.kind === 'dot') return unit(w, e)
+  if (e.kind === 'resource') return deposit(w, e, actor) + (e.type==='N'?nav('The Crucible','work'):'')
+  if (e.kind === 'god' || e.kind === 'dot') return unit(w, e)+(e.kind==='dot'?careerPanel(w,e):'')
   if (e.kind === 'landmark')
-    return `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}`
+    return nav('The Great Work','work') + `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}`
   const deletion = e.type === 'temple' || e.owner !== 'p' || e.dead ? '' :
     '<hr>' + btn('Delete Building', 'panel', { panel: 'demolish', id: e.id }, 'danger')
   if (!e.built) return construction(w, e, actor) + (schools[e.type] ? schoolSwitch(e) : '') + deletion
@@ -363,7 +365,7 @@ export function inspect(w: World, e: Entity, actor: Entity) {
     body = `<h3>${e.upgraded ? 12 : 6} beds</h3><div class="row">${roster(w).filter((d) => d.home === e.id).map((d) => dotDetails(w, d)).join('')}</div>
       ${locate(e)}${improvements(w, e)}`
   else body = institution(w, e)
-  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + body + deletion
+  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + (e.type==='temple'?nav('The Great Work','work'):'') + body + fittingPanel(w,e) + (e.type==='storehouse'?nav('Supply network','network'):'') + deletion
 }
 export function people(w: World) {
   const all = roster(w)

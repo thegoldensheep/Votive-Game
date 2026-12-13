@@ -1,3 +1,4 @@
+import { understudies } from './careers'
 import type { DotType, Entity, World } from './model'
 import { numerals, schools } from './data'
 import { faith, science } from './curriculum'
@@ -155,9 +156,11 @@ function choose(w: World, own: Entity[], school: Entity, project: Project, spare
       return { dot, course, reason: 'Bumped in school queue' }
   }
   const needs = new Map<DotType, ReturnType<typeof assess>>()
+  const covering = understudies(w, own)
   const candidates = []
   for (const dot of own) {
     if (dot.kind !== 'dot' || dot.training || !canEnroll(dot)) continue
+    if (covering.some((relief) => relief.id === dot.id)) continue
     if (spare && (dot.dotType === 'faith' || queue.includes(dot.id))) continue
     if (!spare && dot.dotType !== role) continue
     const course = spare ? nextEnergyCourse(w.factions.p, dot) :

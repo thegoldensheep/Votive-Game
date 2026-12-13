@@ -1,3 +1,4 @@
+import {editNetwork} from './networkUI'
 import './style.css'
 import './hud.css'
 import morphdom from 'morphdom'
@@ -24,6 +25,7 @@ import {
   archiveAction,
   newSlot,
   saveWorld,
+  saveCheckpoint,
   loadWorld,
   releaseWorld,
   exportWorld,
@@ -230,11 +232,11 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
   panel(readOnly ? 'saves' : resume ? 'resume' : '')
   if (!resume) void save()
 }
-async function save(manual = false) {
+async function save(manual = false, checkpoint=false) {
   const { w, v } = s
   if (!w || s.readOnly) return false
   try {
-    const result = await saveWorld(
+    const result = await (checkpoint ? saveCheckpoint : saveWorld)(
       s.slot,
       w,
       {
@@ -247,7 +249,8 @@ async function save(manual = false) {
       },
       manual,
     )
-    if (manual) notify('Saved · ' + Math.ceil(result.bytes / 1024) + ' KB')
+    if(checkpoint) notify('Checkpoint saved · Retry in Saved Worlds')
+    else if (manual) notify('Saved · ' + Math.ceil(result.bytes / 1024) + ' KB')
     return true
   } catch (err) {
     notify(String(err))
@@ -300,7 +303,7 @@ function action(type: string, p: any = {}) {
     }
     if (
       [
-        'birth',
+        'birth', 'work','fit','career','shiftMate','networkKeep','networkRoute','networkChange','networkRemove',
         'assign',
         'setAssignment',
         'clearAssignment',
@@ -348,7 +351,7 @@ function commit() {
   if (a.params.spell) {
     const issue = canCast(w, a.params.spell, spellParams(a))
     if (issue) return notify(issue)
-    if (a.params.spell === 'gate' && !a.from) {
+    if (a.params.spell === 'gate' && a.params.redirect === undefined && !a.from) {
       a.from = { ...a.pos }
       update()
       return
@@ -461,6 +464,26 @@ async function handle(a: string, p: any = {}) {
     f = w?.factions.p
   if (s.assignment) return editAssignment(a, p)
   switch (a) {
+    case 'continueBuilding':
+      panel()
+      if(!s.speed&&!s.readOnly) await handle('resume')
+      break
+    case 'checkpoint':
+      await save(false,true)
+      break
+    case 'networkEdit':
+      if (w) editNetwork(w,p)
+      break
+    case 'overlay':
+      v.networkOverlay=!v.networkOverlay
+      if(v.networkOverlay)panel()
+      break
+    case 'career':
+      if(confirm('Choose this specialization permanently? The other paths in this group will be locked.')) action(a,{...p,confirm:true})
+      break
+    case 'work':
+      if(p.op!=='doctrine'||confirm('Choose this final doctrine permanently? The other two will be locked for this world.')) action(a,p)
+      break
     case 'assignment':
     case 'viewAssignment': {
       if (!w || s.readOnly) return
@@ -1096,6 +1119,16 @@ window.addEventListener('pagehide', () => {
 
 function advance(w: World) {
   step(w)
+  if (w.factions.p.work?.wonAt === w.tick) {
+    focusAt(w.entities[w.factions.p.temple])
+    s.v.camera.z = Math.min(s.v.camera.z,Math.max(.65,Math.min(W,H)/490))
+    void save(true)
+  }
+  if (w.factions.p.work?.wonAt === w.tick - 80) {
+    s.speed=0
+    acc=0
+    panel('work')
+  }
   if (w.tick >= autoAt) {
     autoAt = w.tick + 600
     void save()

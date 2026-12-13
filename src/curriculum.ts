@@ -86,7 +86,7 @@ function military(
 export const science: Record<string, Subject> = {
   copper: extraction('copper', 1),
   education: basic('Worker education', 'Build Worker Training Schools.', 180, 1),
-  university: basic('University charter', 'Build Scientist Universities.', 180, 1, 'copper'),
+  university: basic('University charter', 'Build Scientist Universities and unlock Logistics Halls.', 180, 1, 'copper'),
   science: methods(
     'Scientific methods',
     (i) => scienceRates[i] + ' research points/s per scientist.',
@@ -108,7 +108,7 @@ export const science: Record<string, Subject> = {
   orange: extraction('orange', 3, ['ice']),
   purple: extraction('purple', 3, ['ice']),
   lime: extraction('lime', 3, ['ice']),
-  speed: industrial('Processing speed', (i) => 'Upgrade processing cycles to ' + [8, 6, 4][i] + ' seconds.'),
+  speed: industrial('Processing speed', (i) => i === 2 ? 'Unlock Overdrive. A fitted plant uses 4 raw units every 4 seconds.' : 'Upgrade processing cycles to 6 seconds.'),
   mastery: {
     ...industrial('Mastery of Metallurgy', 'Complete the industrial milestone for Awakening.', 1),
     requires: ['speed'],
@@ -116,26 +116,28 @@ export const science: Record<string, Subject> = {
   },
   yield: industrial(
     'Extraction efficiency',
-    (i) => 'Upgrade plants to consume ' + (4 - i) + ' raw units per product.',
+    (i) => i === 2 ? 'Unlock Precision. A fitted plant uses 2 raw units every 8 seconds.' : 'Upgrade plants to consume 3 raw units per product.',
   ),
   transmute: industrial(
     'Transmutation',
-    (i) => 'Convert ' + (5 - i) + ' iron ingots to one copper ingot at an Iron Processor.',
+    (i) => i === 2 ? 'Unlock Catalytic. Convert 3 iron to copper or 4 copper to a researched crystal.'
+      : i === 3 ? 'Convert 2 iron to copper at a Catalytic Iron Processor.'
+      : 'Convert 4 iron ingots to one copper ingot at an Iron Processor.',
     3,
   ),
-  houses: industrial('Larger houses', 'Upgrade a house from 6 to 12 beds.', 1),
+  houses: industrial('Larger houses', 'Choose twelve beds in a Tenement or six beds with shorter sleep in a Retreat.', 1),
   storage: industrial(
     'Storehouse capacity',
-    (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated.',
+    (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated.' + (i === 1 ? ' Unlock Vault, Exchange Depot and Waystation.' : ''),
     3,
   ),
   schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School or Scientist University to ' + 2 ** i + ' base seats.'),
   tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + tuition[i] + '%.'),
-  craft: industrial('Masonry', 'Offer a permanent +25% construction course at Worker Training Schools.', 1),
-  mining: industrial('Prospecting', 'Offer a permanent +25% mining course at Worker Training Schools.', 1),
+  craft: industrial('Masonry', 'Offer Artisans and Engineers a +25% construction course at Worker Training Schools.', 1),
+  mining: industrial('Prospecting', 'Offer Prospectors a +25% mining course at Worker Training Schools.', 1),
   hauling: industrial(
     'Portage',
-    'Offer a permanent +2 carrying capacity course at Worker Training Schools.',
+    'Offer Porters a +2 carrying capacity course at Worker Training Schools.',
     1,
   ),
   efficiency: methods('Worker efficiency', (i) => workRates[i] + '× mining and construction speed.'),
@@ -227,8 +229,8 @@ export const faith: Record<string, Subject> = {
   faithEnergy: teaching('Energy Reserves', (i) => [450, 600][i - 1] + 's of activity', true),
   faithSleep: teaching('Efficient Sleep', (i) => [45, 30][i - 1] + 's of sleep', true),
   faithInfinite: {
-    name: 'Infinite Energy',
-    description: 'Teach faith dots to work without sleep after mastering both energy classes.',
+    name: 'Advanced Rest',
+    description: 'Choose a permanent rest path on each faith dot after completing both energy classes.',
     branch: 'faith',
     requires: ['revelation'],
     costs: [studyCost(1440)],

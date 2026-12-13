@@ -1,3 +1,6 @@
+import {savingOffering} from './ascension'
+import {workPanel, horizon, branchPanel, ledger, workTabs} from './workUI'
+import {networkPanel} from './networkUI'
 import { assignmentPanel, type AssignmentEditor } from './assignmentUI'
 import { dotName } from './military'
 import { eventGroups } from './notices'
@@ -40,7 +43,7 @@ export function titleScreen() {
     `<button ${attr(a, p)} class="launch ${primary ? 'primary' : ''}">${icon(i, 20)}${name}${primary ? icon('ArrowRight', 19) : ''}</button>`
   return `<div id="start">
  <div class="tools">${ib('Volume2', 'Audio', 'panel', { panel: 'audio' })}${ib('Settings', 'Settings', 'panel', { panel: 'settings' })}</div>
- <div class="intro"><div class="mark">${medallion}</div><h1>VOTIVE</h1>
+ <div class="intro"><div class="mark">${medallion}</div><h1>VOTIVE</h1><div class="edition">THE GREAT WORK</div>
  ${latest ? main('Play', 'Continue', 'continue', {}, true) : ''}
  ${main('Plus', 'New Universe', 'panel', { panel: 'new' }, !latest)}
  ${main('Archive', 'Saved Worlds', 'panel', { panel: 'saves' })}</div>
@@ -122,6 +125,7 @@ export function chronicle(w: World) {
 }
 
 export interface View {
+  networkOverlay?: boolean
   panel: string
   selected: string
   actor: string
@@ -153,7 +157,7 @@ export interface Session {
   speed: number
   assignment?: AssignmentEditor
   aim?: {
-    params: { type: string; spell?: string; actor?: string; multiple?: boolean }
+    params: { type: string; redirect?: number; spell?: string; actor?: string; multiple?: boolean }
     pos: Point
     placed?: boolean
     from?: Point
@@ -179,11 +183,15 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Specialists work at one compatible post. Station orders still apply to the whole unit. Assigned dots skip school and keep their class progress. Choose <strong>Edit</strong> to change their duties or <strong>Clear</strong> to restore normal work and school eligibility. Converting a worker deletes its assignment.</p>
 <h3>Work and rest</h3>
 <p>New specialists train for 15 seconds at their posts. Each school level takes 15 seconds and other classes take 7.5 seconds before discounts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
-<p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks to qualify for Infinite Energy.</p>
+<p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks and select an advanced rest specialization.</p>
 <h3>Temple teachings</h3>
 <p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Ponder each teaching, then enroll individual faith dots to learn it.</p>
 <p>Queue up to three upgrades behind each active installation, Temple teaching, Main, Junior or individual research project. Queue higher tiers in order. A blocked item holds its place until the requirements shown in the panel are met. Paid projects spend stored crystals once per tier when they start.</p>
 <p>After 15 game seconds without work, seated scientists and worshippers start the cheapest eligible project. If your project stalls, they work on another until they can resume it. Background choices never spend crystals. Pause projects at a hall or pause pondering at the Temple to keep your selection on hold.</p>
+<h3>The Great Work</h3>
+<p>At three dots, choose between offering four iron and sending two workers to survey the ruin. Follow the orbit symbol or open Menu → The Great Work. Complete three of four trials, ponder the Rite and offer 20 iron and 10 copper to ascend. Every gift is permanent.</p>
+<p>In Awakening connect the three landmarks through construction or expeditions. Stage the named components at each district, then test two together. In Convergence choose a final doctrine. Install eight components with at least two of each kind. Reheat a missed component with one Ice. After victory, resume your world to keep building.</p>
+<p>Set stock targets in Supply network. Your free workers run the lines. In Specializations, choose permanent local paths for workers at level II and specialists at III. You can mix branches across buildings or dots.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
 <p>Any worker can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
@@ -206,6 +214,9 @@ const titles: Record<string, string> = {
   challenge: 'Guardian challenge',
   ice: 'Temple reserves',
   ages: 'Ascension',
+  work: 'The Great Work',
+  network: 'Supply network',
+  branches: 'Specializations',
   new: 'New Universe',
   guide: 'How to play',
   settings: 'Settings',
@@ -228,7 +239,7 @@ const titles: Record<string, string> = {
 }
 function content(s: Session): string {
   const { v, pref, o } = s
-  const w = s.w && !s.speed && v.plans?.length && ['inspect', 'ponder', 'research'].includes(v.panel)
+  const w = s.w && !s.speed && v.plans?.length && ['inspect', 'ponder', 'research', 'work', 'branches', 'network'].includes(v.panel)
     ? previewUpgrades(s.w, v.plans) : s.w
   switch (v.panel) {
     case 'new':
@@ -247,6 +258,12 @@ function content(s: Session): string {
     e = w.entities[v.selected],
     home = w.entities[f.temple]
   switch (v.panel) {
+    case 'work':
+      return workPanel(w,!!v.networkOverlay)
+    case 'network':
+      return workTabs('network',!!v.networkOverlay)+networkPanel(w,s.w)
+    case 'branches':
+      return workTabs('branches',!!v.networkOverlay)+branchPanel(w)
     case 'ages':
       return agePanel(w)
     case 'spells':
@@ -308,10 +325,10 @@ function content(s: Session): string {
     case 'resume':
       return `<h3>${esc(f.name)} · ${clock(w.tick)}</h3><p>${esc(eventGroups(w.events)[0]?.text || 'Your temple awaits.')}</p>${action('Play', 'Resume', 'resume', {}, 'primary')}`
     case 'history':
-      return chronicle(w)
+      return workTabs('history', !!v.networkOverlay) + ledger(w) + chronicle(w)
     case 'menu':
       return `<div class="between"><strong>${esc(f.name)} · ${clock(w.tick)}</strong>${btn('Seed ' + w.seed, 'copy')}</div>
-      <div class="grid">${go('Home', 'Buildings', 'buildings')}${go('ScrollText', 'Chronicle', 'history')}${go('Star', f.age === 1 ? 'Ascension' : 'Age II', 'ages')}${go('Sparkles', 'Spellbook', 'spells')}${go('BookOpen', 'How to play', 'guide')}${go('Settings', 'Settings', 'settings')}
+      <div class="grid">${go('Orbit','The Great Work','work')}${go('Layers','Supply network','network')}${go('Hexagon','Specializations','branches')}${go('Home', 'Buildings', 'buildings')}${go('ScrollText', 'Chronicle', 'history')}${go('Star', f.age === 1 ? 'Ascension' : f.work?.synced?'Convergence':'Age II', 'ages')}${go('Sparkles', 'Spellbook', 'spells')}${go('BookOpen', 'How to play', 'guide')}${go('Settings', 'Settings', 'settings')}
       ${btn(v.hints ? 'Hide hints' : 'Show hints', 'hints')}${btn('Save now', 'save', {}, '', s.readOnly)}${go('Archive', 'Saved Worlds', 'saves')}${btn('Export', 'export')}${btn('Exit to title', 'exit')}</div>`
     default:
       return inspectorPanel(w, v.panel, v.selected, v.candidate, v.seat) || ''
@@ -370,7 +387,7 @@ function hint(w: World) {
     return build('Build a Copper Processor', 'copperPlant')
   if (!own.some((b) => b.type === 'storehouse'))
     return build('Expand storage with a storehouse', 'storehouse')
-  if (f.age === 1 && f.levels.mastery && f.levels.rite) return go('Star', 'Check Ascension offering', 'ages')
+  if (savingOffering(w)) return go('Star', 'Check Ascension offering', 'ages')
   for (const track of ['research', 'ponder'] as const) {
     const project = projects(w, track).find((x) => x.active)
     if (project)
@@ -397,7 +414,7 @@ function prayerOffer(w: World, v: View) {
     <div role="status">
       <h3 id="prayer-title">${icon('Droplet', 17)}God is out of mana</h3>
       Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
-      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training. Energy upgrades carry over. Training takes 15s at the temple.</small>' : ''}
+      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training and trade specialization. Energy upgrades carry over. Training takes 15s at the temple.</small>' : ''}
     </div>
     <div class="row">
       ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert }, 'primary')}
@@ -456,7 +473,7 @@ function hud(s: Session) {
   const mana = Math.floor(f.charge),
     cap = manaCap(f),
     { generated, work, gates, net: rate } = manaFlow(w)
-  const age = f.age === 1 ? 'I' : 'II'
+  const age = f.age === 1 ? 'I' : f.work?.synced?'III':'II'
   const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
   const hintAction = !v.panel && !offer && v.hints ? hint(w) : ''
   const top = `<header class="glass${s.pref.motion ? ' still' : ''}">
@@ -475,7 +492,7 @@ function hud(s: Session) {
   if (v.panel) return top
   return (
     top +
-    offer +
+    (offer || horizon(w,!!v.networkOverlay)) +
     `<div class="orders glass">
     <div class="strip unit">${unitControls(w, unit, spawn)}</div>
     <div class="zoom strip">${ib('Plus', 'Zoom in', 'zoom', { by: 1.3 })}${ib('Minus', 'Zoom out', 'zoom', { by: 1 / 1.3 })}${ib('Focus', 'Focus', 'panel', { panel: 'focus' })}</div>

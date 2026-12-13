@@ -111,10 +111,14 @@ it('keeps earned energy upgrades and requires the next teaching for faith studen
   d.training!.progress = trainingTicks(d, 'energy') - 12
   step(w)
   expect(d.energyRank).toBe(2)
-  expect(courseIssue(f, d, 'infinite')).toMatch(/Ponder/)
+  const choose = () => command(w, 'career', { actor:d.id, path:'endurance', confirm:true })
+  expect(choose()).toMatch(/Ponder/)
   f.levels.faithInfinite = 1
   step(w)
-  expect(d.training?.course).toBe('infinite')
+  expect(d.training).toBeUndefined()
+  expect(d.restPath).toBeUndefined()
+  expect(choose()).toBe('')
+  expect(d.restPath).toBe('endurance')
 })
 
 it('protects the last worshipper while prioritizing essential levels, lower tiers and Devotion', () => {

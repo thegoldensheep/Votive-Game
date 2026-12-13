@@ -1,13 +1,30 @@
-import { buildings } from './data'
+import { careers, restPaths, type Career, type RestPath } from './careers'
+import { buildings, goods } from './data'
+import { fittings, isFitting } from './fittingRules'
 import { command } from './sim'
+import { refreshPledges } from './production'
 import { projectName, subject } from './projectQueue'
 import { upgradeName, options } from './construction'
 import type { World } from './model'
 
 type Order = { type: string; p: Record<string, unknown> }
 const changes = new Set([
-  'upgrade', 'queueUpgrade', 'editUpgradeQueue', 'research', 'ponder',
-  'projectAuto', 'queueProject', 'editProjectQueue',
+  'career',
+  'shiftMate',
+  'work',
+  'networkKeep',
+  'networkRoute',
+  'networkChange',
+  'networkRemove',
+  'fit',
+  'upgrade',
+  'queueUpgrade',
+  'editUpgradeQueue',
+  'research',
+  'ponder',
+  'projectAuto',
+  'queueProject',
+  'editProjectQueue',
 ])
 
 // While paused, the next button needs to offer tier II immediately after
@@ -18,9 +35,15 @@ export function previewUpgrades(world: World, plans: Order[]) {
   const orders = plans.filter((order) => changes.has(order.type))
   if (!orders.length) return world
   const cached = previews.get(world)
-  if (cached?.tick === world.tick && cached.orders.length === orders.length &&
-    orders.every((order, i) => cached.orders[i] === order)) return cached.preview
+  if (
+    cached?.tick === world.tick &&
+    cached.orders.length === orders.length &&
+    orders.every((order, i) => cached.orders[i] === order)
+  )
+    return cached.preview
   const preview = structuredClone(world)
+  // Pledges are indexed by entity identity and do not survive a structured clone.
+  refreshPledges(preview)
   for (const { type, p } of orders) command(preview, type, p)
   previews.set(world, { tick: world.tick, orders, preview })
   return preview
@@ -36,10 +59,36 @@ export function planLabel(w: World, { type, p }: Order) {
     const n = Array.isArray(p.actions) ? p.actions.length : 0
     return 'Assign ' + name + (n && n <= 10 ? ' · ' + n + (n === 1 ? ' action' : ' actions') : '')
   }
+  if (type === 'career' || type === 'shiftMate') {
+    const dot = typeof p.actor === 'string' ? w.entities[p.actor] : undefined
+    const name = dot?.kind === 'dot' ? dot.name : 'dot'
+    if (type === 'shiftMate') return 'Choose relief · ' + name
+    if (typeof p.path === 'string') {
+      if (Object.hasOwn(careers, p.path)) return careers[p.path as Career].name + ' · ' + name
+      if (Object.hasOwn(restPaths, p.path)) return restPaths[p.path as RestPath].name + ' · ' + name
+    }
+    return 'Choose specialty · ' + name
+  }
   const b = typeof p.target === 'string' ? w.entities[p.target] : undefined
+  if (type === 'work')
+    return (
+      'Great Work · ' + (typeof p.op === 'string' ? p.op : 'order') + (typeof p.site === 'string' ? ' · ' + p.site : '')
+    )
+  if (type === 'networkKeep' || type === 'networkRoute') {
+    const material =
+      typeof p.good === 'string' && Object.hasOwn(goods, p.good) ? goods[p.good as keyof typeof goods] : 'Stock'
+    const policy = type === 'networkRoute' ? 'Supply' : p.count === 0 ? 'Release' : 'Keep'
+    return policy + ' · ' + material + ' · ' + (b?.name || 'hub')
+  }
+  if (type === 'networkRemove') return 'Remove supply line'
+  if (type === 'networkChange') {
+    if (p.suspended === undefined) return 'Edit supply line'
+    return p.suspended ? 'Suspend supply line' : 'Resume supply line'
+  }
   const tier = typeof p.tier === 'number' && Number.isInteger(p.tier) && p.tier > 0 ? p.tier : 0
   if (type === 'build' && typeof p.type === 'string' && Object.hasOwn(buildings, p.type))
     return 'Build · ' + buildings[p.type].name
+  if (type === 'fit' && b && typeof p.fit === 'string' && isFitting(p.fit)) return fittings[p.fit].name + ' · ' + b.name
   if (type === 'deleteBuilding') return 'Delete ' + (b?.name ?? 'building')
   if (type === 'queueProject' || type === 'editProjectQueue') {
     const project = typeof p.id === 'string' && tier && subject(p.id)
@@ -48,8 +97,8 @@ export function planLabel(w: World, { type, p }: Order) {
     return [type === 'queueProject' ? 'Queue' : 'Edit queue', name, where].filter(Boolean).join(' · ')
   }
   if (type === 'queueUpgrade' || type === 'editUpgradeQueue') {
-    const name = b && tier && typeof p.key === 'string' && options(b).includes(p.key)
-      ? upgradeName(b, p.key, tier) : 'upgrade'
+    const name =
+      b && tier && typeof p.key === 'string' && options(b).includes(p.key) ? upgradeName(b, p.key, tier) : 'upgrade'
     return [type === 'queueUpgrade' ? 'Queue' : 'Edit queue', name, b?.name].filter(Boolean).join(' · ')
   }
   return type + ' · ' + (b?.name || p.id || p.type || '')

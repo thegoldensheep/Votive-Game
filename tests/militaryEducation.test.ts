@@ -57,6 +57,10 @@ it('requires doctrine, two distinct qualifying courses and role levels, with exa
     f.levels.doctrine = rank + 1
     complete('level', 2 * duration)
     expect(d.level).toBe(rank + 2)
+    if (rank === 1) {
+      expect(assign(d, academy, 'masteryArms')).toMatch(/specialty/)
+      expect(command(w, 'career', {actor:d.id,path:'vanguard',confirm:true})).toBe('')
+    }
     complete('masteryArms', duration)
     if (rank < 2) {
       expect(assign(d, academy)).toMatch(/Doctrine/)
@@ -92,6 +96,7 @@ it('takes explicit bumps first, promotes before electives, then trains for the n
   student.militaryRanks.conditioning = 1
   expect(nextCourse(w, student)).toBe('level')
   student.level = 3
+  student.career = 'vanguard'
   expect(nextCourse(w, student)).toBe('masteryArms')
   student.militaryRanks = { masteryArms: 2, conditioning: 2 }
   expect(nextCourse(w, student)).toBe('level')
@@ -101,18 +106,23 @@ it('takes explicit bumps first, promotes before electives, then trains for the n
     expect(nextCourse(w, student)).toBe(id)
     student.militaryRanks[id] = 1
   }
-  expect(nextCourse(w, student)).toBe('march')
+  expect(nextCourse(w, student)).toBe('sweep')
 })
 
-it('automatically trains all 24 specialist tiers and retains them after loading', () => {
+it('stops at Veteran until the player chooses a path, then preserves matching upper tiers after loading', () => {
   const { w, f, academy, dot } = setup()
   f.levels.doctrine = 3
   academy.autoAssign = true
   const d = dot('military')
   step(w, 500 * 20)
+  expect(d.level).toBe(3)
+  expect(d.career).toBeUndefined()
+  expect(d.militaryRanks).toEqual(Object.fromEntries(militaryCourses.map((id) => [id, 1])))
+  expect(command(w, 'career', { actor:d.id, path:'sentinel', confirm:true })).toBe('')
+  step(w, 500 * 20)
   const graduate = decodeSnapshot(encodeSnapshot(w)).world.entities[d.id]
   expect(graduate.level).toBe(4)
-  expect(graduate.militaryRanks).toEqual(Object.fromEntries(militaryCourses.map((id) => [id, 3])))
+  expect(graduate.militaryRanks).toEqual({ ...Object.fromEntries(militaryCourses.map((id) => [id, 1])), armor:3, conditioning:3 })
   expect(graduate.training).toBeUndefined()
 })
 

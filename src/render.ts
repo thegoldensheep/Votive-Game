@@ -41,6 +41,9 @@ import { researchBars } from './progression'
 import { escortPositions, nextWave, ruinRank, ruinStats } from './battle'
 import { unitRoster, unitStation } from './units'
 import { dotName, fieldCosts, maxHealth, stationOf } from './military'
+import { careers } from './careers'
+import { fittings } from './fittingRules'
+import { orrery, returningStar, supplyLines, tideMark, districtSeal, districtAt, tradeMark, fitMark } from './orreryArt'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
 // expand and the HUD wraps at large text sizes.
@@ -362,10 +365,21 @@ function dot(e: Entity, x: number, y: number, r: number, col: string, contrast: 
       fill(x, y, r, col)
       arc(x, y, r, edge, 1.1)
   }
+  tradeMark(e, x, y, r)
   if (e.level > 1 && r >= 4)
     for (let i = 0; i < e.level - 1; i++) fill(x + (i - (e.level - 2) / 2) * 3.5, y + r + 3, 1.2, gold)
   const cargo = (Object.keys(e.inv) as Good[]).find((g) => e.inv[g])
-  if (cargo) line(x - r / 2, y - r - 3, x + r / 2, y - r - 3, colors[cargo], 2.5)
+  if (cargo && r >= 4) {
+    const top = y - r - 4
+    const size = Math.max(2.4, r * 0.49)
+    const color = colors[cargo]
+    glow(x, top, size * 3.5, color, 0.6)
+    poly([x - size, top, x, top - size, x + size, top, x, top + size], color, '#080e16')
+    line(x - size * 0.45, top, x, top - size * 0.45, ivory)
+  } else if (cargo) fill(x, y - 3, 1.4, colors[cargo])
+  if (e.mission) {
+    for (const a of [0, Math.PI]) arc(x, y, r + 3, gold, 1.5, a - 0.56, a + 0.56)
+  }
 }
 
 function dashed(p: Point, q: Point, col: string) {
@@ -443,6 +457,11 @@ function preview(s: Session, e: Entity, p: Point) {
     reason = total(e.inv) + ' / ' + storageCapacity(e) + ' stored'
     if (e.pending) reason += ' · Relocating stock'
   }
+  const site = districtAt(s.w!.factions.p, e)
+  if (site) reason = site[0].toUpperCase() + site.slice(1) + ' · ' + total(e.inv) + ' stored'
+  if (e.career) reason += ' · ' + careers[e.career].name
+  if (e.fit) reason += ' · ' + fittings[e.fit].name
+  if (e.mission) reason = e.status
   c.save()
   c.font = '13px "Inter Variable", sans-serif'
   const title = e.kind === 'dot' ? dotName(s.w!, e) : e.name
@@ -497,6 +516,11 @@ function renderMap(s: Session, t: number, alpha: number) {
   sky({ x: cam.x * z, y: cam.y * z }, t)
   const base = at(home)
   const regional = z < 0.4
+  if (!editor) {
+    supplyLines(w, at, t, z, !!v.networkOverlay, sel)
+    tideMark(w, z, at, t)
+  }
+  orrery(f, base, Math.max(8, home.r * z), t)
   const opening = !editor && f.lastSpawn === null && v.hints && !aim && !regional
   const needsOre =
     opening &&
@@ -575,6 +599,7 @@ function renderMap(s: Session, t: number, alpha: number) {
     const { x, y } = at(interpolate(e, w.tick, alpha))
     const r = Math.max(e.kind === 'dot' ? 4.25 : 3, e.r * z)
     if (x < -r * 2 || x > W + r * 2 || y < -r * 2 || y > H + r * 2) continue
+    const district = (e.kind === 'landmark' || e.type === 'N') && districtAt(f, e)
     if (regional) {
       // At system scale, simplify each silhouette before neighboring icons collide.
       if (e.kind === 'resource') fill(x, y, Math.max(1.35, z * 9), colors[e.type as Good])
@@ -635,7 +660,7 @@ function renderMap(s: Session, t: number, alpha: number) {
           }
         }
       }
-      if (z > 0.46 && x > 54 && x < W - 54 && e !== foe)
+      if (!district && z > 0.46 && x > 54 && x < W - 54 && e !== foe)
         label(
           x,
           y + r + 21,
@@ -650,6 +675,7 @@ function renderMap(s: Session, t: number, alpha: number) {
           label(x, y + r + 18 + z * 8, e.name.toUpperCase(), gold, 12)
       } else {
         structure(x, y, Math.max(r, 5), e.type, e.built ? f.color : '#9aaec2', e.built, e, t)
+        fitMark(e, x, y, r)
         if ((e.hasteUntil ?? 0) > w.tick) {
           glow(x, y, r * 1.8, colors.Orange, 0.28)
           arc(x, y, r + 5, colors.Orange, 2, 3 * t, 3 * t + 2)
@@ -686,6 +712,7 @@ function renderMap(s: Session, t: number, alpha: number) {
         if (moving) line(x, y, x - cos(e.angle) * 11 * z, y - sin(e.angle) * 11 * z, f.color + '58', 1.4)
         if ((e.fleetUntil ?? 0) > w.tick) glow(x, y, r * 3.5, colors.Lime, 0.55)
         dot(e, x, y, r, f.color, s.pref.outline)
+        if (e.mission) returningStar(f, e, x, y, r)
         if (stationOf(w, e)) {
           const k = r + 1.5
           line(x - k, y - k, x, y - k - 3, colors.Purple, 2)
@@ -722,6 +749,8 @@ function renderMap(s: Session, t: number, alpha: number) {
         }
       }
     }
+    if (district && e !== foe)
+      districtSeal(district, x, y, regional ? 6 : r, t, z > 0.46 && x > 54 && x < W - 54)
     if (squad?.has(e) && e !== sel) outline(x, y, r + 3, ivory)
     if (e === sel || v.pin === e.id) outline(x, y, r + 8, e === sel ? ivory : gold)
     if (v.hover === e.id && !aim) outline(x, y, r + 12, f.color)
