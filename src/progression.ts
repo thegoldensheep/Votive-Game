@@ -1,11 +1,11 @@
 import {interference} from './gates'
-import { scienceBonus, understudies } from './careers'
+import { understudies } from './careers'
 import { Entity, Faction, type Good, World, live, log } from './model'
-import { bonus, workAP } from './growth'
+import { workAP } from './growth'
 import { logProjectStart } from './notices'
 import { faithMana, faithPonder, manaCap } from './faith'
 import { godDrain } from './economy'
-import { numerals, scienceRates, goods } from './data'
+import { numerals, goods } from './data'
 import { schoolOrder, staff, tickStaff } from './education'
 import { tickSchools } from './admissions'
 import { restoreDisplaced } from './displacement'
@@ -16,6 +16,11 @@ import {
   accepts, isHall, prerequisite, price, projectName, requirement, subject, crystalIssue, assignedTier, followsHall,
   laneFor, setQueue, switchedQueue, projectQueueOrder, trimScientistQueue, projectBlocker,
 } from './projectQueue'
+import {
+  assignedScience, canSplit, finishNotes, type Researcher, researchProgress, resolveTeam, scientistProject,
+} from './scienceTeam'
+import { scientistCourses } from './university'
+export { canSplit, scientistProject, scientistRate, teamPreview } from './scienceTeam'
 import { useEnergy } from './energy'
 
 export { maxLevel, price } from './projectQueue'
@@ -40,32 +45,6 @@ export interface Project {
   assignedHalls: number
 }
 
-// A temporary project must never hide the assignment that a scientist needs
-// to train for, or take priority over a returning contributor's orders.
-function assignedScience(w: World, dot: Entity, skill = dot.level, temporary = false) {
-  if (dot.dotType !== 'scientist' || !dot.post) return ''
-  const hall = w.entities[dot.post]
-  if (!isHall(hall) || hall.autoPaused) return ''
-  const f = w.factions.p
-  if (dot.assignment) {
-    const tier = assignedTier(w, dot, skill)
-    if (tier) return tier.project
-    if (!followsHall(dot) || dot.assignment.arriving) return ''
-  }
-  for (const id of [!dot.assignment && dot.override, hall.project, hall.fallback, temporary && hall.temporaryProject]) {
-    if (!id || !Object.hasOwn(science, id)) continue
-    const def = science[id]
-    const { level, age } = requirement(f, id, def)
-    if (dot.assignment && price(w, id, level)) continue
-    if (skill >= level && accepts(hall, def.branch) && !prerequisite(f, id, def, age)) return id
-  }
-  return ''
-}
-
-export function scientistProject(w: World, dot: Entity, skill = dot.level) {
-  return assignedScience(w, dot, skill, true)
-}
-
 function prayerProject(w: World, leader: number, temporary = true) {
   const f = w.factions.p
   const temple = w.entities[f.temple]
@@ -78,14 +57,11 @@ function prayerProject(w: World, leader: number, temporary = true) {
   return ''
 }
 
-export function scientistRate(w: World, dot: Entity, id: string) {
-  const f = w.factions.p
-  return (scienceRates[f.levels.science ?? 0] + scienceBonus(dot, id, f)) * bonus(dot, 'research')
-}
-
 function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) => void) {
   const f = w.factions.p
   const research = new Map<string, number>()
+  const contributors = new Map<string, Researcher[]>()
+  const teams = new Map<string, Entity[]>()
   let mana = 0,
     leader = 0,
     ponder = 0
@@ -98,16 +74,25 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
       ponder += faithPonder(dot)
       leader = Math.max(leader, dot.level)
     }
-    if (dot.dotType === 'scientist') {
-      const id = scientistProject(w, dot)
-      if (id) {
-        research.set(id, (research.get(id) ?? 0) + scientistRate(w, dot, id))
-        onWork?.(dot, id)
-      }
+    if (dot.dotType === 'scientist' && isHall(w.entities[dot.post])) {
+      const team = teams.get(dot.post) ?? []
+      team.push(dot)
+      teams.set(dot.post, team)
+    }
+  }
+  for (const [post, team] of teams) {
+    for (const member of resolveTeam(w, w.entities[post], team)) {
+      const { dot, project, rate } = member
+      if (!project) continue
+      const active = contributors.get(project) ?? []
+      active.push(member)
+      contributors.set(project, active)
+      research.set(project, (research.get(project) ?? 0) + rate)
+      onWork?.(dot, project)
     }
   }
   const prayer = prayerProject(w, leader)
-  return { mana, leader, prayer, ponder: prayer ? ponder : 0, research }
+  return { mana, leader, prayer, ponder: prayer ? ponder : 0, research, contributors }
 }
 
 // A hall can split its two seats between different studies. Show each local
@@ -153,7 +138,7 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
     if (dot.post === hall?.id) local.add(id)
   }
   const { research, ponder, prayer, leader } = rates(w, own, hall ? noteLocal : undefined)
-  const hallCount: Record<Branch, number> = { basic: 0, industrial: 0, military: 0, faith: 0 }
+  const hallCount: Record<Branch, number> = { basic: 0, university: 0, industrial: 0, military: 0, faith: 0 }
   const assignments = new Map<string, number>()
   const active = new Set<string | undefined>()
   if (kind === 'ponder') {
@@ -163,6 +148,7 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
     for (const entity of own) {
       if (isHall(entity)) {
         hallCount.basic++
+        if (accepts(entity, 'university')) hallCount.university++
         if (entity.branch) hallCount[entity.branch]++
         if (entity.project) assignments.set(entity.project, (assignments.get(entity.project) ?? 0) + 1)
         active.add(entity.project)
@@ -195,7 +181,8 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
     }
     const availableHalls = blocked ? 0 : hallCount[def.branch]
     if (!blocked && kind === 'research' && (!availableHalls || (hall && !accepts(hall, def.branch)))) {
-      const branch = def.branch === 'military' ? 'a Military' : 'an Industrial'
+      const branch = def.branch === 'university' ? 'a standard or Industrial' :
+        def.branch === 'military' ? 'a Military' : 'an Industrial'
       blocked = (availableHalls ? 'Choose ' : 'Requires ') + branch + ' Science Hall'
     }
     const rate = kind === 'research' ? (research.get(id) ?? 0) : prayer === id ? ponder : 0
@@ -293,6 +280,20 @@ function researchOrder(w: World, p: any, automatic: boolean) {
 }
 
 export function cmdProgression(w: World, f: Faction, a: string, p: any, automatic = false): string | undefined {
+  if (a === 'teamMode') {
+    const hall = w.entities[p.target]
+    if (!isHall(hall)) return 'Choose a completed Science Hall'
+    if (p.mode !== 'split' && p.mode !== 'together') return 'Choose Together or Split'
+    if (p.junior !== undefined && (p.mode !== 'split' || typeof p.junior !== 'string'))
+      return 'Choose a Junior project for Split'
+    if (p.mode === 'split' && !canSplit(w, hall, p.junior)) return 'Choose two projects this team can research'
+    if (p.junior !== undefined) {
+      const issue = researchOrder(w, { target: hall.id, slot: 'fallback', id: p.junior }, false)
+      if (issue) return issue
+    }
+    hall.teamMode = p.mode
+    return ''
+  }
   if (a === 'projectAuto') {
     const post = w.entities[p.target]
     if (!post || (!isHall(post) && post.id !== f.temple) || typeof p.enabled !== 'boolean')
@@ -367,6 +368,21 @@ function automaticChoice(w: World, post: Entity, level: number, own: Entity[]): 
     eligible.push({ id, level: req.level, cost: req.cost, fee: price(w, id, req.level) })
   }
   eligible.sort((a, b) => a.cost - b.cost)
+  // Let the first elective fit the team. Once any is learned, keep cheap
+  // optional subjects from postponing available Ascension projects.
+  if (!prayer && f.age === 1 && f.levels.university) {
+    const first = !scientistCourses.some((id) => f.levels[id])
+    const team = own.filter((d) => d.post === post.id && d.seated && !d.mission)
+    const divided = post.teamMode === 'split' || team.some((d) => assignedScience(w, d))
+    const course = team.length < 2 ? 'independentStudy' : divided ? 'crossDiscipline' : 'peerReview'
+    const ongoing = first && scientistCourses.find((id) => f.progress[id] !== undefined ||
+      own.some((e) => e.project === id || e.fallback === id || e.override === id || e.temporaryProject === id))
+    const goals = first ? [ongoing || course] : ['education', 'industrial', 'speed', 'mastery']
+    for (const id of goals) {
+      const next = eligible.find((p) => p.id === id && !p.fee)
+      if (next && (id !== 'speed' || !f.levels.speed)) return next
+    }
+  }
   const free = eligible.find((p) => !p.fee)
   if (free) return free
   // If every option is short, request supplies for just the first one.
@@ -437,13 +453,13 @@ function autoProject(w: World, post: Entity, staff: Entity[], own: Entity[]) {
 // A 5% bonus on a quarter point per second is 1/1600 point per tick.
 const accrue = (value: number, rate: number) => Math.round(value * 1600 + rate * 80) / 1600
 
-function contribute(w: World, own: Entity[], id: string, rate: number) {
+function contribute(w: World, own: Entity[], id: string, rate: number, members?: Researcher[]) {
   if (!id || !rate) return
   const f = w.factions.p
   const def = subject(id)!
   const { cost, rank, age } = requirement(f, id, def)
   if (prerequisite(f, id, def, age)) return
-  f.progress[id] = accrue(f.progress[id] ?? 0, rate)
+  f.progress[id] = members ? researchProgress(w, id, cost, members, rate) : accrue(f.progress[id] ?? 0, rate)
   if (f.progress[id] < cost) return
   f.levels[id] = rank + 1
   delete f.progress[id]
@@ -598,7 +614,7 @@ export function tickProgression(w: World) {
   // Returning staff and newly delivered crystals take priority over
   // temporary work. Completion can free another slot in the same tick.
   for (const [id, staff] of seated) startQueued(w, w.entities[id], staff)
-  const { mana, research, prayer, ponder } = rates(w, own, (d) => {
+  const { mana, research, contributors, prayer, ponder } = rates(w, own, (d) => {
     const actor = w.entities[d.id]
     if (actor !== d && d.post) actor.status = 'Covering ' + w.entities[d.post].name
     workAP(actor, d.dotType === 'faith' ? 'pray' : 'research')
@@ -606,7 +622,16 @@ export function tickProgression(w: World) {
   })
   if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
   let finished = contribute(w, own, prayer, ponder)
-  for (const [id, rate] of research) if (contribute(w, own, id, rate)) finished = true
+  const completed: string[] = []
+  for (const [id, rate] of research) {
+    if (contribute(w, own, id, rate, contributors.get(id))) completed.push(id)
+  }
+  // Settle every project before releasing credit. A former contributor may
+  // now be working at a different hall later in this same tick.
+  if (completed.length) {
+    finished = true
+    for (const d of own) if (d.pendingNotes) for (const id of completed) finishNotes(d, id)
+  }
   for (const post of own)
     if (post.id === f.temple || isHall(post)) {
       const staff = seated.get(post.id) ?? []

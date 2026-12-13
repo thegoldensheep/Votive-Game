@@ -8,6 +8,7 @@ import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
 import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
 import { buildingName, dotNames } from './notices'
+import { isScientistCourse, scientistCourses, scientistEffects, scientistNames } from './university'
 import {
   faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
 } from './faith'
@@ -25,6 +26,7 @@ export const courses: Record<string, string> = {
   energy: 'Energy reserves',
   sleep: 'Efficient sleep',
   infinite: 'Infinite energy · no sleep needed',
+  ...scientistNames,
   ...faithNames,
   ...militaryNames,
   ...fieldNames,
@@ -32,6 +34,7 @@ export const courses: Record<string, string> = {
 
 export const energyCourses = ['energy', 'sleep']
 export const workerCourses = ['level', 'craft', 'mining', 'hauling', ...energyCourses]
+export const universityCourses = ['level', ...scientistCourses]
 export const faithSchoolCourses = ['level', ...faithCourses, ...energyCourses, ...fieldCourses]
 export const militarySchoolCourses = ['level', ...militaryCourses]
 export const isEnergyCourse = (course: string) => course === 'infinite' || energyCourses.includes(course)
@@ -39,6 +42,7 @@ export const canAttend = (dot: Entity, school: Entity) =>
   (school.type === 'workerSchool' && dot.dotType !== 'faith') || schools[school.type] === dot.dotType
 
 export function courseName(dot: Entity, course: string) {
+  if (isScientistCourse(course)) return scientistNames[course] + ' · ' + scientistEffects[course]
   if (isFaithCourse(course)) return faithClassName(course, Math.min(3, (dot.faithRanks?.[course] ?? 0) + 1))
   if (isMilitaryCourse(course)) {
     const rank = Math.min(3, (dot.militaryRanks?.[course] ?? 0) + 1)
@@ -108,6 +112,11 @@ function teachingIssue(f: Faction, dot: Entity, course: string, rank: number) {
 export const fieldLevel = (course: FieldCourse) => course === 'violetBurst' || course === 'renewalCircle' ? 3 : 2
 
 export function courseIssue(f: Faction, dot: Entity, course: string) {
+  if (isScientistCourse(course)) {
+    if (dot.dotType !== 'scientist') return 'Only scientists can take this course'
+    if (dot.scientistCourses?.includes(course)) return 'Course completed'
+    return f.levels[course] ? '' : 'Research ' + scientistNames[course] + ' at a Science Hall or Industrial Science Hall first'
+  }
   if (isFieldCourse(course)) {
     if (dot.dotType !== 'faith') return 'Only faith dots can take this course'
     if (dot.fieldSpells?.includes(course)) return 'Course completed'
@@ -233,6 +242,10 @@ export function nextCourse(w: World, dot: Entity) {
     if (spell) return spell
   }
   if (!courseIssue(f, dot, 'level')) return 'level'
+  if (dot.dotType === 'scientist') {
+    const lesson = scientistCourses.find((id) => !courseIssue(f, dot, id))
+    if (lesson) return lesson
+  }
   if (dot.dotType === 'military') return nextMilitaryLesson(f, dot) ?? nextEnergyCourse(f, dot)
   if (dot.dotType === 'faith') return nextFaithLesson(f, dot)
   if (dot.dotType === 'worker') {
@@ -294,7 +307,7 @@ function legacyStudySeconds(dot: Entity, course: string) {
 }
 
 export const trainingTicks = (dot: Entity, course = 'level') => legacyStudySeconds(dot, course) * 20 * 12
-export const trainingSeconds = (_dot: Entity, school: Entity, course = 'level', w?: World) =>
+export const trainingSeconds = (_dot: Entity | undefined, school: Entity, course = 'level', w?: World) =>
   (course === 'level' ? 15 : 7.5) * (100 - schoolReduction(w, school)) / 100
 export const trainingFraction = (dot: Entity) =>
   dot.training ? dot.training.progress / trainingTicks(dot, dot.training.course) : 0
@@ -480,6 +493,10 @@ function study(w: World, dot: Entity, school: Entity) {
   if (lesson.course === 'level') {
     dot.level++
     result = 'Reached ' + dot.dotType + ' level ' + numerals[dot.level - 1]
+  } else if (isScientistCourse(lesson.course)) {
+    result = 'Completed ' + courseName(dot, lesson.course)
+    dot.scientistCourses ??= []
+    dot.scientistCourses.push(lesson.course)
   } else if (isMilitaryCourse(lesson.course)) {
     result = 'Completed ' + courseName(dot, lesson.course)
     dot.militaryRanks ??= {}

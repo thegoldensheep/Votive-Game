@@ -99,8 +99,9 @@ it('promotes each successive tier with fresh material demand and preserves deliv
 it.each(['workerSchool', 'university', 'militarySchool'])('gates queued tiers by the correct research for %s', (type) => {
   const { w, b, f, install, queue } = fixture(type)
   const military = type === 'militarySchool'
-  f.levels[military ? 'militarySeats' : 'schoolSeats'] = 1
-  f.levels[military ? 'militaryTuition' : 'tuition'] = 1
+  const uni = type === 'university'
+  f.levels[military ? 'militarySeats' : uni ? 'universitySeats' : 'schoolSeats'] = 1
+  f.levels[military ? 'militaryTuition' : uni ? 'universityTuition' : 'tuition'] = 1
   expect(install('seats')).toBe('')
   expect(queue('tuition', 1)).toBe('')
   expect(queue('tuition', 2)).toMatch(/Research/)

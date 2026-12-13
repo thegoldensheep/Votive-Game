@@ -32,8 +32,11 @@ it('keeps the new Temple curriculum separate from industrial research and enforc
   hall.branch = 'industrial'
   f.levels.schoolSeats = f.levels.tuition = 2
   for (const key of ['seats', 'tuition']) {
+    const university = build('university')
+    expect(canUpgrade(w, university, key)).toMatch(/Research/)
+    f.levels[key === 'seats' ? 'universitySeats' : 'universityTuition'] = 1
     expect(canUpgrade(w, school, key)).toBeTruthy()
-    expect(canUpgrade(w, build('university'), key)).toBe('')
+    expect(canUpgrade(w, university, key)).toBe('')
     expect(canUpgrade(w, build('workerSchool'), key)).toBe('')
   }
   expect(project('reservoir').blocked).toBe('')
@@ -130,7 +133,7 @@ it('migrates legacy faith study and school improvements without losing progress 
   d.training = { course: 'sleep', progress: 912, post: d.home, seat: 0 }
   d.energyRank = 1
   const copy = decodeSnapshot(encodeSnapshot(w)).world
-  expect(copy.revision).toBe(7)
+  expect(copy.revision).toBe(8)
   expect(copy.entities[d.id].post).toBeUndefined()
   expect(copy.entities[d.id].energyRank).toBe(1)
   expect(copy.entities[d.id].training).toEqual(d.training)

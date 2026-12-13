@@ -16,7 +16,10 @@ export const projectName = (id: string, rank: number) =>
   label(id) + (maxLevel(id) > 1 ? ' ' + numerals[rank + Number(id === 'doctrine')] : '')
 export const isHall = (b: Entity) =>
   b?.kind === 'building' && b.type === 'hall' && b.owner === 'p' && b.built && !b.dead
-export const accepts = (hall: Entity, branch: Branch) => branch === 'basic' || branch === hall.branch
+export const accepts = (hall: Pick<Entity, 'branch' | 'fit' | 'upgrade'>, branch: Branch) =>
+  branch === 'university'
+    ? hall.branch !== 'military' && hall.fit !== 'logistics' && hall.upgrade !== 'military' && hall.upgrade !== 'logistics'
+    : branch === 'basic' || branch === hall.branch
 
 export function requirement(f: Faction, id: string, def: Subject, rank = Math.min(f.levels[id] ?? 0, def.costs.length - 1)) {
   const level = def.levels[rank]
@@ -69,6 +72,30 @@ export function assignedTier(w: World, d: Entity, skill = d.level) {
 
 export const followsHall = (dot: Entity) => !dot.assignment ||
   dot.assignment.actions.some((a) => a.kind === 'hallDuty' && a.post === dot.post && !a.missing)
+
+// A personal order always wins. For a hall follower, return all available
+// choices in preference order so Split can try both seat arrangements.
+export function researchChoices(w: World, dot: Entity, hall: Entity, skill: number, temporary: boolean, junior = hall.fallback) {
+  if (hall.autoPaused || dot.dotType !== 'scientist') return []
+  const f = w.factions.p
+  if (dot.assignment) {
+    const tier = assignedTier(w, dot, skill)
+    if (tier) return [tier.project]
+    if (!followsHall(dot) || dot.assignment.arriving) return []
+  }
+  const projects: string[] = []
+  const personal = !dot.assignment && dot.override
+  for (const id of [personal, hall.project, junior, temporary && hall.temporaryProject]) {
+    if (!id || !Object.hasOwn(science, id)) continue
+    const def = science[id]
+    const { level, age } = requirement(f, id, def)
+    if (dot.assignment && price(w, id, level)) continue
+    if (skill < level || !accepts(hall, def.branch) || prerequisite(f, id, def, age)) continue
+    if (id === personal) return [id]
+    projects.push(id)
+  }
+  return projects
+}
 
 export function crystalIssue(w: World, fee: NonNullable<ReturnType<typeof price>>) {
   const missing = fee.count - stored(w, fee.crystal, true)
@@ -237,6 +264,14 @@ export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff:
   if (lane.dot?.assignment) return 'Personal orders paused during assignment'
   if (lane.dot) return ready.includes(lane.dot) ? '' : 'Seat ' + dotName(w, lane.dot) + ' at level ' + rank + ' in this hall'
   if (!ready.length) return 'Seat a level ' + rank + ' scientist in this hall'
+  if (lane.junior && lane.post.teamMode === 'split' && lane.post.project && lane.post.project !== id) {
+    // In Split mode the main project only reserves one seat. Try each
+    // eligible junior, keeping individual orders in both seats intact.
+    const candidates = staff.filter((d) => d.seated && d.post === lane.post.id && !d.mission)
+      .map((d) => researchChoices(w, d, lane.post, d.level, false, id))
+    if (candidates.some((ids, i) => ids.includes(id) &&
+      candidates.some((other, j) => i !== j && other.includes(lane.post.project!)))) return ''
+  }
   const busy = (key: string | undefined, dot: Entity) => key && dot.level >= requirement(f, key, science[key]).level
   if (ready.some((dot) =>
     (dot.assignment ? followsHall(dot) && !assignedTier(w, dot) : !busy(dot.override, dot)) &&

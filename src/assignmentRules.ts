@@ -84,9 +84,9 @@ function postIssue(w: World, d: Entity, a: Extract<AssignmentAction, { post: str
   if (a.kind === 'research' && post) {
     const f = w.factions.p
     const def = science[a.project]
-    if (!accepts(post, def.branch)) return 'Choose a compatible Science Hall'
     const rank = f.levels[a.project] ?? 0
     if (a.completed) return rank >= a.tier ? '' : 'Unfinished research tier'
+    if (!accepts(post, def.branch)) return 'Choose a compatible Science Hall'
     if (a.tier !== rank + 1) return 'Choose the next research tier'
     const { level, age } = requirement(f, a.project, def)
     if (d.level < level) return 'Scientist level too low'

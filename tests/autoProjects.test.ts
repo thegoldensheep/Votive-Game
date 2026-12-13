@@ -1,3 +1,4 @@
+import { scientistCourses } from '../src/university'
 import { expect, it } from 'vitest'
 import { science, faith } from '../src/curriculum'
 import { log, spawn, type Entity } from '../src/model'
@@ -100,6 +101,7 @@ it('respects manual all-halls orders and a changed temple choice even if paused 
 
 it('fills a vacant junior slot while preserving productive main, fallback and individual choices', () => {
   const { w, f, hall, staff, finishCopper } = settlement()
+  for (const id of scientistCourses) f.levels[id] = 1
   const a = hall(), b = hall(), c = hall()
   f.levels.education = f.levels.university = 1
   a.project = 'industrial'
@@ -337,6 +339,7 @@ it('honors explicit Pause through reload, keeps assignments, and resumes immedia
 
 it('temporarily fills stalled hall and Temple work and returns to the selected projects immediately', () => {
   const { w, f, temple, hall, staff } = settlement()
+  for (const id of scientistCourses) f.levels[id] = 1
   const lab = hall()
   const junior = staff(lab)
   const priest = staff(temple)
@@ -368,6 +371,7 @@ it('temporarily fills stalled hall and Temple work and returns to the selected p
 
 it('retains a stalled selection when temporary work finishes, then waits a fresh 15s', () => {
   const { w, f, temple, hall, staff } = settlement()
+  for (const id of scientistCourses) f.levels[id] = 1
   const lab = hall()
   staff(lab)
   staff(temple)
@@ -429,6 +433,7 @@ it('preserves old countdowns up to 15 seconds and caps longer deadlines', () => 
 
 it('keeps productive individual assignments running while an unqualified peer gets temporary work', () => {
   const { w, f, hall, staff } = settlement()
+  for (const id of scientistCourses) f.levels[id] = 1
   const lab = hall()
   const senior = staff(lab)
   const junior = staff(lab, 1)

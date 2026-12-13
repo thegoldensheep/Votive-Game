@@ -43,6 +43,10 @@ export function recordFocus(w: World, type: string, p: Record<string, any>) {
     case 'transmute':
       key = 'site:' + p.target
       break
+    case 'teamMode':
+      if (!p.junior) return
+      key = 'study:' + p.junior
+      break
     case 'research':
     case 'ponder':
       if (!p.id) return
@@ -75,7 +79,7 @@ export function recordFocus(w: World, type: string, p: Record<string, any>) {
 function relatedStudy(id: string, b: Entity) {
   if (Object.hasOwn(faith, id)) return b.type === 'faithSchool'
   if (b.type === 'hall') return !b.upgrade || b.upgrade === id || b.upgrade === science[id].branch
-  if (b.type === 'university') return id === 'university' || science[id].levels[0] > 1
+  if (b.type === 'university') return id === 'university' || science[id].branch === 'university' || science[id].levels[0] > 1
   if (b.type === 'workerSchool') return ['education', 'craft', 'mining', 'hauling'].includes(id)
   if (isPlant(b)) return miningTech[recipe(b).input] === id || (b.type === 'copperPlant' && id === 'mastery')
   return false

@@ -87,3 +87,45 @@
   font-family: 'IBM Plex Mono', monospace;
   overflow-wrap: anywhere;
 }
+
+.research-team {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.2rem), 1fr));
+  gap: .4rem;
+  margin-block: .6rem;
+}
+.research-team button {
+  display: grid;
+  justify-items: start;
+  text-align: left;
+  gap: .3rem;
+  overflow-wrap: anywhere;
+}
+.research-team button[aria-pressed="true"] {
+  color: var(--tone);
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+}
+.research-team button small {
+  font: .8rem 'IBM Plex Mono', monospace;
+  color: inherit;
+  margin: 0;
+}
+.scientist-courses {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.scientist-courses li + li {
+  border-top: 1px solid var(--rule);
+  padding-top: .3rem;
+}
+.scientist-courses li > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 .5rem;
+  font-size: .92rem;
+}
+.scientist-courses small { margin: 0 0 .3rem }

@@ -9,6 +9,7 @@ import { assignmentIssue } from './assignmentRules'
 import { matchesWorkerTask } from './assignmentPlanner'
 import { buildings, goods, divineWork, products, processors, schools, serviceRadius, studyCost } from './data'
 import { faithTeaching, isFaithCourse, manaCap } from './faith'
+import { isScientistCourse, notesCap } from './university'
 import { science, faith, type Subject } from './curriculum'
 import {
   nextCourse, validPostSeat, fieldLevel, courses, courseIssue, isEnergyCourse, trainingTicks,
@@ -19,7 +20,7 @@ import { options, upgradeLimit, siteCost, siteStock, siteTime, validUpgradeQueue
 import { formations, guardianHP, ruinRank, ruinStats } from './battle'
 import { isFieldCourse, fieldUnlock, fieldCosts, isMilitaryCourse, maxHealth, stationOf } from './military'
 import { pouchCapacity } from './outpost'
-import { price, validProjectQueues } from './projectQueue'
+import { accepts, price, validProjectQueues } from './projectQueue'
 import { spells } from './divine'
 import { refreshPledges, storageCapacity, inputLimit, outputLimit } from './production'
 
@@ -83,10 +84,10 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
     )
   const target = task.target && id(task.target) ? w.entities[task.target] : undefined
   if (task.finishUnit !== undefined)
-    requireValid(w.revision === 7 && task.finishUnit === true && task.kind === 'mine' && !task.manual &&
+    requireValid((w.revision ?? 0) >= 7 && task.finishUnit === true && task.kind === 'mine' && !task.manual &&
       e.kind === 'dot' && !e.assignment && task === e.task, 'mining interruption')
   if (task.quantity !== undefined || task.district !== undefined || task.staging !== undefined) {
-    requireValid(w.revision === 7 && task === e.task && e.kind === 'dot' && !e.assignment && !task.manual &&
+    requireValid((w.revision ?? 0) >= 7 && task === e.task && e.kind === 'dot' && !e.assignment && !task.manual &&
       !task.route && task.good && task.good !== 'N' && (task.kind === 'assist' || task.kind === 'unload') &&
       task.quantity !== undefined && natural(task.quantity) && bounded(task.quantity, 1, capacity(w, e)) &&
       (task.source || (e.inv[task.good] ?? 0) >= task.quantity), 'delivery quantity')
@@ -381,6 +382,24 @@ function checkMilitary(w: World, e: Entity) {
   }
 }
 
+function checkUniversity(w: World, e: Entity) {
+  if (e.teamMode !== undefined)
+    requireValid((w.revision ?? 0) >= 8 && e.kind === 'building' && e.type === 'hall' && e.built &&
+      (e.teamMode === 'together' || e.teamMode === 'split'), 'research team mode')
+  const f = w.factions.p
+  if (e.scientistCourses !== undefined)
+    requireValid((w.revision ?? 0) >= 8 && e.kind === 'dot' && e.dotType === 'scientist' && !e.conversion &&
+      strings(e.scientistCourses) && new Set(e.scientistCourses).size === e.scientistCourses.length &&
+      e.scientistCourses.every((name) => isScientistCourse(name) && f.levels[name]), 'scientist courses')
+  if (e.labNotes === undefined && e.pendingNotes === undefined) return
+  requireValid(e.scientistCourses?.includes('labNotes'), 'Lab Notes training')
+  if (e.labNotes !== undefined) requireValid(bounded(e.labNotes, 0, notesCap), 'banked Lab Notes')
+  if (e.pendingNotes !== undefined)
+    requireValid(record(e.pendingNotes) && record(f.progress) &&
+      Object.entries(e.pendingNotes).every(([key, points]) =>
+        Object.hasOwn(science, key) && f.progress[key] > 0 && bounded(points, 0, notesCap)), 'pending Lab Notes')
+}
+
 function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   const f = w.factions.p
   requireValid(e?.id === key && id(key), 'entity identifier')
@@ -405,12 +424,13 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     'expedition',
   )
   if (e.growth !== undefined)
-    requireValid(w.revision === 7 && e.kind === 'dot' && e.owner === 'p' && validGrowth(e.growth), 'personal growth')
+    requireValid((w.revision ?? 0) >= 7 && e.kind === 'dot' && e.owner === 'p' && validGrowth(e.growth), 'personal growth')
   if (e.waitingSince !== undefined)
-    requireValid(w.revision === 7 && (e.kind === 'building' || e.kind === 'landmark' || e.type === 'N') &&
+    requireValid((w.revision ?? 0) >= 7 && (e.kind === 'building' || e.kind === 'landmark' || e.type === 'N') &&
       record(e.waitingSince) && Object.entries(e.waitingSince).every(([g,t]) => item(g) && natural(t) && t <= w.tick),
       'supply wait')
   checkMilitary(w, e)
+  checkUniversity(w, e)
   if (e.kind === 'resource') {
     requireValid(
       (e.type === 'N' || Object.hasOwn(products, e.type)) &&
@@ -495,6 +515,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
         record(tr) &&
         string(tr.course) &&
         Object.hasOwn(courses, tr.course) &&
+        (!isScientistCourse(tr.course) || (w.revision ?? 0) >= 8) &&
         (!isEnergyCourse(tr.course) || w.revision !== undefined),
       'course',
     )
@@ -694,7 +715,7 @@ function checkDisplaced(w: World) {
       if (job.override !== undefined) {
         const key = job.override
         requireValid(id(key) && Object.hasOwn(science, key) && science[key].costs[levels[key] ?? 0] &&
-          (science[key].branch === 'basic' || science[key].branch === job.branch), 'displaced project')
+          accepts(job, science[key].branch), 'displaced project')
       }
     } else requireValid(age === 2 && ['military', 'faith'].includes(d.dotType) &&
       job.branch === undefined && job.override === undefined, 'displaced garrison')
@@ -702,7 +723,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 7)), 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 8)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -730,6 +751,13 @@ function checkWorld(w: World) {
       ),
     'upgrade tiers',
   )
+  // Shared school improvements used to authorize installations at both schools.
+  // Copy completed tiers before checking queued University work. Unfinished
+  // research and orders remain on their original Worker School subjects.
+  if ((w.revision ?? 0) < 8) {
+    if (f.levels.schoolSeats) f.levels.universitySeats = f.levels.schoolSeats
+    if (f.levels.tuition) f.levels.universityTuition = f.levels.tuition
+  }
   requireValid(
     f.age === 1 ? f.gift === undefined : f.age === 2 && ['gates', 'scholar', 'alchemy'].includes(f.gift!),
     'age and divine gift',
@@ -794,7 +822,7 @@ function checkWorld(w: World) {
         hall.built &&
         hall.type === 'hall' &&
         cost(key) > 0 &&
-        (science[key].branch === 'basic' || hall.branch === science[key].branch),
+        accepts(hall, science[key].branch),
       'assigned project',
     )
   }
@@ -870,6 +898,7 @@ function checkWorld(w: World) {
   }
   // A missing growth record represents zero ranks and balances, even on first load.
   if (w.revision === 6) w.revision = 7
+  if (w.revision === 7) w.revision = 8
   requireValid(validWork(w),'Great Work')
   requireValid(validNetwork(w),'network')
   refreshPledges(w)

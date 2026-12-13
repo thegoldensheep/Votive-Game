@@ -47,8 +47,8 @@ import {
   dotDetails,
   title,
 } from './inspectorParts'
-import { projectSummary } from './projectPanels'
-import { school, schoolSwitch, enrollment, output, queueControl, schoolResearch } from './trainingPanels'
+import { projectSummary, researchTeam } from './projectPanels'
+import { school, schoolSwitch, enrollment, output, queueControl, schoolResearch, scientistCurriculum } from './trainingPanels'
 import { batch, construction, dedication, improvements, processor, storehouse } from './industryPanels'
 export { glyph, cargo, material } from './inspectorParts'
 export { projectList } from './projectPanels'
@@ -253,6 +253,7 @@ function unit(w: World, e: Entity) {
       ${wingTransfers(w, e)}
       ${!training && (queue || trainingOptions) ? '<h3>Training</h3><div class="row">' + queue + trainingOptions + '</div>' : ''}
       ${queue ? '<small>Bumped dots keep working until an automatic seat opens, even if their school hasn’t been built yet.</small>' : ''}
+      ${e.dotType === 'scientist' ? scientistCurriculum(w, e) : ''}
     </section>
     ${growthPanel(e)}
     <section><h3>Record</h3>
@@ -307,7 +308,7 @@ function institution(w: World, e: Entity) {
       ? unitOrders(w, e) : '<p>' + description[e.type] + '</p>'}
     <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}
       ${station ? go('Shield', 'Plan expedition', 'ruins') + schoolResearch('outpost') : ''}</div>
-    ${station ? wingSupplies(w, e) : ''}</section>
+    ${station ? wingSupplies(w, e) : e.type === 'hall' ? researchTeam(w, e) : ''}</section>
     <section><h3>${prayer ? 'Prayer seats' : station ? 'Military garrison' : 'Staff'} · ${list.length}/${count}</h3><div class="seats">${seats.join('')}</div></section>
     ${station ? wingRoster(w, e) : '<section>' + projectSummary(w, e) + '</section>'}
   </div>${improvements(w, e)}</div>`

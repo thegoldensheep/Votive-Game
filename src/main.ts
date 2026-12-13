@@ -314,6 +314,7 @@ function action(type: string, p: any = {}) {
         'faithPrompt',
         'dismissFaithPrompt',
         'research',
+        'teamMode',
         'ponder',
         'projectAuto',
         'queueProject',
@@ -512,6 +513,9 @@ async function handle(a: string, p: any = {}) {
       return
     case 'inspectOrder':
       if (action(p.action, p)) panel('inspect', p.target, true)
+      break
+    case 'teamMode':
+      if (action(a, p) && p.junior && v.candidate === 'split') return handle('prev')
       break
     case 'clearAssignment':
       if (action(a, p)) panel('inspect', p.actor, true)

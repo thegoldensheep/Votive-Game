@@ -86,7 +86,7 @@ function researchLink(type: string, key?: string) {
   const candidate = type === 'militarySchool' ? 'militarySchool'
     : type === 'station' ? key === 'outpost' ? 'outpost' : 'station'
     : type === 'storehouse' ? 'storage'
-    : type === 'workerSchool' || type === 'university' ? 'education' : undefined
+    : type === 'university' ? 'university' : type === 'workerSchool' ? 'education' : undefined
   return action('Atom', 'View research', 'panel', { panel: 'research', candidate })
 }
 

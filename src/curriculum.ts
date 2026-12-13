@@ -1,8 +1,9 @@
+import { scientistCourses, scientistEffects, scientistNames } from './university'
 import { faithCourses, faithEffect, faithNames, instruction, reservoirs, sacredHalls, tuition } from './faith'
 import type { Good } from './model'
 import { carries, cooldowns, prayerSeats, projectCosts, scienceRates, speeds, studyCost, storageSizes, workRates } from './data'
 
-export type Branch = 'basic' | 'industrial' | 'military' | 'faith'
+export type Branch = 'university' | 'basic' | 'industrial' | 'military' | 'faith'
 export interface Subject {
   name: string
   description: string | ((rank: number) => string)
@@ -131,8 +132,26 @@ export const science: Record<string, Subject> = {
     (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated.' + (i === 1 ? ' Unlock Vault, Exchange Depot and Waystation.' : ''),
     3,
   ),
-  schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School or Scientist University to ' + 2 ** i + ' base seats.'),
-  tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School or Scientist University by ' + tuition[i] + '%.'),
+  ...Object.fromEntries(scientistCourses.map((id) => [id, {
+    name: scientistNames[id],
+    description: 'Teach at a Scientist University · ' + scientistEffects[id],
+    costs: [studyCost(id === 'peerReview' || id === 'independentStudy' ? 60 : 80)],
+    levels: [1],
+    branch: 'university',
+    requires: ['university'],
+  } satisfies Subject])),
+  universitySeats: {
+    name: 'Lecture Halls',
+    description: (i) => 'Expand a Scientist University to ' + 2 ** i + ' base seats.',
+    branch: 'university', requires: ['university'], levels: [2, 3], costs: [180, 540].map(studyCost),
+  },
+  universityTuition: {
+    name: 'Accelerated Instruction',
+    description: (i) => 'Reduce training times at a Scientist University by ' + tuition[i] + '%.',
+    branch: 'university', requires: ['university'], levels: [2, 3], costs: [180, 540].map(studyCost),
+  },
+  schoolSeats: industrial('Class capacity', (i) => 'Expand a Worker Training School to ' + 2 ** i + ' base seats.'),
+  tuition: industrial('Faster training', (i) => 'Reduce training times at a Worker Training School by ' + tuition[i] + '%.'),
   craft: industrial('Masonry', 'Offer Artisans and Engineers a +25% construction course at Worker Training Schools.', 1),
   mining: industrial('Prospecting', 'Offer Prospectors a +25% mining course at Worker Training Schools.', 1),
   hauling: industrial(
