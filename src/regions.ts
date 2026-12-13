@@ -120,7 +120,7 @@ export function discover(w: World) {
         : e.kind === 'god'
           ? 340
           : e.kind === 'dot'
-            ? e.patrol && e.rest === undefined
+            ? (e.patrol || (e.deployed && w.entities[e.post!].unitOrder?.kind === 'patrol')) && e.rest === undefined
               ? (w.factions.p.levels.scouting ? 176 : 88) * (1 + (e.militaryRanks?.pathfinding ?? 0) / 5)
               : 88
             : e.type === 'temple'

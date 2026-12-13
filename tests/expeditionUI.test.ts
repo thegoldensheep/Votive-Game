@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { aimTarget, challengeFooter, challengePanel, divineControls, editParty, ruinSummary } from '../src/divineUI'
 import { command, createWorld } from '../src/sim'
 import { spawn } from '../src/model'
+import { attr } from '../src/ui'
 
 function expedition() {
   const w = createWorld()
@@ -18,29 +19,53 @@ function expedition() {
       ...unit, name: 'Healer ' + x, dotType: 'faith', level: 3, seat: 8,
       fieldSpells: ['ray'], pouch: { Lime: 3 },
     })
-    return { d, c }
+    return { station: b, d, c }
   }
   return { w, f, ruin, a: station(100), b: station(200) }
 }
 
-it('links casters to their own soldiers and preserves march order across station groups', () => {
+it('chooses a single station, including its Faith wing, and rechecks readiness before departure', () => {
   const { w, ruin, a, b } = expedition()
-  let party = editParty(w, [], a.c.id)
-  expect(party).toEqual([])
-  expect(challengePanel(w, ruin, party)).toContain('Select a soldier from this station first')
-  for (const d of [a.d, a.c, b.d, b.c]) party = editParty(w, party, d.id)
-  party = editParty(w, party, b.d.id, -1)
-  expect(party).toEqual([b.d.id, a.d.id, a.c.id, b.c.id])
+  expect(editParty(w, [], a.c.id)).toEqual([])
+  expect(editParty(w, [], a.d.id)).toEqual([])
+  expect(challengeFooter(w, ruin, [])).toContain('disabled')
+  let party = editParty(w, [], a.station.id)
+  expect(party).toEqual([a.station.id])
   const panel = challengePanel(w, ruin, party, 'spread')
-  expect(panel).toContain('Front · Scout 200')
-  expect(challengeFooter(w, ruin, party)).toContain('2/4 soldiers · 2/2 casters')
+  expect(panel).toContain('Front · Takes direct hits')
   expect(panel).toContain('Healer 100 · Faith Military')
   expect(panel).toContain('3/5 Lime')
+  expect(panel).not.toContain('Scout 200')
+  expect(panel.match(/data-a="party"/g)).toHaveLength(2)
   expect(panel).toContain('aria-pressed="true"')
   expect(panel).toContain('Spread')
-  expect(editParty(w, party, b.d.id)).toEqual([a.d.id, a.c.id])
-  a.d.rest = 20
-  expect(challengeFooter(w, ruin, party)).toContain('1/4 soldiers · 1/2 casters')
+  const footer = challengeFooter(w, ruin, party, 'spread')
+  expect(footer).toContain('1 soldier · 1 Faith')
+  expect(footer).toContain(attr('challenge', { target: ruin.id, actor: a.station.id, formation: 'spread' }))
+  party = editParty(w, party, b.station.id)
+  expect(party).toEqual([b.station.id])
+  expect(editParty(w, party, b.station.id)).toEqual([])
+  b.d.rest = 20
+  expect(challengeFooter(w, ruin, party)).toContain('disabled')
+  expect(editParty(w, [], b.station.id)).toEqual([])
+})
+
+it('shows every filled seat after garrison upgrades and includes Faith dots before a first spell', () => {
+  const { w, ruin, a } = expedition()
+  const party = editParty(w, [], a.station.id)
+  a.station.improvements!.garrison = 2
+  const common = { kind: 'dot' as const, post: a.station.id, seated: true, owner: 'p', x: 100, y: 0 }
+  for (let seat = 7; seat > 0; seat--) {
+    spawn(w, { ...common, dotType: 'military', seat, name: 'Guard ' + seat })
+  }
+  spawn(w, { ...common, dotType: 'faith', seat: 9, name: 'Novice' })
+  const panel = challengePanel(w, ruin, party)
+  expect(panel).toContain('8/8 soldiers · 2/2 Faith')
+  expect(panel).toContain('Novice · Faith Military')
+  expect(panel).toContain('No field spells learned')
+  expect(panel.match(/class="expedition-unit"/g)).toHaveLength(10)
+  expect(panel.indexOf('Guard 1')).toBeLessThan(panel.indexOf('Guard 7'))
+  expect(challengeFooter(w, ruin, party)).toContain('8 soldiers · 2 Faith')
 })
 
 it('displays difficulty, changing battle health, wave warning and field magic cooldowns', () => {
@@ -51,7 +76,7 @@ it('displays difficulty, changing battle health, wave warning and field magic co
   expect(summary).toContain('18 crystals')
   a.d.level = 4
   a.d.militaryRanks = { conditioning: 3, armor: 3 }
-  expect(command(w, 'challenge', { target: ruin.id, actors: [a.d.id], support: [a.c.id], formation: 'assault' })).toBe('')
+  expect(command(w, 'challenge', { target: ruin.id, actor: a.station.id, formation: 'assault' })).toBe('')
   f.encounter!.engagedAt = 0
   w.tick = 70
   a.c.fieldCooldowns = { ray: 140 }

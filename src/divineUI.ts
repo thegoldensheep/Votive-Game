@@ -1,10 +1,11 @@
-import { ready, casterReady, formations, nextWave, ruinRank, ruinStats, wounded } from './encounters'
+import { formations, nextWave, ruinRank, ruinStats, wounded } from './encounters'
 import { energyFraction, unavailable } from './energy'
 import { manaCap } from './faith'
 import { canCast, spells, spellTerms } from './divine'
 import { goods, numerals, processors } from './data'
-import { dotName, fieldNames, maxHealth, soldierStats, stationOf } from './military'
-import { pouchCapacity, wingReadyIssue } from './outpost'
+import { dotName, fieldNames, maxHealth, soldierSeats, soldierStats, stationOf } from './military'
+import { pouchCapacity } from './outpost'
+import { unitCounts, unitIssue, unitRoster, unitStation } from './units'
 import { stored } from './production'
 import { dist, live, type Entity, type Formation, type Point, type World } from './model'
 import { attr, btn, esc, focus, go, icon, nav, type Icon } from './ui'
@@ -54,12 +55,12 @@ export function divineControls(w: World, e: Entity) {
   if (unavailable(e)) return profile
   let duty: string
   if (e.inBattle && f.encounter) duty = nav('View battle', 'challenge', f.encounter.ruin)
-  else if (e.patrol) duty = btn('Recall patrol', 'recall', { actor: e.id })
   else if (e.returningHome) duty = '<small>Returning to recover</small>'
-  else if (caster) duty = go('Shield', 'Known ruins', 'ruins')
-  else if (!f.levels.patrol) duty = go('Atom', 'Research patrols', 'research')
-  else if (!ready(w, e)) duty = '<small>Assign to a military station to patrol.</small>'
-  else duty = btn('Set patrol route', 'aim', { type: 'patrol', actor: e.id })
+  else {
+    const station = unitStation(w, e)
+    duty = station ? nav('Command at station', 'inspect', station.id)
+      : '<small>Assign to a military station to join a unit.</small>'
+  }
   return `<h3>Military duty</h3>${profile}<div class="row">${duty}
     ${wounded(w, e) && f.levels.mend ? castButton(w, 'mend', e.id) : ''}</div>`
 }
@@ -139,27 +140,12 @@ export function ruinSummary(w: World, ruin: Entity) {
     <small>Recommended level ${numerals[rank - 1]}${rank === 4 ? ' with spell support' : ''}</small>`
 }
 
-// Re-check availability as time passes while the player assembles an expedition.
-// A station can send its casters only while represented by at least one soldier.
-function roster(w: World, selection: string[]) {
-  const actors = selection.filter((id) => ready(w, w.entities[id]))
-  const stations = new Set(actors.map((id) => w.entities[id].post))
-  const support = selection.filter((id) => {
-    const d = w.entities[id]
-    return d && d.dotType === 'faith' && stations.has(d.post) && casterReady(w, d)
-  })
-  return { actors, stations, support }
-}
-
-export function editParty(w: World, selection: string[], id: string, move?: number) {
-  const { actors, support } = roster(w, selection)
-  const list = w.entities[id]?.dotType === 'faith' ? support : actors
-  const index = list.indexOf(id)
-  if (move) {
-    if (index >= 0 && list[index + move]) list.splice(index + move, 0, ...list.splice(index, 1))
-  } else if (index >= 0) list.splice(index, 1)
-  else if (list.length < (list === support ? 2 : 4)) list.push(id)
-  return [...actors, ...roster(w, [...actors, ...support]).support]
+// Keep only a station ID, so membership can change while the panel is open.
+export function editParty(w: World, selection: string[], id: string) {
+  const station = w.entities[id]
+  if (id === selection[0]) return []
+  if (!station || station.type !== 'station' || unitIssue(w, station)) return selection
+  return [id]
 }
 
 function fieldLoadout(w: World, d: Entity) {
@@ -199,10 +185,13 @@ function enemies(w: World, ruin: Entity) {
 export function challengeFooter(w: World, ruin: Entity, party: string[], chosen?: Formation) {
   const f = w.factions.p
   if (f.encounter || f.loot || ruin.defeated) return ''
-  const { actors, support } = roster(w, party)
+  const station = w.entities[party[0]]
+  const members = station?.type === 'station' ? unitRoster(w, station) : []
+  const ready = station?.type === 'station' && !unitIssue(w, station, members)
+  const summary = ready ? unitCounts(members).label : 'Choose a ready unit'
   const formation = chosen ?? f.formation ?? 'shield'
-  return `<div class="between expedition-confirm"><strong>${actors.length}/4 soldiers · ${support.length}/2 casters</strong>
-    ${btn('Confirm challenge', 'challenge', { target: ruin.id, actors, support, formation }, 'primary', !actors.length)}</div>`
+  return `<div class="between expedition-confirm"><strong>${summary}</strong>
+    ${btn('Confirm challenge', 'challenge', { target: ruin.id, actor: station?.id, formation }, 'primary', !ready)}</div>`
 }
 
 export function challengePanel(w: World, ruin: Entity, party: string[], chosen?: Formation) {
@@ -237,43 +226,34 @@ export function challengePanel(w: World, ruin: Entity, party: string[], chosen?:
       }).join('')}</div>`
   }
 
-  const { actors, stations, support } = roster(w, party)
-  const positions = actors.map((id, i) => {
-    const d = w.entities[id]
-    return `<div class="between"><strong>${i === 0 ? 'Front' : i + 1} · ${esc(d.name)}</strong>
-      <div class="row">
-      ${btn('Earlier', 'party', { id, move: -1 }, '', !i)}
-      ${btn('Later', 'party', { id, move: 1 }, '', i === actors.length - 1)}</div></div>`
+  const stations = live(w, 'p').filter((b) => b.type === 'station' && b.built)
+  let members: Entity[] = []
+  const choices = stations.map((station) => {
+    const selected = party[0] === station.id
+    const roster = unitRoster(w, station)
+    const issue = unitIssue(w, station, roster)
+    if (selected && !issue) members = roster
+    const { soldiers, faith } = unitCounts(roster)
+    const capacity = `${soldiers}/${soldierSeats(station)} soldiers` +
+      (station.improvements?.outpost ? ` · ${faith}/2 Faith` : '')
+    const label = esc(station.name) + ' · ' + coordinates(station)
+    return `<div class="card between" role="group" aria-label="${label}"><div><strong>${label}</strong>
+      <small>${capacity}</small>${issue ? '<small class="warn">' + esc(issue) + '</small>' : ''}</div>
+      ${btn(selected ? 'Deselect unit' : 'Select unit', 'party', { id: station.id },
+        selected ? 'primary' : '', !selected && !!issue)}</div>`
   }).join('')
-  const groups = new Map<Entity, Entity[]>()
-  for (const d of live(w, 'p')) {
-    const station = ready(w, d) ? w.entities[d.post!] : stationOf(w, d)
-    if (!station) continue
-    if (!groups.has(station)) groups.set(station, [])
-    groups.get(station)!.push(d)
-  }
-  const staff = [...groups].map(([station, group]) => {
-    const cards = group.sort((a, b) => Number(a.dotType === 'faith') - Number(b.dotType === 'faith')).map((d) => {
-      const caster = d.dotType === 'faith'
-      const list = caster ? support : actors
-      const selected = list.includes(d.id)
-      const blocker = caster && (wingReadyIssue(w, d) ||
-        (!stations.has(station.id) && 'Select a soldier from this station first.'))
-      const button = btn((selected ? 'Remove ' : 'Send ') + d.name, 'party', { id: d.id }, selected ? 'primary' : '',
-        !selected && (!!blocker || list.length >= (caster ? 2 : 4)))
-      return combatant(w, d, button, blocker ? `<small class="warn">${esc(blocker)}</small>` : '')
-    })
-    return `<h3>${esc(station.name)} · ${coordinates(station)}</h3><div class="expedition-grid">${cards.join('')}</div>`
-  }).join('')
-  const low = actors.some((id) => w.entities[id].level < ruinRank(w, ruin))
+  const cards = members.map((d, i) =>
+    combatant(w, d, '', i === 0 ? '<small class="good">Front · Takes direct hits</small>' : ''),
+  ).join('')
+  const low = members.some((d) => d.dotType === 'military' && d.level < ruinRank(w, ruin))
   return `${head}<h3>Formation</h3>
     <div class="formations">${formations.map((key) =>
       `<button ${attr('formation', { formation: key })} aria-pressed="${formation === key}">
       <strong>${formationInfo[key][0]}</strong><small>${formationInfo[key][1]}</small></button>`).join('')}</div>
     <h3>Choose your expedition</h3>
-    <small>The front soldier takes direct hits. Each caster needs a soldier from their station. Injured dots retreat to recover.</small>
-    ${staff || '<p>Assign military dots to a station or recall a patrol.</p>' + go('Home', 'Buildings', 'buildings')}
-    ${positions ? '<h3>Marching order</h3>' + positions : ''}
+    <small>Choose one station. All available soldiers and attached Faith dots march together in seat order.</small>
+    ${choices || '<p>Build a military station and assign a soldier.</p>' + go('Home', 'Buildings', 'buildings')}
+    ${cards ? '<h3>Marching order</h3><div class="expedition-grid">' + cards + '</div>' : ''}
     ${low ? '<p class="warn">Some soldiers are below the recommended level. Bring magic or train them before departure.</p>' : ''}`
 }
 

@@ -6,6 +6,7 @@ import { draw, picks, worldPos, screen, viewed, center, revealSelection } from '
 import { Session, View, markup, setup, settingsData, keymap, randomSeed } from './display'
 import { Point, World, dist, live } from './model'
 import { aimTarget, spellParams, editParty } from './divineUI'
+import { unitStation } from './units'
 import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
@@ -130,8 +131,11 @@ function panel(name = '', id?: string, replace = false, options: Partial<View> =
   const target = id && w?.entities[id]
   if (target) {
     v.selected = target.id
-    if (name === 'inspect' && (target.kind === 'god' || target.kind === 'dot')) selectActor(target.id)
-  } else if (!name && w) v.selected = actor().id
+    if (name === 'inspect' && (target.kind === 'god' || target.kind === 'dot' || unitStation(w!, target)))
+      selectActor(target.id)
+    if (name === 'challenge' && w!.entities[v.actor]?.type === 'station')
+      v.party = editParty(w!, [], v.actor)
+  } else if (!name && w) v.selected = v.actor
   if (name === 'new') s.o = setup()
   if (name) s.aim = undefined
   update()
@@ -152,7 +156,7 @@ function focusAt(p: Point, id = '', follow = false) {
   v.camera.y = p.y
   if (id && s.w) {
     const e = s.w.entities[id]
-    if (e && !e.dead && e.owner === 'p' && ['god', 'dot'].includes(e.kind)) selectActor(id)
+    if (e && !e.dead && e.owner === 'p' && (['god', 'dot'].includes(e.kind) || unitStation(s.w, e))) selectActor(id)
   }
   v.follow = follow ? id : ''
   panel()
@@ -179,7 +183,8 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
   )
     v.camera = { x: cam.x, y: cam.y, z: Number(cam.z) }
   const restored = w.entities[view?.actor]
-  v.actor = v.selected = restored?.kind === 'dot' && restored.owner === f.id ? restored.id : f.god
+  v.actor = v.selected = view?.actor === '' ? '' : unitStation(w, restored)?.id ??
+    (restored?.kind === 'dot' && restored.owner === f.id && !restored.dead ? restored.id : f.god)
   if (Array.isArray(view?.plans))
     v.plans = view.plans.filter(
       (order: unknown) =>
@@ -237,12 +242,9 @@ async function save(manual = false) {
   }
 }
 
-function actor() {
-  const w = s.w!
-  return w.entities[s.v.actor] ?? w.entities[w.factions.p.god]
-}
 function selectActor(id: string) {
-  s.v.actor = id
+  const w = s.w!
+  s.v.actor = unitStation(w, w.entities[id])?.id ?? id
   if (s.v.follow !== id) s.v.follow = ''
 }
 function action(type: string, p: any = {}) {
@@ -323,11 +325,18 @@ function commit() {
 function choose(id: string, right = false) {
   const e = s.w?.entities[id]
   if (!e || !viewed(s.w!, e)) return
-  if (right) {
-    const p = { actor: actor().id, target: id }
-    if (e.kind === 'resource') return action(!e.surveyed && actor().kind === 'god' ? 'survey' : 'mine', p)
+  if (right && s.v.actor) {
+    if (s.w!.entities[s.v.actor]?.type === 'station')
+      return action('move', { actor: s.v.actor, x: e.x, y: e.y })
+    const p = { actor: s.v.actor, target: id }
+    if (e.kind === 'resource') return action(!e.surveyed && s.v.actor === s.w!.factions.p.god ? 'survey' : 'mine', p)
     if (e.kind === 'building' && (!e.built || e.upgrading)) return action('assist', p)
     if (e.type === 'temple' || e.type === 'storehouse' || processors[e.type]) return action('unload', p)
+  }
+  if (e.deployed || e.inBattle) {
+    selectActor(id)
+    panel()
+    return
   }
   if (s.v.follow !== id) s.v.follow = ''
   panel('inspect', id, true)
@@ -365,13 +374,14 @@ async function handle(a: string, p: any = {}) {
       if (confirm('Dismiss this portal pair? Opening a new one costs mana.')) action(a, p)
       break
     case 'party':
-      if (w) v.party = editParty(w, v.party || [], p.id, p.move)
+      if (w) v.party = editParty(w, v.party || [], p.id)
       break
     case 'formation':
       v.formation = p.formation
       break
     case 'challenge':
       if (action(a, p)) {
+        selectActor(p.actor)
         delete v.party
         delete v.formation
         document.querySelector('#sheet .body')?.scrollTo(0, 0)
@@ -392,6 +402,14 @@ async function handle(a: string, p: any = {}) {
       if (input && action(a, { target: p.target, name: input.value })) input.blur()
       break
     }
+    case 'commandUnit':
+      selectActor(p.id)
+      panel()
+      return
+    case 'deselect':
+      selectActor('')
+      panel()
+      return
     case 'close':
       close()
       break
@@ -745,11 +763,20 @@ canvas.addEventListener('pointerup', (e) => {
   } else {
     const list = picks(s, pos, e.pointerType === 'touch' ? 22 : 12)
     if (list.length > 1 && e.pointerType === 'touch') {
-      v.picks = list.map((e) => e.id)
-      panel('pick')
+      // Multiple nearby soldiers and Faith dots are a single touch target.
+      // Spell targeting still uses individual hits.
+      const choices = new Map<string, string>()
+      for (const hit of list) {
+        const key = unitStation(s.w, hit)?.id ?? hit.id
+        if (!choices.has(key) || hit.id === key) choices.set(key, hit.id)
+      }
+      v.picks = [...choices.values()]
+      if (v.picks.length === 1) choose(v.picks[0])
+      else panel('pick')
     } else if (list.length) choose(list[0].id, e.button === 2)
-    else if (v.panel && !(v.panel === 'inspect' && v.selected === actor().id)) close()
-    else action('move', { actor: actor().id, ...pos })
+    else if (v.panel && !(v.panel === 'inspect' &&
+      (v.selected === v.actor || unitStation(s.w, s.w.entities[v.selected])?.id === v.actor))) close()
+    else if (v.actor) action('move', { actor: v.actor, ...pos })
   }
   update()
 })
@@ -783,6 +810,7 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (key === 'escape') {
+    if (w && !v.panel && !s.aim && !e.repeat) return run('deselect')
     clearPreview()
     close()
     update()

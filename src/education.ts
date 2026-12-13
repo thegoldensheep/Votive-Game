@@ -86,7 +86,7 @@ export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'l
     } else if (school.type !== 'workerSchool') return 'Choose a Worker Training School'
   } else if (dot.dotType !== schools[school.type]) return 'Only ' + schools[school.type] + ' dots can take this course'
   if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
-  if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
+  if (dot.inBattle || dot.deployed || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (dot.post && schools[w.entities[dot.post].type]) return 'Release this student first'
   return courseIssue(w.factions.p, dot, course)
 }
@@ -237,7 +237,7 @@ export function queueRole(dot: Entity, course?: string) {
   if (course) return isEnergyCourse(course) && dot.dotType !== 'faith' ? 'worker' : dot.dotType
 }
 
-export const canEnroll = (dot: Entity) => !unavailable(dot) && !dot.inBattle && !dot.patrol && !dot.returningHome
+export const canEnroll = (dot: Entity) => !unavailable(dot) && !dot.inBattle && !dot.deployed && !dot.patrol && !dot.returningHome
 
 export function queueInfo(w: World, dot: Entity) {
   const queue = w.factions.p.schoolQueue ?? []
@@ -348,7 +348,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   const dot = w.entities[p.actor]
   if (!dot || dot.dead || dot.kind !== 'dot' || dot.owner !== f.id) return 'Choose one of your dots'
   if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
-  if (dot.inBattle || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
+  if (dot.inBattle || dot.deployed || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (action === 'release') {
     if (!dot.post) return 'This dot has no post'
     const station = stationOf(w, dot)
@@ -521,7 +521,7 @@ export function tickStaff(w: World, own: Entity[]) {
   let standby = 0
   for (const dot of own) {
     if (dot.kind !== 'dot' || (dot.dotType === 'worker' && !dot.post)) continue
-    if (dot.rest !== undefined || dot.inBattle || dot.patrol || dot.returningHome || dot.gathering) continue
+    if (dot.rest !== undefined || dot.inBattle || dot.deployed || dot.patrol || dot.returningHome || dot.gathering) continue
     if (!dot.seated) attend(w, dot, home, dot.post ? 0 : standby++)
     if (dot.seated && dot.post && schools[w.entities[dot.post].type]) study(w, dot, w.entities[dot.post])
   }

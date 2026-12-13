@@ -133,6 +133,9 @@ export interface Entity extends Point {
   hp?: number
   defeated?: boolean
   beacon?: boolean
+  unitOrder?: Point & { kind: 'move' | 'patrol' | 'recall'; returning?: boolean }
+  deployed?: boolean
+  // Individual patrols can still be present in earlier saves.
   patrol?: Point
   patrolReturn?: boolean
   inBattle?: boolean

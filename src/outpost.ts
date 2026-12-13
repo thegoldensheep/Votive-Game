@@ -50,7 +50,7 @@ export function rankedCandidates(w: World, station: Entity) {
   const versatile = (d: Entity) => Number(colors.every((g) => d.fieldSpells?.some((id) => fieldCosts[id].good === g)))
   const energy = (d: Entity) => d.infinite ? Infinity : d.energy ?? maxEnergy(d)
   return live(w, f.id).filter((d) =>
-    d.kind === 'dot' && d.dotType === 'faith' && !unavailable(d) && !d.inBattle && !d.returningHome &&
+    d.kind === 'dot' && d.dotType === 'faith' && !unavailable(d) && !d.inBattle && !d.deployed && !d.returningHome &&
     (!d.post || d.post === f.temple) && !stationOf(w, d),
   ).sort((a, b) =>
     versatile(b) - versatile(a) || (b.fieldSpells?.length ?? 0) - (a.fieldSpells?.length ?? 0) ||
@@ -102,7 +102,7 @@ export function tickOutposts(w: World) {
   const own = live(w, 'p')
   const cap = pouchCapacity(w)
   const crew = own.filter((d) => d.kind === 'dot' && d.dotType === 'faith' && !unavailable(d) &&
-    !d.inBattle && !d.returningHome && d.post && stationOf(w, d)?.id === d.post &&
+    !d.inBattle && !d.deployed && !d.returningHome && d.post && stationOf(w, d)?.id === d.post &&
     (d.gathering || (d.seated && w.tick % 5 === 0 && colors.some((g) => (d.pouch?.[g] ?? 0) < cap))))
   if (!crew.length) return
 

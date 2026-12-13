@@ -39,6 +39,7 @@ import { trainingFraction } from './education'
 import { storageCapacity, total } from './production'
 import { researchBars } from './progression'
 import { escortPositions, nextWave, ruinRank, ruinStats } from './battle'
+import { unitRoster, unitStation } from './units'
 import { dotName, fieldCosts, maxHealth, stationOf } from './military'
 const danger = '#ff806b'
 // Measure on sheet changes, not for each projected object. The panel can
@@ -227,6 +228,9 @@ function structure(
     school = schools[type],
     material = processors[type],
     warehouse = type === 'storehouse'
+  // Expand the silhouette inside the original construction footprint.
+  const garrison = type === 'station' ? e?.improvements?.garrison ?? 0 : 0
+  r *= 1 + 0.06 * garrison
   const upgraded = e?.upgraded || e?.branch || (e?.improvements && Object.keys(e.improvements).length > 0)
   const ink = '#0e1420'
   const sides = hall || warehouse ? 6 : material ? 8 : school ? 5 : 4
@@ -330,7 +334,11 @@ function structure(
       poly([-0.42, -0.39, 0.42, -0.39, 0.42, 0.08, 0, 0.51, -0.42, 0.08], col + '34', col, pen)
       line(-0.28, -0.02, 0, -0.18, col, pen)
       line(0, -0.18, 0.28, -0.02, col, pen)
-      for (const i of [-1, 1]) for (const j of [-1, 1]) fill(i * 0.69, j * 0.69, 0.1, col)
+      // Each side has two, three or four posts as the garrison grows.
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < 2 + garrison; i++)
+          fill(side * 0.69, (2 * i / (1 + garrison) - 1) * 0.69, 0.1, col)
+      }
     }
   }
   c.restore()
@@ -491,6 +499,16 @@ function renderMap(s: Session, t: number, alpha: number) {
   const needsOre =
     opening &&
     !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) + (e.inv.Fe ?? 0) * 4 >= 8)
+  const station = unitStation(w, sel)
+  const squad = station && new Set(unitRoster(w, station))
+  if (station?.unitOrder && squad?.size) {
+    const order = station.unitOrder
+    const leader = squad.values().next().value!
+    if (order.kind === 'patrol') dashed(at(station), at(order), gold + '80')
+    else if (leader.status !== 'Holding position') dashed(at(leader), at(order), f.color + '80')
+    const marker = at(order)
+    outline(marker.x, marker.y, 9, gold)
+  }
   if (sel?.type === 'station' && sel.improvements?.outpost) {
     const p = at(sel)
     c.setLineDash([3, 7])
@@ -524,7 +542,7 @@ function renderMap(s: Session, t: number, alpha: number) {
       if (e.rest < 0 && e === sel) dashed(at(e), at(w.entities[e.home]), f.color + '80')
       continue
     }
-    if (!e.task && !e.post) continue
+    if (e.deployed || (!e.task && !e.post)) continue
     const task = e.task
     const target =
       e.inBattle && f.encounter
@@ -700,6 +718,7 @@ function renderMap(s: Session, t: number, alpha: number) {
         }
       }
     }
+    if (squad?.has(e) && e !== sel) outline(x, y, r + 3, ivory)
     if (e === sel || v.pin === e.id) outline(x, y, r + 8, e === sel ? ivory : gold)
     if (v.hover === e.id && !aim) outline(x, y, r + 12, f.color)
   }

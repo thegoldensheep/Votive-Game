@@ -157,6 +157,14 @@ Each column gives the total benefit for that course. Field tactics adds one dama
 | Pathfinding · patrol sight | +20% | +40% | +60% |
 | Recuperation · temple healing | 3 HP/s | 4 HP/s | 6 HP/s |
 
+### Command a military unit
+
+Each Military Station controls one unit. Assign one to four soldiers to start. Research and install **Garrison expansion** to raise that station’s capacity to six and then eight. Fill the new seats to grow the unit. A **Military Faith Outpost** adds up to two Faith dots to the same unit, even before they learn spells.
+
+Select the station and tap open ground, or choose **Command unit** to close the panel first. The unit forms up, travels at the pace of its slowest member and holds at the destination. Tap a new location to redirect it. Tap any deployed member to select the unit again. **Recall** brings the unit back to the station for classes, reassignment and resupply. After researching **Patrols**, use **Set patrol route** to send the unit back and forth between the station and a point on the map.
+
+Dots who are training, sleeping or recovering rejoin a move or patrol when they return to duty. An expedition takes the available members at departure.
+
 ### Military Faith Outpost
 
 After Military construction and Revelation, research **Military Faith Outpost** for 729 points at a Military Science Hall. Select a completed Military Station and choose **Install Faith wing**. A level II builder needs 10 iron, 6 copper and 210 base seconds. Each station can have one wing. Its two Faith seats are in addition to the four, six or eight military positions.
@@ -180,9 +188,9 @@ Ponder each unlock, then teach the lesson to individual Faith dots. Violet Burst
 
 ### Guardian expeditions
 
-Research Patrols to reveal the map safely. Open **Focus → Known ruins** or **Plan expedition** at a station. Pick one to four soldiers and up to two ready Faith Military dots. **Each caster needs at least one soldier from its own station in the departing party.** You can mix stations. Once deployed, casters support the whole party.
+Open **Focus → Known ruins** or **Plan expedition** at a station. Choose one unit and a formation. All available soldiers and attached Faith dots march together. Casters need learned field spells and crystals to cast.
 
-Move a durable soldier to the front. **Shield Wall** reduces direct damage by 25% and outgoing damage by 10%. **Assault** raises outgoing damage by 15% and incoming damage by 10%. **Spread** halves area damage and reduces outgoing damage by 5%.
+The first available soldier in seat order takes direct hits. **Shield Wall** reduces direct damage by 25% and outgoing damage by 10%. **Assault** raises outgoing damage by 15% and incoming damage by 10%. **Spread** halves area damage and reduces outgoing damage by 5%.
 
 | Ruin | Distance from temple | Guardian HP | Escorts | Reward of each crystal color |
 | --- | ---: | ---: | ---: | ---: |
@@ -195,7 +203,7 @@ Combat begins when the party assembles. Soldiers attack escorts first. Higher gu
 
 ## Controls and saves
 
-Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Right-click a deposit or construction site for a quick order. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
+Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Tap **×** beside the selected item or press Escape on the map to deselect it. Current orders continue. Right-click a deposit or construction site for a quick order. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
 
 God finishes your direct orders before resuming automatic work. Your build, upgrade, research, pondering and resource orders influence automatic tasks for one minute of game time. God helps with recent projects first, then work needed for Ascension. Check God’s panel to see why a task was chosen. You still decide which buildings to place, projects to pursue and gift to claim.
 

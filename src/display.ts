@@ -1,4 +1,5 @@
 import { dotName } from './military'
+import { unitCounts, unitRoster, unitStatus } from './units'
 import { energyMeter } from './inspectorParts'
 import { output } from './trainingPanels'
 import { agePanel, goalsButton } from './ages'
@@ -8,7 +9,7 @@ import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './u
 import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
-import { type World, type Point, type Good, type Formation, live, dist } from './model'
+import { type World, type Entity, type Point, type Good, type Formation, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
@@ -166,12 +167,13 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open Goals at the top of the screen to track your next milestones and choose a permanent gift.</p>
 <h3>Age II · Awakening</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
-<p>Find ruins under Focus. Farther ruins have stronger guardians and escorts. Train at a Military School, then choose a formation and up to four soldiers. The first in line takes direct hits. Injured dots recover at the temple.</p>
-<p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two casters can accompany soldiers from their own station. Their crystals power automatic spells. God can still cast from the spellbook.</p>
+<p>Select a military station, then tap open ground to move its unit. Recall brings everyone back. A station holds four soldiers. Each garrison upgrade adds room for two more, up to eight.</p>
+<p>Find ruins under Focus. Farther ruins have stronger guardians and escorts. Choose one station and a formation. The first available soldier in seat order takes direct hits. Injured dots recover at the temple.</p>
+<p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two Faith dots automatically join the unit. Their crystals power automatic spells. God can still cast from the spellbook.</p>
 <h3>Navigate</h3>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
 <p>God follows your orders first, then helps with your recent projects and work needed for Ascension. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
-<p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement.</p>`
+<p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement. On the map, press Escape or tap the × beside your unit to deselect it. Its current orders continue.</p>`
 
 const titles: Record<string, string> = {
   ...inspectorTitles,
@@ -242,7 +244,7 @@ function content(s: Session): string {
     case 'challenge':
       return challengePanel(w, e, v.party || [], v.formation)
     case 'inspect':
-      return inspect(w, e, w.entities[v.actor])
+      return inspect(w, e, w.entities[v.actor] ?? w.entities[f.god])
     case 'assign':
     case 'convert':
       return staffing(w, e, v.candidate, v.seat)
@@ -385,6 +387,37 @@ function prayerOffer(w: World, v: View) {
   </section>`
 }
 
+function unitControls(w: World, unit: Entity | undefined, spawn: ReturnType<typeof spawnStatus>) {
+  const f = w.factions.p
+  if (!unit) return `<span class="no-selection">No selection</span>${action('Navigation', 'Find God', 'focus', { id: f.god })}`
+  const findGod = ib('Navigation', 'Find God', 'focus', { id: f.god })
+  const deselect = ib('X', 'Deselect', 'deselect')
+  const inspect = attr('panel', { panel: 'inspect', id: unit.id })
+  const subject = (name: string, vitals: string, activity: string) =>
+    `<button class="subject${unit.type === 'station' ? ' squad' : ''}" ${inspect}>${icon(glyph(unit), 21)}<span>
+      <strong>${esc(name)}</strong><small class="vitals">${esc(vitals)}</small>
+      <small class="activity">${esc(activity)}</small>${unit.kind === 'dot' ? energyMeter(unit) : ''}</span></button>${deselect}`
+  if (unit.type === 'station') {
+    const members = unitRoster(w, unit)
+    const deployed = unit.unitOrder || members.some((d) => d.patrol)
+    return subject('Military unit', unitCounts(members).label, unitStatus(w, unit, members))
+      + (deployed ? btn('Recall', 'recall', { actor: unit.id }) : '') + findGod
+  }
+  if (unit.kind === 'dot') {
+    return subject(dotName(w, unit), unit.dotType, unit.rest || unit.conversion ? output(w, unit) : unit.status)
+      + (availableWorker(unit) ? btn('Auto', 'auto', { actor: unit.id }) : '') + findGod
+  }
+  const { blocked, remaining } = spawn
+  const held = (Object.keys(unit.inv) as Good[]).find((g) => unit.inv[g]) || 'O'
+  return subject(dotName(w, unit), divineWork.constructionRate + '× build', unit.status) +
+    `<button class="hold" aria-label="God cargo" ${inspect}>${material(held, unit.inv[held] || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
+      <button class="primary create" aria-label="Spawn dot" title="${esc(blocked || 'Spawn dot')}" ${attr('birth', { target: unit.id })} ${blocked ? 'disabled' : ''}>
+        ${remaining ? Math.ceil(remaining / 20) + 's' : 'Spawn dot'}<small>${f.autoSpawn ? 'Auto · ' : ''}${spawnIron} ingots · ${spawnMana} mana</small></button>
+      <button class="auto-toggle" role="switch" aria-label="Auto-spawn" title="Auto-spawn" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>${icon('RotateCcw', 16)}<span>Auto</span></button>
+      ${canRekindle(w) && !f.kindling ? btn('Rekindle', 'rekindle') : ''}
+      ${cargo(unit) ? ib('Home', 'Return and unload', 'unload') : ''}`
+}
+
 function hud(s: Session) {
   const w = s.w!,
     { aim, v, speed } = s,
@@ -399,11 +432,11 @@ function hud(s: Session) {
       <small>Click to place, or tap a site and confirm.</small>
       <div class="row">${btn(multiple ? 'Done' : 'Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
   }
-  const { dots, beds, blocked, remaining } = spawnStatus(w)
+  const spawn = spawnStatus(w)
+  const { dots, beds } = spawn
   const mana = Math.floor(f.charge),
     cap = manaCap(f),
     { generated, work, gates, net: rate } = manaFlow(w)
-  const held = (Object.keys(unit.inv) as Good[]).find((g) => unit.inv[g]) || 'O'
   const age = f.age === 1 ? 'I' : 'II'
   const offer = !v.panel && !s.readOnly ? prayerOffer(w, v) : ''
   const hintAction = !v.panel && !offer && v.hints ? hint(w) : ''
@@ -421,26 +454,11 @@ function hud(s: Session) {
       <button aria-label="Time" ${attr('panel', { panel: 'time' })}><span class="secondary">${clock(w.tick)}</span>${speed}×${v.plans.length ? ' +' + v.plans.length : ''}</button>
       ${ib('Menu', 'Menu', 'panel', { panel: 'menu' })}</div></header>`
   if (v.panel) return top
-  const god = unit.kind === 'god'
   return (
     top +
     offer +
     `<div class="orders glass">
-    <div class="strip unit">
-      <button class="subject" ${attr('panel', { panel: 'inspect', id: unit.id })}>${icon(glyph(unit), 21)}<span>
-        <strong>${esc(dotName(w, unit))}</strong><small class="vitals">${god ? divineWork.constructionRate + '× build' : unit.dotType}</small><small class="activity">${esc(unit.rest || unit.conversion ? output(w, unit) : unit.status)}</small>${god ? '' : energyMeter(unit)}</span></button>
-      ${
-        god
-          ? `<button class="hold" aria-label="God cargo" ${attr('panel', { panel: 'inspect', id: unit.id })}>${material(held, unit.inv[held] || 0)}<small>${cargo(unit)}/${capacity(w, unit)}</small></button>
-      <button class="primary create" aria-label="Spawn dot" title="${esc(blocked || 'Spawn dot')}" ${attr('birth', { target: unit.id })} ${blocked ? 'disabled' : ''}>
-        ${remaining ? Math.ceil(remaining / 20) + 's' : 'Spawn dot'}<small>${f.autoSpawn ? 'Auto · ' : ''}${spawnIron} ingots · ${spawnMana} mana</small></button>
-      <button class="auto-toggle" role="switch" aria-label="Auto-spawn" title="Auto-spawn" aria-checked="${f.autoSpawn}" ${attr('autoSpawn', { enabled: !f.autoSpawn })}>${icon('RotateCcw', 16)}<span>Auto</span></button>
-      ${canRekindle(w) && !f.kindling ? btn('Rekindle', 'rekindle') : ''}
-      ${cargo(unit) ? ib('Home', 'Return and unload', 'unload') : ''}`
-          : (availableWorker(unit) ? btn('Auto', 'auto', { actor: unit.id }) : '') +
-            ib('Navigation', 'Find God', 'focus', { id: f.god })
-      }
-    </div>
+    <div class="strip unit">${unitControls(w, unit, spawn)}</div>
     <div class="zoom strip">${ib('Plus', 'Zoom in', 'zoom', { by: 1.3 })}${ib('Minus', 'Zoom out', 'zoom', { by: 1 / 1.3 })}${ib('Focus', 'Focus', 'panel', { panel: 'focus' })}</div>
     <div class="strip mainbar">${v.follow ? ib('X', 'Stop following', 'unfollow') : ''}${go('Hammer', 'Build', 'build')}${action('Landmark', 'Temple', 'panel', { panel: 'inspect', id: f.temple })}${go('Atom', 'Science', 'research')}${go('Sparkles', 'Spellbook', 'spells')}</div>
   </div>`

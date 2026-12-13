@@ -25,6 +25,7 @@ import { faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
 import { godReason } from './focus'
 import { spawnStatus } from './sim'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
+import { unitIssue, unitRoster, unitStatus } from './units'
 import { divineControls } from './divineUI'
 import {
   energyMeter,
@@ -199,6 +200,22 @@ function unit(w: World, e: Entity) {
       ${e.history.map((h) => '<small>' + esc(h) + '</small>').join('')}</section></div>`
 }
 
+function unitOrders(w: World, station: Entity) {
+  const members = unitRoster(w, station)
+  const issue = unitIssue(w, station, members)
+  const actor = station.id
+  const deployed = station.unitOrder || members.some((d) => d.patrol)
+  const patrol = w.factions.p.levels.patrol
+    ? btn('Set patrol route', 'aim', { type: 'patrol', actor }, '', !!issue)
+    : go('Atom', 'Research patrols', 'research')
+  return `<strong>Military unit · ${unitStatus(w, station, members)}</strong>
+    <p>Tap open ground to move the whole unit. Soldiers and attached Faith dots hold there until recalled.</p>
+    <div class="row">${btn('Command unit', 'commandUnit', { id: actor }, 'primary', !!issue)}
+      ${deployed ? btn('Recall unit', 'recall', { actor }) : ''}
+      ${members.length ? action('LocateFixed', 'Follow unit', 'follow', { id: members[0].id }) : ''}
+      ${patrol}</div>`
+}
+
 function institution(w: World, e: Entity) {
   const role = specialistType(e)!,
     list = roster(w).filter((d) => d.post === e.id && d.dotType === role),
@@ -221,8 +238,8 @@ function institution(w: World, e: Entity) {
   })
   return `<div class="catalog"><div class="inspect-grid"><section><h3>${prayer ? 'Main temple' : esc(e.name)}</h3>
     ${prayer ? manaStatus(w) : ''}
-    ${prayer ? divineControls(w, e) : station && e.improvements?.outpost
-      ? '<p>Send up to four soldiers and two Faith casters to challenge a guardian.</p>' : '<p>' + description[e.type] + '</p>'}
+    ${prayer ? divineControls(w, e) : station
+      ? unitOrders(w, e) : '<p>' + description[e.type] + '</p>'}
     <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}
       ${station ? go('Shield', 'Plan expedition', 'ruins') + schoolResearch('outpost') : ''}</div>
     ${station ? wingSupplies(w, e) : ''}</section>

@@ -250,6 +250,16 @@ function checkMilitary(w: World, e: Entity) {
   const soldier = e.kind === 'dot' && e.dotType === 'military'
   const priest = e.kind === 'dot' && e.dotType === 'faith'
   const station = stationOf(w, e)
+  if (e.unitOrder !== undefined) {
+    const order = e.unitOrder
+    requireValid(f.age === 2 && e.kind === 'building' && e.type === 'station' && e.built && !e.dead &&
+      point(order) && ['move', 'patrol', 'recall'].includes(order.kind) && optionalFlag(order.returning) &&
+      (!order.returning || order.kind === 'patrol') && (order.kind !== 'patrol' || f.levels.patrol),
+      'unit order')
+  }
+  if (e.deployed !== undefined)
+    requireValid(e.deployed === true && (soldier || station) && e.post && w.entities[e.post]?.unitOrder &&
+      !e.seated && !e.conversion && !e.gathering && !e.inBattle && !e.returningHome && !e.patrol, 'deployed unit')
   if (e.militaryRanks !== undefined) {
     requireValid(soldier && f.age === 2 && record(e.militaryRanks) &&
       Object.entries(e.militaryRanks).every(([course, rank]) =>
@@ -296,7 +306,7 @@ function checkMilitary(w: World, e: Entity) {
     if (e.patrol !== undefined) requireValid(point(e.patrol), 'patrol')
     if (e.inBattle) {
       const roster = soldier ? f.encounter?.units : f.encounter?.support
-      requireValid(roster?.includes(e.id), 'expedition member')
+      requireValid(roster?.includes(e.id) && !w.entities[e.post].unitOrder, 'expedition member')
     }
   }
 }
@@ -486,7 +496,7 @@ function checkDivine(w: World) {
         !w.entities[fight.ruin].defeated &&
         strings(fight.units) &&
         fight.units.length > 0 &&
-        fight.units.length <= 4 &&
+        fight.units.length <= 8 &&
         new Set(fight.units).size === fight.units.length &&
         fight.units.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead &&
           w.entities[key].dotType === 'military'),
@@ -502,6 +512,10 @@ function checkDivine(w: World) {
     requireValid(strings(support) && support.length <= 2 && new Set(support).size === support.length &&
       support.every((key) => id(key) && w.entities[key]?.inBattle && !w.entities[key].dead &&
         stationOf(w, w.entities[key])), 'expedition support')
+    // Older saves can contain mixed expeditions of up to four soldiers.
+    if (fight.units.length > 4)
+      requireValid(!fight.legacy && [...fight.units, ...support].every((key) =>
+        w.entities[key].post === w.entities[fight.units[0]].post), 'expanded garrison')
     if (w.revision === 3 && !fight.legacy) {
       requireValid(Array.isArray(escorts) && escorts.length === ruinRank(w, ruin) - 1 &&
         escorts.every((hp) => bounded(hp, 0, ruinStats(w, ruin).escortHP)), 'guardian escorts')

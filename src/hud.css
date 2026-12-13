@@ -103,6 +103,9 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
 .left .orders .zoom { margin-left: 0; margin-right: auto }
 .left .orders .mainbar { border-right: 1px solid var(--rule); border-left: 0 }
 #app .strip .ib { padding: 0 }
+.orders .unit { flex: 1; container: unit / inline-size }
+.unit .no-selection { color: var(--muted); padding: 0 12px }
+.unit [data-a=deselect] { color: var(--muted) }
 .hold, .unit .create { flex-direction: column; gap: 0 !important }
 .unit .create { min-height: 52px }
 .unit .create small { color: inherit; font-size: .73rem }
@@ -212,8 +215,8 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   header .secondary { display: none }
   .unit .subject > span { display: block; max-width: 100% }
   .unit .subject .vitals { display: none }
+  .unit .squad .vitals { display: block }
   .unit .subject .brief { display: block }
-  .orders .unit { flex: 1 }
   .orders .subject { flex: 1; justify-content: start }
 }
 @media (max-width: 720px) {
@@ -307,9 +310,20 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
 @media(min-width:1080px) {
   body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: visible }
 }
-@media(max-width:1060px) {
+/* Leave room for the selection and its clear button as other actions appear. */
+@container unit (max-width: 34rem) {
   .unit .auto-toggle span { display:none }
-  .orders .unit { flex:1 }
+  .unit .create small { display:none }
+}
+@container unit (max-width: 510px) {
+  .orders .unit button[data-a=rekindle] {
+    position: absolute; bottom: calc(100% + 8px); right: 0;
+    background: var(--ink); border: 0; border-radius: 6px;
+  }
+}
+@container unit (max-width: 420px) {
+  .unit .subject svg { display: none }
+  .unit button { font-size: .82rem; padding-inline: 5px }
 }
 @media(max-width:410px) {
   .unit .hold small { font-size:.68rem }
@@ -333,7 +347,7 @@ header .stores .stat svg { color: currentColor }
   .orders .mainbar .act span { display: none }
   .orders .mainbar .act { width: 44px; padding: 0 }
 }
-@media(max-width:720px) {
+@media(max-width:900px) {
   .orders .mainbar:has(.ib) .ib { position: absolute; bottom: calc(100% + 8px); left: 0; background: var(--ink) }
 }
 @media(max-width:335px) {

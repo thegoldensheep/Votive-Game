@@ -47,10 +47,16 @@ export function walkingSeconds(w: World, u: Entity, destination: Point) {
   return fast + Math.max(0, distance / speed - fast * fleetfoot)
 }
 
+function speedBonus(w: World, d: Entity) {
+  return travelBonus(d) * (d.fleetUntil && d.fleetUntil >= w.tick ? fleetfoot : 1)
+}
+
 export function travelUnit(w: World, u: Entity, destination: Point, speed = walkSpeed, range = 0) {
   if (u.kind !== 'dot' || u.owner !== 'p') return move(u, destination, speed, range)
-  speed *= travelBonus(u)
-  if (u.fleetUntil && u.fleetUntil >= w.tick) speed *= fleetfoot
+  return walk(w, u, destination, speed * speedBonus(w, u), range)
+}
+
+function walk(w: World, u: Entity, destination: Point, speed: number, range = 0) {
   if (w.factions.p.gates?.length) {
     const { best } = walkingRoute(w, u, destination, range)
     if (best) {
@@ -61,4 +67,36 @@ export function travelUnit(w: World, u: Entity, destination: Point, speed = walk
     }
   }
   return move(u, destination, speed, range)
+}
+
+// Rally around the member closest to their slot so a reinforcement from
+// home joins the others without drawing them back to the station.
+export function march(w: World, members: Entity[], slots: Point[], speed = walkSpeed) {
+  let lead = 0
+  for (let i = 1; i < members.length; i++) {
+    if (dist(members[i], slots[i]) + 0.001 < dist(members[lead], slots[lead])) lead = i
+  }
+  const anchor = members[lead]
+  let together = true
+  for (const [i, d] of members.entries()) {
+    if (i === lead) continue
+    const position = {
+      x: anchor.x + (slots[i].x - slots[lead].x),
+      y: anchor.y + (slots[i].y - slots[lead].y),
+    }
+    if (!travelUnit(w, d, position, speed)) together = false
+  }
+  if (!together) return false
+
+  // Take a single route at the slowest member's pace, including gate jumps.
+  const { x, y } = anchor
+  const pace = speed * Math.min(...members.map((d) => speedBonus(w, d)))
+  const arrived = walk(w, anchor, slots[lead], pace)
+  for (const d of members) {
+    if (d === anchor) continue
+    d.x += anchor.x - x
+    d.y += anchor.y - y
+    d.angle = anchor.angle
+  }
+  return arrived
 }

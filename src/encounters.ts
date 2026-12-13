@@ -1,19 +1,15 @@
 import { dist, live, log, type Entity, type World } from './model'
 import { useEnergy, unavailable } from './energy'
-import { travelUnit } from './gates'
+import { march, travelUnit } from './gates'
 import { contents, room, storageCapacity } from './production'
 import { reveal } from './regions'
 import { maxHealth, soldierStats, stationOf } from './military'
-import { wingReadyIssue } from './outpost'
+import { cmdUnit, mobilize, standDown, tickUnit, unitIssue, unitRoster } from './units'
 import {
   battleWon, enemyAttack, fieldCast, formations, guardianHP, marchSpell, ruinRank, ruinStats, soldierAttack,
 } from './battle'
 
 export { formations, guardianHP, ruinRank, ruinStats, escortPositions, nextWave } from './battle'
-
-export function casterReady(w: World, d: Entity) {
-  return !!d && !wingReadyIssue(w, d)
-}
 
 export function wounded(w: World, d: Entity) {
   return !!d && (isSoldier(d) || !!stationOf(w, d)) && d.hp !== undefined && d.hp < maxHealth(d)
@@ -45,35 +41,35 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
     if (f.loot) return 'Free storage for your last reward before challenging another ruin'
     const ruin = w.entities[p.target]
     if (ruin?.type !== 'ruin' || !ruin.seen || ruin.defeated || ruin.dead) return 'Choose an unbeaten ruin'
-    if (
-      !Array.isArray(p.actors) ||
-      p.actors.length < 1 ||
-      p.actors.length > 4 ||
-      new Set(p.actors).size !== p.actors.length ||
-      !p.actors.every((id: unknown) => typeof id === 'string' && ready(w, w.entities[id]))
-    )
-      return 'Choose one to four stationed military dots'
-    const support = p.support === undefined ? [] : p.support
-    if (
-      !Array.isArray(support) || support.length > 2 || new Set(support).size !== support.length ||
-      !support.every((id: unknown) => typeof id === 'string' && casterReady(w, w.entities[id]))
-    ) return 'Choose up to two ready Faith Military dots'
-    const stations = new Set(p.actors.map((id: string) => w.entities[id].post))
-    if (support.some((id) => !stations.has(w.entities[id].post)))
-      return 'Each caster needs a soldier from its own station'
+    // Previously queued challenges listed individuals. Honor them only if
+    // they still describe one complete unit. Seat order determines the front.
+    const legacy = p.actor === undefined && Array.isArray(p.actors)
+    const id = legacy ? w.entities[p.actors[0]]?.post : p.actor
+    const station = typeof id === 'string' && w.entities[id]
+    if (!station || station.type !== 'station') return 'Choose a military station'
+    const members = unitRoster(w, station)
+    const issue = unitIssue(w, station, members)
+    if (issue) return issue
+    const units = members.filter(isSoldier).map((d) => d.id)
+    const support = members.filter((d) => d.dotType === 'faith').map((d) => d.id)
+    const matches = (ids: unknown, current: string[]) =>
+      Array.isArray(ids) && ids.length === current.length && current.every((id) => ids.includes(id))
+    if ((p.actors !== undefined || p.support !== undefined) &&
+      (!matches(p.actors, units) || !matches(p.support ?? [], support)))
+      return 'Choose the entire unit from one military station'
     const formation = p.formation === undefined ? f.formation ?? 'shield' : p.formation
     if (!formations.includes(formation)) return 'Choose a formation'
     const stats = ruinStats(w, ruin)
     ruin.hp = stats.hp
     f.formation = formation
     f.encounter = {
-      ruin: ruin.id, units: [...p.actors], support: [...support], formation,
+      ruin: ruin.id, units, support, formation,
       escorts: Array(ruinRank(w, ruin) - 1).fill(stats.escortHP),
     }
-    for (const id of [...p.actors, ...support]) {
-      const d = w.entities[id]
+    standDown(w, station)
+    for (const d of members) {
+      mobilize(d)
       d.inBattle = true
-      d.seated = false
       d.status = 'Marching to the ruin'
     }
     log(w, 'Guardian challenge begun', ruin.id)
@@ -84,29 +80,7 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
     finish(w, false)
     return ''
   }
-  if (action === 'patrol' || action === 'recall') {
-    const d = w.entities[p.actor]
-    if (action === 'recall') {
-      if (!isSoldier(d) || unavailable(d) || !d.patrol) return 'Choose a patrolling military dot'
-      delete d.patrol
-      delete d.patrolReturn
-      d.status = 'Returning to station'
-      return ''
-    }
-    if (f.age < 2 || !f.levels.patrol) return 'Research patrols first'
-    if (!ready(w, d)) return 'Choose a stationed military dot'
-    const point = { x: p.x, y: p.y }
-    if (
-      !Number.isFinite(point.x) ||
-      !Number.isFinite(point.y) ||
-      Math.max(Math.abs(point.x), Math.abs(point.y)) >= 1e12
-    )
-      return 'Choose a patrol destination'
-    d.seated = false
-    d.patrol = point
-    d.status = 'Patrolling'
-    return ''
-  }
+  return cmdUnit(w, action, p)
 }
 
 export function leaveEncounter(w: World, d: Entity) {
@@ -199,6 +173,7 @@ export function tickEncounters(w: World) {
   if (f.loot && w.tick % 20 === 0) deliverLoot(w)
   const home = w.entities[f.temple]
   for (const d of live(w, 'p')) {
+    if (d.unitOrder) tickUnit(w, d)
     if ((!d.returningHome && !d.patrol) || unavailable(d)) continue
     if (d.returningHome) {
       const hp = maxHealth(d)
@@ -226,26 +201,26 @@ export function tickEncounters(w: World) {
   const casters = (battle.support ?? []).map((id) => w.entities[id])
   const party = [...soldiers, ...casters]
   marchSpell(w, battle, ruin, casters)
-  let assembled = true
-  for (const d of party) {
-    useEnergy(d)
-    // Survivors hold their positions, even if a gate reactivates during combat.
-    if (battle.engagedAt !== undefined) continue
-    const rear = d.dotType === 'faith'
-    const row = rear ? casters : soldiers
-    const offset = row.indexOf(d) - (row.length - 1) / 2
-    const spacing = battle.formation === 'spread' ? 0.84 : battle.formation === 'shield' ? 0.4 : 0.58
-    const angle = Math.atan2(home.y - ruin.y, home.x - ruin.x) + offset * spacing
-    const radius = ruin.r + (rear ? 34 : 12)
-    const position = { x: ruin.x + radius * Math.cos(angle), y: ruin.y + radius * Math.sin(angle) }
-    const speed = 55 * ((battle.swiftUntil ?? 0) > w.tick ? 1.25 : 1)
-    if (travelUnit(w, d, position, speed)) d.status = rear ? 'Supporting the expedition' : 'Facing the guardian'
-    else assembled = false
-  }
-  if (battle.legacy) return legacyFight(w, ruin)
-  // Rally at the ruin so faster soldiers never break the selected formation.
+  for (const d of party) useEnergy(d)
+  // Survivors hold their positions, even if a gate reactivates during combat.
   if (battle.engagedAt === undefined) {
-    if (!assembled) return
+    const positions = party.map((d) => {
+      const rear = d.dotType === 'faith'
+      const row = rear ? casters : soldiers
+      const offset = row.indexOf(d) - (row.length - 1) / 2
+      const spacing = battle.formation === 'spread' ? 0.84 : battle.formation === 'shield' ? 0.4 : 0.58
+      const angle = Math.atan2(home.y - ruin.y, home.x - ruin.x) + offset * spacing
+      const radius = ruin.r + (rear ? 34 : 12)
+      return { x: ruin.x + radius * Math.cos(angle), y: ruin.y + radius * Math.sin(angle) }
+    })
+    const speed = 55 * ((battle.swiftUntil ?? 0) > w.tick ? 1.25 : 1)
+    if (battle.legacy) {
+      party.forEach((d, i) => travelUnit(w, d, positions[i], speed))
+      return legacyFight(w, ruin)
+    }
+    if (!march(w, party, positions, speed)) return
+    for (const d of party)
+      d.status = d.dotType === 'faith' ? 'Supporting the expedition' : 'Facing the guardian'
     battle.engagedAt = w.tick
   }
   for (const d of casters) {

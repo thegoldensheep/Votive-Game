@@ -148,7 +148,7 @@ export const science: Record<string, Subject> = {
     'station',
     2,
   ),
-  patrol: military('Patrols', 'Send a military dot to patrol a point from its station.'),
+  patrol: military('Patrols', 'Send a whole unit to patrol between its station and a point on the map.'),
   scouting: military(
     'Far-ranging patrols',
     'Double the distance patrolling dots can see, from 88 to 176.',

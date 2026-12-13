@@ -70,7 +70,7 @@ export const description: Record<string, string> = {
   temple: 'Seated worshippers restore mana and ponder together.',
   house: 'Adds six beds. Research larger houses to double capacity.',
   hall: 'Two scientists can collaborate on one project or pursue separate discoveries.',
-  station: 'Train recruits for patrols and expeditions. Install a Military Faith Outpost to add two Faith positions.',
+  station: 'Command up to four soldiers as one unit. Expand to six or eight seats and add two Faith positions with a Military Faith Outpost.',
   storehouse: 'Holds 160 items at first. Upgrade for more room or dedicate it to one resource for 50% extra space.',
   militarySchool: 'Promote soldiers and teach individual skills. Research each doctrine at a Military Science Hall.',
   workerSchool: 'Train builders and tradespeople. Workers, scientists and military dots can study energy and sleep here.',

@@ -73,7 +73,7 @@ export function casterPanel(w: World, d: Entity, individual = false) {
     <div class="row">${crystals.map((good) =>
       `<strong style="color:${colors[good]}">${good} ${d.pouch?.[good] ?? 0}/${cap}</strong>`).join('')}</div>
     <small>${spellList(d)}</small>
-    ${blocked ? '<small class="warn">' + esc(blocked) + '</small>' : onDuty && d.fieldSpells?.length ? '<small class="good">Ready for an expedition</small>' : ''}
+    ${blocked ? '<small class="warn">' + esc(blocked) + '</small>' : onDuty && d.fieldSpells?.length ? '<small class="good">Ready to cast</small>' : ''}
     ${supply && supply !== blocked ? '<small>' + esc(supply) + '</small>' : ''}
     ${d.post === station.id ? firstLesson(w, d, individual) : ''}
     <div class="row" role="group" aria-label="${esc(d.name)} casting priority">
@@ -87,7 +87,7 @@ export function wingRoster(w: World, b: Entity) {
   if (!b.improvements?.outpost) return ''
   const members = wingSeats.map((seat) => occupant(w, b, seat))
   return `<section><h3>Military Faith Outpost · ${members.filter(Boolean).length}/2</h3>
-    <small>Send each caster with a soldier from this station.</small>
+    <small>These Faith dots march with this unit. Spells require training and crystals.</small>
     <div class="seats wing-seats">${members.map((d, i) => {
       if (!d) return btn('Assign Faith · ' + (i + 1), 'panel', { panel: 'assign', id: b.id, seat: wingSeats[i] }, 'open-seat')
       const inSchool = d.post !== b.id

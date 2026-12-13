@@ -188,7 +188,7 @@ describe('Military expeditions', () => {
     step(w, 240)
     expect(ore.seen).toBe(true)
     expect(ore.surveyed).toBe(false)
-    expect(restore().entities[d.id].patrolReturn).toBe(true)
+    expect(restore().entities[d.post!].unitOrder?.returning).toBe(true)
     expect(distant.seen).toBe(false)
     f.levels.scouting = 1
     step(w, 5)
