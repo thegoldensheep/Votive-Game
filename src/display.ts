@@ -14,7 +14,7 @@ import { palette, hex, spawnStatus } from './sim'
 import { planLabel, previewUpgrades } from './upgradePreview'
 import { type World, type Entity, type Point, type Good, type Formation, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
-import { stored } from './production'
+import { recipe, stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
 import { manaCap } from './faith'
 import { manaFlow, projects } from './progression'
@@ -164,7 +164,7 @@ export interface Session {
 
 const guide = `<h3>Age I · First Light</h3>
 <p>You start with an <strong>Iron Processor</strong> blueprint near the temple. God automatically surveys the iron deposit, mines eight ore, builds the processor and returns to mining to supply it.</p>
-<p>The processor turns four ore into one ingot every eight seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
+<p>The starting processor includes Processing speed I and Extraction efficiency I. It turns three ore into one ingot every six seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
 <h3>Build a community</h3>
 <p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If you run out of mana without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity by 50%. Research Storehouse capacity at an Industrial Science Hall, then upgrade each building to hold up to 480 items or 720 when dedicated. Ore and ingots are separate items.</p>
@@ -351,9 +351,10 @@ function hint(w: World) {
     if (god.task?.kind === 'hold') return target('Navigation', god.task.resumeAt ? god.status : 'Select God to resume work', god.id)
     if (!plant) return build('Build an Iron Processor', 'ironPlant')
     if (!plant.built) return target('Hammer', 'Iron Processor · ' + plant.status, plant.id)
-    if ((plant.inv.O || 0) >= 4)
+    const { ratio } = recipe(plant)
+    if ((plant.inv.O || 0) >= ratio)
       return target('Layers', 'Processing iron · ' + status.iron + ' / 2 ingots', plant.id)
-    return target('Layers', 'Iron Processor · ' + (plant.inv.O || 0) + ' / 4 ore', plant.id)
+    return target('Layers', 'Iron Processor · ' + (plant.inv.O || 0) + ' / ' + ratio + ' ore', plant.id)
   }
   if (!own.some((d) => d.dotType === 'faith' && (d.post === f.temple || d.training?.post === f.temple)))
     return target('Triangle', 'Assign a dot to prayer', f.temple)

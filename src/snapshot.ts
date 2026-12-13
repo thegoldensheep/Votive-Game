@@ -166,8 +166,9 @@ function checkBuilding(e: Entity) {
   const allowed = e.type === 'faithSchool' ? ['seats', 'tuition'] : options(e)
   if (e.improvements !== undefined)
     requireValid(
-      e.built &&
-        record(e.improvements) &&
+      record(e.improvements) &&
+        (e.built || (e.type === 'ironPlant' && e.born === 0 && e.improvements.speed === 1 &&
+          e.improvements.yield === 1 && Object.keys(e.improvements).length === 2)) &&
         Object.entries(e.improvements).every(
           ([k, n]) =>
             allowed.includes(k) &&

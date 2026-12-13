@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
 import { constructionCrew, godDrain } from '../src/economy'
+import { recipe } from '../src/production'
 import { live, spawn } from '../src/model'
 import { command, createWorld, population, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
@@ -19,6 +20,16 @@ function collectFirstLoad(w: ReturnType<typeof createWorld>) {
   expect(god.inv.O).toBe(8)
 }
 
+it('includes speed I and efficiency I only on the starter blueprint, even after a reload', () => {
+  const { w, plant } = setup()
+  expect(command(w, 'build', { type: 'ironPlant', x: 42, y: -57 })).toBe('')
+  const saved = decodeSnapshot(encodeSnapshot(w)).world
+  const second = live(saved, 'p').find((b) => b.type === 'ironPlant' && b.id !== plant.id)!
+  expect(recipe(saved.entities[plant.id])).toMatchObject({ ratio: 3, seconds: 6 })
+  expect(recipe(second)).toMatchObject({ ratio: 4, seconds: 8 })
+  expect(saved.factions.p.levels).toEqual({})
+})
+
 it('surveys, builds, feeds the starting processor and spawns without any orders', () => {
   const { w, god, iron, plant } = setup()
   expect(plant).toMatchObject({ built: false, x: 57, y: 13, inv: {}, work: 0 })
@@ -27,7 +38,7 @@ it('surveys, builds, feeds the starting processor and spawns without any orders'
   expect(plant.built).toBe(true)
   expect(god.task).toMatchObject({ kind: 'mine', target: iron.id })
   step(w, 5 * 20)
-  expect(plant.inv.O).toBe(8)
+  expect(plant.inv.O).toBe(6)
   expect(w.factions.p.charge).toBeLessThan(75)
   step(w, 16 * 20)
   expect(population(w).dots).toBe(1)
@@ -257,6 +268,7 @@ it('keeps an ordinary processor supplied and collects its output alongside worke
   const f = w.factions.p
   f.autoSpawn = false
   plant.built = true
+  delete plant.improvements
   spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0, task: { kind: 'hold', manual: true } })
   step(w, 8 * 20)
   expect(iron.surveyed).toBe(true)

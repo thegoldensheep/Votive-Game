@@ -30,13 +30,13 @@ import {
 } from './art'
 import { Entity, Good, Raw, Point, World, dist, live } from './model'
 import type { Session } from './display'
-import { buildings, divineWork, colors, serviceRadius, processors, schools, numerals } from './data'
+import { buildings, spawnIron, divineWork, colors, serviceRadius, processors, schools, numerals } from './data'
 import { placement, plannedSites, siteTime } from './economy'
 import { canCast, consecrationRadius, spellRadius } from './divine'
 import { spellParams } from './divineUI'
 import { conversionTicks } from './energy'
 import { trainingFraction } from './education'
-import { storageCapacity, total } from './production'
+import { recipe, storageCapacity, total } from './production'
 import { researchBars } from './progression'
 import { escortPositions, nextWave, ruinRank, ruinStats } from './battle'
 import { unitRoster, unitStation } from './units'
@@ -500,7 +500,7 @@ function renderMap(s: Session, t: number, alpha: number) {
   const opening = !editor && f.lastSpawn === null && v.hints && !aim && !regional
   const needsOre =
     opening &&
-    !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) + (e.inv.Fe ?? 0) * 4 >= 8)
+    !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) / recipe(e).ratio + (e.inv.Fe ?? 0) >= spawnIron)
   const station = editor ? undefined : unitStation(w, sel)
   const squad = station && new Set(unitRoster(w, station))
   if (station?.unitOrder && squad?.size) {

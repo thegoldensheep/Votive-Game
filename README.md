@@ -7,7 +7,7 @@ A real-time, single-player settlement game. Begin with one temple, an Iron Proce
 ## First Light
 
 1. The first **Iron Processor** blueprint is already marked near the temple. God automatically surveys the deposit, mines eight ore and builds the processor.
-2. God feeds the processor and returns to mining. It turns four ore into one ingot every eight seconds. **Auto-spawn** starts on in new worlds, so two iron ingots and eight mana bring your first worker to life automatically.
+2. God feeds the processor and returns to mining. The starting blueprint includes **Processing speed I** and **Extraction efficiency I**, so it turns three ore into one ingot every six seconds. Additional processors start at four ore every eight seconds. **Auto-spawn** starts on in new worlds, so two iron ingots and eight mana bring your first worker to life automatically.
 3. Assign a worker to a prayer seat at the temple and ponder **Revelation**. Workers take over routine mining and deliveries. God helps build new sites as you place them. A second processor helps keep construction moving while you expand.
 4. Build a **Science Hall** for 12 ingots. Seat scientists, research **Copper extraction** and place a Copper Processor. God can survey and mine nearby copper for construction. Houses add six beds. Build a storehouse before your temple fills.
 

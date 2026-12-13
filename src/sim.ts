@@ -1,5 +1,5 @@
 import { cmdAssignment } from './assignments'
-import { log, spawn, type World } from './model'
+import { live, log, spawn, type World } from './model'
 import { buildings, spawnIron, spawnMana } from './data'
 import { leaveEncounter } from './encounters'
 import { nextHome, tickEnergy } from './energy'
@@ -80,6 +80,8 @@ export function createWorld(o: Options = {}): World {
   // This site fits between the temple and the starter deposit across all seed jitter.
   const error = cmdEconomy(w, w.factions.p, 'build', { type: 'ironPlant', x: 57, y: 13 })
   if (error) throw new Error(error)
+  const starter = live(w, 'p').find((b) => b.type === 'ironPlant')!
+  starter.improvements = { speed: 1, yield: 1 }
   return w
 }
 

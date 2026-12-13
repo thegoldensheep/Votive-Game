@@ -40,6 +40,7 @@ export function construction(w: World, e: Entity, actor: Entity) {
     ? `<div class="upgrade-warning" role="status"><strong>${e.upgrade ? 'Upgrade' : 'Construction'} waiting</strong> ${waiting.join(' ')}</div>`
     : ''
   return `${warning}<div class="inspect-grid"><section><h3>${e.upgrade ? upgradeName(e, e.upgrade) : 'Construction'} · Builder ${ranks[level - 1]}</h3>
+    ${!e.built && e.type === 'ironPlant' && e.improvements ? '<small>Includes Processing speed I and Extraction efficiency I</small>' : ''}
     <strong>${esc(e.status)}</strong>${meter(e.work, time)}
     <small>${Math.floor((100 * e.work) / time)}% built · ${eta === null ? time + 's base time' : '~' + eta + 's left'}</small>
     ${crew ? `<small>${crew} · ${Number(rate.toFixed(2))}× build speed</small>` : '<small>No active builders</small>'}</section>

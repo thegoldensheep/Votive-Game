@@ -342,14 +342,16 @@ const opening = (w: World, u: Entity) =>
 // Account for ore already deposited in the first plant and completed batches.
 function starterOre(w: World, u: Entity, e: Entity) {
   if (e.type !== 'O' || !opening(w, u) || dist(temple(w), e) > serviceRadius) return false
-  const built = live(w, 'p').filter((b) => b.type === 'ironPlant')
+  const sites = live(w, 'p').filter((b) => b.type === 'ironPlant')
   // Temple stock can supply construction, but a god still needs to carry
   // ore to a completed plant. Ore sunk into an unrelated site is not usable.
-  const plants = built.filter((b) => b.built)
-  if (!plants.length)
-    return (u.inv.O ?? 0) + (temple(w).inv.O ?? 0) < buildings.ironPlant.cost.O! + 4 * spawnIron
-  const most = Math.max(...plants.map((b) => (b.inv.O ?? 0) + 4 * (b.inv.Fe ?? 0)))
-  return (u.inv.O ?? 0) + most < 4 * spawnIron
+  const plants = sites.filter((b) => b.built)
+  if (!plants.length) {
+    const ratio = sites.length ? recipe(sites[0]).ratio : 4
+    return (u.inv.O ?? 0) + (temple(w).inv.O ?? 0) < buildings.ironPlant.cost.O! + ratio * spawnIron
+  }
+  return plants.every((b) =>
+    (u.inv.O ?? 0) + (b.inv.O ?? 0) < (spawnIron - (b.inv.Fe ?? 0)) * recipe(b).ratio)
 }
 
 // Within each priority choose the closest destination. A processor can receive
