@@ -11,7 +11,7 @@ function setup() {
     god = w.entities[f.god]
   f.autoSpawn = false // These scenarios control the exact crew and iron supply.
   command(w, 'hold')
-  const resources = live(w).filter((e) => e.kind === 'resource')
+  const resources = live(w).filter((e) => e.kind === 'resource' && e.seen)
   const ore = resources.find((e) => e.type === 'O')!
   const worker = () => spawn(w, { x: 35, y: 0, kind: 'dot', owner: f.id, home: f.temple })
   const order = (action: string, e: Entity, actor = god) =>

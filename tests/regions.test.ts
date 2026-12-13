@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createWorld } from '../src/sim'
-import { discover, populate } from '../src/regions'
+import { discover, populate, prospect, renewalSeconds } from '../src/regions'
 import { dist, live, World } from '../src/model'
 import { products } from '../src/data'
 
@@ -12,7 +12,7 @@ describe('Seeded map', () => {
     const map = features(w)
     const visible = map.filter((e) => e.seen)
     expect(visible.map((e) => e.type)).toEqual(
-      expect.arrayContaining([...Object.keys(products), 'N', 'ruin', 'foreign']),
+      expect.arrayContaining(['O', 'C', 'N', 'ruin', 'foreign']),
     )
     expect(
       map
@@ -55,9 +55,32 @@ describe('Seeded map', () => {
     const w = createWorld()
     const ore = features(w).find((e) => e.type === 'O')!
     ore.stock = 0
-    w.tick = 20
+    w.tick = 80
     discover(w)
     expect(ore.stock).toBe(1)
     expect(features(w).find((e) => e.type === 'N')!.stock).toBe(0)
   })
+})
+
+it('varies the accessible chain without stranding a single route across 100 openings', () => {
+  const local = new Set<string>()
+  for (let i = 0; i < 100; i++) {
+    const w = createWorld({ seed: 'review-' + i })
+    const map = features(w)
+    const atHome = map.filter(e => e.seen && ['R', 'I', 'X', 'Z'].includes(e.type))
+    expect(atHome).toHaveLength(1)
+    local.add(atHome[0].type)
+    expect(map.filter(e => !e.seen).map(e => e.type)).toEqual(
+      expect.arrayContaining(['I', 'R', 'X', 'Z', 'foreign', 'ruin', 'N', 'O', 'C']))
+    for (const raw of ['O', 'C', 'I', 'R', 'X', 'Z'] as const) {
+      const rock = prospect(w, raw)!
+      const rim = map.find(e => e.type === raw && !e.seen)!
+      expect(dist(w.entities[w.factions.p.temple], rock)).toBeLessThan(450)
+      if (rock.seen) {
+        expect(renewalSeconds(rock)).toBeGreaterThan(renewalSeconds(rim))
+        expect(rock.cap).toBeLessThan(rim.cap)
+      }
+    }
+  }
+  expect(local.size).toBe(4)
 })

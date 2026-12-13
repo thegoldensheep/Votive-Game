@@ -109,6 +109,8 @@ it('protects assignments from Faith help, stale conversion prompts and failed co
   const { w, f, dot, build, order, save } = setup()
   const d = dot({ name: 'Opal', inv: { O: 1 } })
   f.charge = 0
+  f.autoSpawn = true
+  w.entities[f.god].inv.Fe = 2
   expect(command(w, 'setAssignment', order(d))).toBe('')
   expect(faithCandidate(w)).toBeUndefined()
   const convert = { actor: d.id, target: build('hall').id, confirm: true, confirmAssignment: d.assignment!.revision }
