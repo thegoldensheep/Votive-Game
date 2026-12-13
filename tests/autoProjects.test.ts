@@ -283,12 +283,12 @@ it('temporarily fills stalled hall and Temple work and returns to the selected p
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   const progress = copy.factions.p.progress
   step(copy)
-  expect(progress).toMatchObject({ devotion: 0.05, copper: 0.075 })
+  expect(progress).toMatchObject({ devotion: 0.05, copper: 0.0625 })
   expect(copy.factions.p.ponder).toBe('rite')
   expect(copy.entities[lab.id]).toMatchObject({ project: 'industrial', fallback: 'science' })
   copy.entities[junior.id].level = copy.entities[priest.id].level = 2
   step(copy)
-  expect(progress).toMatchObject({ devotion: 0.05, copper: 0.075, industrial: 0.075, rite: 0.075 })
+  expect(progress).toMatchObject({ devotion: 0.05, copper: 0.0625, industrial: 0.0625, rite: 0.075 })
   expect(copy.entities[temple.id].temporaryProject).toBeUndefined()
   expect(copy.entities[lab.id].temporaryProject).toBeUndefined()
 })

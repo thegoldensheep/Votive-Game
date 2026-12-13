@@ -1,3 +1,4 @@
+import type { Network } from './network'
 export type ID = string
 export type Raw = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
 export type Good = Raw | 'Fe' | 'Cu' | 'Ice' | 'Orange' | 'Purple' | 'Lime'
@@ -46,6 +47,7 @@ export interface Gate {
   active: boolean
 }
 export interface Task {
+  route?: ID
   source?: ID
   good?: Good
   kind: 'mine' | 'survey' | 'move' | 'hold' | 'assist' | 'unload' | 'rekindle'
@@ -93,6 +95,8 @@ export interface QueuedProject {
 }
 
 export interface Entity extends Point {
+  mission?: string
+  keep?: Cost
   id: ID
   kind: Kind
   name: string
@@ -122,6 +126,10 @@ export interface Entity extends Point {
   energyRank?: number
   sleepRank?: number
   infinite?: boolean
+  career?: import('./careers').Career
+  restPath?: import('./careers').RestPath
+  shiftMate?: ID
+  craftStreak?: { site: ID; since: number; last: number }
   conversion?: number
   rest?: number // -1 while walking home, then remaining sleep time
   completedAt?: number
@@ -145,11 +153,12 @@ export interface Entity extends Point {
   override?: string
 
   // Building inventory, production and upgrades
+  fit?: 'overdrive' | 'precision' | 'catalytic' | 'vault' | 'depot' | 'waystation' | 'tenement' | 'retreat' | 'logistics'
   dedicated?: Good
   pending?: Good
   improvements?: Record<string, number>
   batch?: number
-  order?: { good: Good; count: number }
+  order?: { good: Good; count: number; substitute?: boolean; catalytic?: true }
   upgrade?: string
   upgradeQueue?: UpgradeOrder[]
   materials?: Cost
@@ -187,6 +196,8 @@ export interface Entity extends Point {
   color?: string
 }
 export interface Faction {
+  work?: import("./campaign").GreatWork
+  network?: Network
   age: 1 | 2
   gift?: Gift
   id: string
@@ -211,6 +222,7 @@ export interface Faction {
   cooldowns?: Record<string, number>
   consecration?: Point
   gates?: Gate[]
+  redirectedCycle?: number
   formation?: Formation
   crystalReserve?: Cost
   encounter?: Encounter
@@ -234,7 +246,7 @@ export interface HistoryEvent {
 }
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3 | 4 | 5
+  revision?: 1 | 2 | 3 | 4 | 5 | 6
   seed: string
   tick: number
   serial: number
@@ -288,7 +300,14 @@ export function live(w: World, owner?: ID) {
 // Persist group membership, never a machine-specific clock. A loaded world
 // starts a fresh window and each original event keeps its own link and time.
 const opened = new WeakMap<HistoryEvent, number>()
+export function recordMilestone(w: World, text: string, id: ID) {
+  const work = w.factions.p.work
+  if (!work) return
+  work.history.unshift({ tick: w.tick, text, id })
+  if (work.history.length > 120) work.history.pop()
+}
 export function log(w: World, text: string, target?: ID, kind = 'info', summary?: EventSummary) {
+  if (kind === 'age' && target) recordMilestone(w, text, target)
   const event: HistoryEvent = { id: uid(w), tick: w.tick, text, target, kind, summary }
   const now = performance.now()
   if (kind !== 'alert' && kind !== 'age') {

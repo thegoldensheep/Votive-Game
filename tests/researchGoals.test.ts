@@ -7,7 +7,7 @@ import { live, spawn, type Entity } from '../src/model'
 import { projects, researchBars } from '../src/progression'
 import { projectList, projectSummary } from '../src/projectPanels'
 import { command, step } from '../src/sim'
-import { worldWithoutConstruction } from './fixtures'
+import { foundingTrials, worldWithoutConstruction } from './fixtures'
 
 function settlement() {
   const w = worldWithoutConstruction()
@@ -96,17 +96,19 @@ it('increases science and faith point costs by 35% without changing prayer outpu
 
 it('keeps Goals and the gift buttons in sync as stock changes and after Ascension', () => {
   const { w, f, temple, base } = settlement()
-  expect(goalsButton(w)).toContain('0/4')
+  expect(goalsButton(w)).toContain('0/5')
   expect(agePanel(w)).toContain('Requirements for Ascension')
   spawn(w, { ...base, kind: 'building', type: 'copperPlant', improvements: { speed: 1 } })
-  f.levels = { mastery: 1, rite: 1 }
+  foundingTrials(w)
+  Object.assign(f.levels, { mastery: 1, rite: 1 })
   temple.inv = { Fe: 20, Cu: 10 }
-  expect(goalsButton(w)).toContain('4/4')
+  expect(goalsButton(w)).toContain('5/5')
   expect(goalsButton(w)).toContain('class="ready"')
-  expect(agePanel(w).match(/class="done"/g)).toHaveLength(4)
+  expect(agePanel(w).match(/class="done"/g)).toHaveLength(5)
+  expect(agePanel(w)).toContain('Optional')
   expect(agePanel(w)).not.toContain('disabled')
   temple.inv.Fe--
-  expect(goalsButton(w)).toContain('3/4')
+  expect(goalsButton(w)).toContain('4/5')
   expect(agePanel(w)).toContain('19/20')
   expect(agePanel(w)).toContain('disabled')
   temple.inv.Fe++
@@ -114,6 +116,13 @@ it('keeps Goals and the gift buttons in sync as stock changes and after Ascensio
   expect(goalsButton(w)).toContain('Age II')
   expect(agePanel(w)).toContain('Keeper of Gates')
   expect(agePanel(w)).not.toContain('Requirements for Ascension')
+  f.work!.synced = true
+  expect(goalsButton(w)).toContain('Age III')
+  expect(agePanel(w)).toContain('Choose a final doctrine')
+  f.work!.doctrine = 'forge'
+  expect(agePanel(w)).toContain('two from each district')
+  f.work!.wonAt = 100
+  expect(agePanel(w)).toContain('The Great Work is complete')
 })
 
 it('shows every project exactly once in the same scrollable catalog, including school shortcuts', () => {

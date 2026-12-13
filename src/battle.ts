@@ -71,7 +71,8 @@ export function soldierAttack(w: World, fight: Encounter, ruin: Entity, d: Entit
   d.strikeAt = w.tick
   const formation = fight.formation === 'assault' ? 1.15 : fight.formation === 'spread' ? 0.95 : 0.9
   const blessing = (fight.blessingUntil ?? 0) > w.tick ? 1.15 : 1
-  const damage = stats.damage * formation * blessing
+  const opening = d.career === 'vanguard' && fight.engagedAt !== undefined && w.tick - fight.engagedAt <= 120
+  const damage = stats.damage * formation * blessing * (opening ? 1.5 : 1)
   const [primary, ...others] = enemies(w, fight, ruin)
   strike(fight, ruin, primary.i, damage)
   const nearby = others.filter(({ point }) => dist(point, primary.point) <= stats.radius)
@@ -88,7 +89,7 @@ function consume(w: World, d: Entity, id: FieldCourse) {
   const cost = fieldCosts[id]
   d.pouch![cost.good]! -= cost.count
   d.fieldCooldowns ??= {}
-  d.fieldCooldowns[id] = w.tick + cost.cooldown * 20
+  d.fieldCooldowns[id] = w.tick + cost.cooldown * (d.career === 'pilgrimage' ? 15 : 20)
   d.fieldCastAt = w.tick
   d.fieldCast = id
 }
@@ -131,10 +132,10 @@ export function fieldCast(w: World, fight: Encounter, ruin: Entity, d: Entity, a
   consume(w, d, id)
   switch (id) {
     case 'ray':
-      heal(w, target, 24)
+      heal(w, target, d.career === 'pilgrimage' ? 36 : 24)
       break
     case 'renewalCircle':
-      for (const a of nearby) heal(w, a, 16)
+      for (const a of nearby) heal(w, a, d.career === 'pilgrimage' ? 24 : 16)
       break
     case 'battleBlessing':
       fight.blessingUntil = w.tick + 240
@@ -155,12 +156,15 @@ export function enemyAttack(w: World, battle: Encounter, ruin: Entity, soldiers:
   const escorts = battle.escorts?.filter(Boolean).length ?? 0
   const direct = (ruin.hp ? stats.damage : 0) + escorts * stats.escortDamage
   const wave = ruin.hp && elapsed % 80 === 0 ? stats.wave : 0
+  const guard = elapsed >= 80 && soldiers.some((s) => s.career === 'sentinel')
   for (const d of [...soldiers, ...casters]) {
+    const blessed = d.career === 'templar' && casters.length > 0
+    if (blessed && (d.hp ?? maxHealth(d)) < maxHealth(d)) heal(w, d, 2)
     const front = d === soldiers[0] ? direct * ((battle.formation ?? 'shield') === 'shield' ? 0.75 : 1) : 0
     const area = battle.formation === 'spread' ? wave * 0.5 : wave
     if (!front && !area) continue
     const armor = d.dotType === 'military' ? soldierStats(w, d).armor : 0
-    const amount = (area + front) * (battle.formation === 'assault' ? 1.1 : 1) * (1 - armor)
+    const amount = (area + front) * (battle.formation === 'assault' ? 1.1 : 1) * (1 - armor) * (guard ? 0.85 : 1) * (blessed ? 0.8 : 1)
     d.hp = Math.max(0, (d.hp ?? maxHealth(d)) - amount)
     d.hitAt = w.tick
   }

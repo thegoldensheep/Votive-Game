@@ -3,6 +3,7 @@ import { command, createWorld, population, spawnStatus, step } from '../src/sim'
 import { live, spawn } from '../src/model'
 import { serviceRadius } from '../src/data'
 import { encodeSnapshot, decodeSnapshot } from '../src/snapshot'
+import { foundingTrials } from './fixtures'
 
 function setup() {
   const w = createWorld(),
@@ -153,6 +154,7 @@ it('auto-spawns from surplus stock without consuming an incoming construction de
 
 it('reserves the offering only after the final milestones, while allowing surplus and manual births', () => {
   const { w, god, f, home } = setup()
+  foundingTrials(w)
   command(w, 'hold')
   const plant = spawn(w, { kind: 'building', owner: 'p', home: home.id, type: 'copperPlant', x: -60, y: 0 })
   home.inv = { Fe: 20, Cu: 9 }

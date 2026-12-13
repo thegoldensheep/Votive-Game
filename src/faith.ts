@@ -35,8 +35,11 @@ export const sacredHalls = [1, 2, 4, 6]
 export const instruction = [0, 20, 40, 60]
 export const tuition = [0, 30, 60]
 export const manaCap = (f: Faction) => reservoirs[f.levels.reservoir ?? 0]
-export const faithMana = (d: Entity) => faithRates[d.level - 1] + (d.faithRanks?.devotion ?? 0) / 2
-export const faithPonder = (d: Entity) => ponderRates[d.level - 1] + (d.faithRanks?.contemplation ?? 0) / 2
+const worshipBias = (d: Entity) => d.career === 'devotion' ? 1 : d.career === 'revelation' ? -1 : 0
+export const faithMana = (d: Entity) =>
+  faithRates[d.level - 1] + (d.career === 'pilgrimage' ? 0 : (d.faithRanks?.devotion ?? 0) / 2) + worshipBias(d)
+export const faithPonder = (d: Entity) =>
+  ponderRates[d.level - 1] + (d.career === 'pilgrimage' ? 0 : (d.faithRanks?.contemplation ?? 0) / 2) - worshipBias(d)
 export const pilgrimSpeed = (d: Entity) => 1 + (d.faithRanks?.grace ?? 0) / 5
 
 // Previously installed improvements remain a local minimum, including upgrades
@@ -57,9 +60,10 @@ export function schoolReduction(w: World | undefined, b: Entity) {
 export function prayerDiscounts(w: World) {
   let mana = 0, cooldown = 0
   for (const d of live(w, 'p')) {
-    if (d.dotType !== 'faith' || !d.seated || d.post !== w.factions.p.temple) continue
-    mana = Math.max(mana, (d.faithRanks?.intercession ?? 0) * 10)
-    cooldown = Math.max(cooldown, (d.faithRanks?.rhythm ?? 0) * 10)
+    if (d.dotType !== 'faith' || !d.seated || d.post !== w.factions.p.temple || d.career === 'pilgrimage' || d.mission) continue
+    const weight = d.career === 'revelation' ? 10 : 0
+    mana = Math.max(mana, (d.faithRanks?.intercession ?? 0) * 10 + weight)
+    cooldown = Math.max(cooldown, (d.faithRanks?.rhythm ?? 0) * 10 + weight)
   }
   return { mana, cooldown }
 }

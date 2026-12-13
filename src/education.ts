@@ -1,3 +1,4 @@
+import { careerLessonIssue } from './careers'
 import { Entity, Faction, World, DotType, FieldCourse, dist, live, log } from './model'
 import { buildings, numerals, prayerSeats, schools } from './data'
 import { faith } from './curriculum'
@@ -28,11 +29,11 @@ export const courses: Record<string, string> = {
   ...fieldNames,
 }
 
-export const energyCourses = ['energy', 'sleep', 'infinite']
+export const energyCourses = ['energy', 'sleep']
 export const workerCourses = ['level', 'craft', 'mining', 'hauling', ...energyCourses]
 export const faithSchoolCourses = ['level', ...faithCourses, ...energyCourses, ...fieldCourses]
 export const militarySchoolCourses = ['level', ...militaryCourses]
-export const isEnergyCourse = (course: string) => energyCourses.includes(course)
+export const isEnergyCourse = (course: string) => course === 'infinite' || energyCourses.includes(course)
 export const canAttend = (dot: Entity, school: Entity) =>
   (school.type === 'workerSchool' && dot.dotType !== 'faith') || schools[school.type] === dot.dotType
 
@@ -83,6 +84,7 @@ export function validPostSeat(w: World, post: Entity, dot: Entity, seat: number)
 }
 
 export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'level') {
+  if (dot.task?.route) return 'Complete the current shipment before enrolling in school'
   if (dot.assignment) return 'Clear this dot’s assignment before enrolling in school'
   if (!schools[school.type] || !slots(w, school)) return 'Choose a completed school'
   if (isEnergyCourse(course)) {
@@ -119,7 +121,8 @@ export function courseIssue(f: Faction, dot: Entity, course: string) {
     const rank = dot.militaryRanks?.[course] ?? 0
     if (rank >= 3) return 'Maximum tier reached'
     if (f.age < 2) return 'Reach Age II for military training'
-    return dot.level < rank + 2 ? 'Requires military level ' + numerals[rank + 1] : ''
+    if (dot.level < rank + 2) return 'Requires military level ' + numerals[rank + 1]
+    return rank > 0 ? careerLessonIssue(dot, course) : ''
   }
   if (isFaithCourse(course)) {
     if (dot.dotType !== 'faith') return 'Only faith dots can take this course'
@@ -136,6 +139,7 @@ export function courseIssue(f: Faction, dot: Entity, course: string) {
   if (course === 'infinite') {
     if (dot.infinite) return 'Course completed'
     if (dot.energyRank !== 2 || dot.sleepRank !== 2) return 'Complete Energy reserves II and Efficient sleep II'
+    if (dot.training?.course !== 'infinite' || dot.restPath) return 'Choose an advanced rest path on this dot'
     return teachingIssue(f, dot, course, 0)
   }
   if (course === 'level') {
@@ -152,7 +156,7 @@ export function courseIssue(f: Faction, dot: Entity, course: string) {
   }
   if (dot.dotType !== 'worker' || !Object.hasOwn(courses, course)) return 'Unknown course'
   if (dot.courses?.includes(course)) return 'Course completed'
-  return f.levels[course] ? '' : 'Research ' + courses[course].split(' · ')[0] + ' first'
+  return f.levels[course] ? careerLessonIssue(dot, course) : 'Research ' + courses[course].split(' · ')[0] + ' first'
 }
 
 export function nextEnergyCourse(f: Faction, dot: Entity) {
@@ -161,7 +165,7 @@ export function nextEnergyCourse(f: Faction, dot: Entity) {
 }
 
 // Compare all available first tiers before any second tier, then follow
-// the Faith School's course order. Infinite energy is a final-tier course.
+// the Faith School's course order.
 export function faithLessonOrder(dot: Entity, course: string) {
   const rank = isFaithCourse(course) ? dot.faithRanks?.[course] :
     course === 'energy' ? dot.energyRank : course === 'sleep' ? dot.sleepRank : 2
@@ -243,7 +247,7 @@ export function queueRole(dot: Entity, course?: string) {
 }
 
 export const canEnroll = (dot: Entity) =>
-  !dot.assignment && !unavailable(dot) && !dot.inBattle && !dot.deployed && !dot.patrol && !dot.returningHome
+  !dot.assignment && !dot.task?.route && !unavailable(dot) && !dot.inBattle && !dot.deployed && !dot.patrol && !dot.returningHome
 
 export function queueInfo(w: World, dot: Entity) {
   const queue = w.factions.p.schoolQueue ?? []
@@ -364,6 +368,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   if (!dot || dot.dead || dot.kind !== 'dot' || dot.owner !== f.id) return 'Choose one of your dots'
   if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
   if (dot.inBattle || dot.deployed || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
+  if (dot.task?.route) return 'Wait for this dot to finish its shipment'
   if (action === 'release') {
     if (dot.assignment) return 'Clear this dot’s assignment before releasing its post'
     if (!dot.post) return 'This dot has no post'
@@ -435,6 +440,10 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     delete dot.training
     delete dot.courses
     delete dot.lastTrade
+    delete dot.career
+    delete dot.craftStreak
+    delete dot.shiftMate
+    for (const peer of live(w, 'p')) if (peer.shiftMate === dot.id) delete peer.shiftMate
     dot.history.push('Became a ' + role + ' dot at ' + post.name)
   } else if (dot.dotType !== role) return 'This dot cannot change specialization'
   if (!school && dot.training) {
@@ -533,6 +542,7 @@ function attend(w: World, dot: Entity, home: Entity, standby: number) {
     if (destination && !unload(w, dot, destination)) return
   }
   if (!post || !point) {
+    if (dot.status.startsWith('Covering ')) dot.status = 'Unassigned'
     const angle = (standby + 1) * goldenAngle
     const offset = home.r + 22 + 12 * Math.floor(standby / 18)
     travelUnit(w, dot, { x: home.x + Math.cos(angle) * offset, y: home.y + Math.sin(angle) * offset })
@@ -565,6 +575,7 @@ export function tickStaff(w: World, own: Entity[]) {
   let standby = 0
   for (const dot of own) {
     if (dot.kind !== 'dot' || (dot.dotType === 'worker' && !dot.post)) continue
+    if (dot.mission || (dot.career === 'inventor' && !dot.post)) continue
     if (dot.rest !== undefined || dot.inBattle || dot.deployed || dot.patrol || dot.returningHome || dot.gathering) continue
     if (dot.assignment) {
       if (!dot.post) {

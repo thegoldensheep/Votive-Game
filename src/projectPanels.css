@@ -122,3 +122,46 @@
   color: var(--tone);
   font-weight: 600;
 }
+
+.branch-guide > div:first-of-type {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.branch-guide h4 {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: 0;
+  color: var(--gold);
+}
+.branch-guide .branch-leaf {
+  position: relative;
+  margin-left: 9px;
+  padding: .8rem 0 0 1rem;
+  font-size: .9rem;
+}
+.branch-leaf::before,
+.branch-leaf::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  border-left: 1px solid var(--rule);
+}
+.branch-leaf::before {
+  top: 0;
+  width: .65rem;
+  height: 1.45rem;
+  border-bottom: 1px solid var(--rule);
+  border-bottom-left-radius: .25rem;
+}
+.branch-leaf:not(:last-child)::after {
+  inset-block: 1rem 0;
+}
+.branch-guide .branch-leaf small {
+  display: block;
+  margin: .2rem 0;
+}
+.branch-guide small.known {
+  color: var(--tone);
+}

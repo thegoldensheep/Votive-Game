@@ -1,3 +1,5 @@
+import { initWork } from '../src/campaign'
+import { populate } from '../src/regions'
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { spawn, type World } from '../src/model'
@@ -9,6 +11,7 @@ import {
   loadWorld,
   newSlot,
   releaseWorld,
+  saveCheckpoint,
   saveWorld,
   worlds,
 } from '../src/archive'
@@ -17,7 +20,7 @@ import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 function sample(): World {
   const w: World = {
     version: 4,
-    revision: 5,
+    revision: 6,
     seed: 'lighthouse',
     tick: 523,
     serial: 0,
@@ -85,6 +88,8 @@ function sample(): World {
     seated: true,
   })
   spawn(w, { ...own, kind: 'dot', id: 's', dotType: 'scientist', post: 'h', seat: 1, seated: false })
+  populate(w)
+  initWork(w)
   return w
 }
 beforeEach(initArchive)
@@ -292,6 +297,49 @@ it('sequences writes, rotates 3 autosaves independently from manual saves and fo
   expect((await loadWorld(slot)).world.tick).toBe(7)
 })
 
+it('preserves scenario checkpoints separately and retries with the original orders in a new world', async () => {
+  const slot = newSlot(), world = sample()
+  const view = { camera: { x: 11, y: 31, z: 2 }, plans: [{ type: 'hold', p: {} }] }
+  const capture = saveCheckpoint(slot, world, view)
+  world.tick++
+  view.plans.length = 0
+  const mark = await capture
+  expect(mark.manual).toBe(true)
+  expect(mark.checkpoint).toBe('First Offering')
+  for (let i = 0; i < 8; i++) await saveWorld(slot, { ...world, tick: 530 + i }, {}, i % 2 === 0)
+  await initArchive()
+  const panel = archivePanel(slot)
+  expect(panel).toContain('Checkpoint · First Offering')
+  expect(panel).toContain('load:' + slot + ':1">Retry checkpoint')
+  for (const rev of [4, 5, 6, 7, 8]) {
+    const link = 'load:' + slot + ':' + rev + '"'
+    if (rev === 4) expect(panel).not.toContain(link)
+    else expect(panel).toContain(link)
+  }
+  const retry = await archiveAction('load:' + slot + ':1')
+  expect(retry?.slot).not.toBe(slot)
+  expect(retry?.world.tick).toBe(523)
+  expect(retry?.view.plans).toEqual([{ type: 'hold', p: {} }])
+  expect(retry?.view.camera).toEqual(view.camera)
+  expect((await loadWorld(slot)).world.tick).toBe(537)
+})
+
+it('rotates only verified checkpoints and forks even the newest checkpoint on Retry', async () => {
+  const slot = newSlot(), world = sample()
+  for (let tick = 600; tick < 604; tick++) await saveCheckpoint(slot, { ...world, tick })
+  await expect(saveCheckpoint(slot, { ...world, tick: NaN })).rejects.toThrow('Save failed')
+  await initArchive()
+  const panel = archivePanel(slot)
+  expect(panel).not.toContain('load:' + slot + ':1"')
+  for (const rev of [2, 3, 4]) expect(panel).toContain('load:' + slot + ':' + rev + '">Retry checkpoint')
+  expect(panel).toContain('load:' + slot + '">Open')
+  const retry = await archiveAction('load:' + slot + ':4')
+  expect(retry?.slot).not.toBe(slot)
+  expect(retry?.world.tick).toBe(603)
+  expect(worlds.find((s) => s.id === retry?.slot)?.checkpoint).toBeUndefined()
+  expect(worlds.find((s) => s.id === slot)?.rev).toBe(4)
+})
+
 function externalWrite(slot: string, rev: number, text: string, hash = 0) {
   return new Promise<void>((resolve, reject) => {
     const req = indexedDB.open('Votive', 1)
@@ -306,6 +354,29 @@ function externalWrite(slot: string, rev: number, text: string, hash = 0) {
     }
   })
 }
+it('keeps the last verified pre-migration copy through checkpoint and autosave rotation', async () => {
+  const slot = 'before-scenario-bookmarks'
+  const w = sample()
+  w.revision = 5
+  delete w.factions.p.work
+  const text = JSON.stringify({ format: 'votive', version: 4, world: w, view: {} })
+  let hash = 2166136261
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619)
+  await externalWrite(slot, 1, text, hash >>> 0)
+  const loaded = await loadWorld(slot)
+  for (let i = 0; i < 4; i++) {
+    await saveCheckpoint(slot, loaded.world)
+    await saveWorld(slot, loaded.world)
+  }
+  await initArchive()
+  const panel = archivePanel(slot)
+  expect(panel).toContain('Before the Great Work')
+  expect(panel).toContain('export:' + slot + ':1"')
+  const original = await archiveAction('load:' + slot + ':1')
+  expect(original?.slot).not.toBe(slot)
+  expect(original?.world.factions.p.work?.quiet).toBe(true)
+})
+
 it('preserves previous saves if validation fails or a newer revision appears in another tab', async () => {
   const slot = newSlot(),
     w = sample()

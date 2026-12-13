@@ -3,7 +3,7 @@ import { buildings, colors, goods, processors, products, numerals as ranks } fro
 import { improvementTech, needs, upgradeName, upgradeQuote } from './construction'
 import { science } from './curriculum'
 import { availableWorker, buildIssue, schoolCapacity, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
-import { storageCapacity, recipe, inputLimit, outputLimit } from './production'
+import { storageCapacity, recipe, productionSlowed, inputLimit, outputLimit, substituteIron } from './production'
 import './buildMenu.css'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
 import {
@@ -93,7 +93,7 @@ function upgradeQueue(w: World, e: Entity) {
 
 export function improvements(w: World, e: Entity, confirmKey?: string) {
   const options = upgrades(w, e).filter((item) => !confirmKey || item.key === confirmKey)
-  if (!options.length) return ''
+  if (!options.length) return upgradeQueue(w, e)
   return `<h3>Building upgrades</h3>${upgradeQueue(w, e)}<div class="plans">${options
     .map((item) => {
       const permanent = item.key === 'industrial' || item.key === 'military'
@@ -101,7 +101,9 @@ export function improvements(w: World, e: Entity, confirmKey?: string) {
       const subject = science[improvementTech(e, key)]
       if (blocked === 'Fully upgraded')
         return `<div class="card"><h4>${icon('Check')}${esc(name)}</h4><small>Fully upgraded</small></div>`
-      const effect = typeof subject.description === 'string' ? subject.description : subject.description(tier)
+      const effect = key === 'storage' && (e.fit || e.dedicated)
+        ? 'Increase this Storehouse to ' + storageCapacity({ ...e, improvements: { storage: tier } }) + ' items.'
+        : typeof subject.description === 'string' ? subject.description : subject.description(tier)
       const controls = blocked
         ? `<small>${esc(blocked)}</small>${blocked.startsWith('Research ') ? researchLink(e.type, key) : ''}`
         : e.upgrading
@@ -118,7 +120,7 @@ export function improvements(w: World, e: Entity, confirmKey?: string) {
       <p>${esc(effect)}</p>
       <strong>${manifest(item.cost)}</strong>
       <small>Builder ${ranks[level - 1]} · ${item.time}s</small>
-      ${permanent ? '<p>Keep basic research and build another hall for the other branch.</p>' : ''}
+      ${permanent ? '<p>Keep basic research. Build another hall to choose another branch.</p>' : ''}
       <div class="row">${confirmKey ? btn('Cancel', 'prev') : ''}${controls}</div></div>`
     })
     .join('')}</div>`
@@ -137,7 +139,8 @@ export function processor(w: World, e: Entity, actor: Entity) {
   const r = recipe(e)
   const f = w.factions.p
   const fast = (e.hasteUntil ?? 0) > w.tick
-  const seconds = fast ? r.seconds / 2 : r.seconds
+  const slowed = productionSlowed(w, e, r.output)
+  const seconds = r.seconds * (slowed ? 2 : 1) / (fast ? 2 : 1)
   const amount = e.inv[r.input] || 0
   const finished = e.inv[r.output] || 0
   const order = e.order
@@ -149,14 +152,14 @@ export function processor(w: World, e: Entity, actor: Entity) {
         : 'Processing'
   const converters: Good[] = []
   if (e.improvements?.transmute) converters.push('Cu')
-  if (f.gift === 'alchemy') {
+  if (f.gift === 'alchemy' || e.fit === 'catalytic') {
     for (const g of ['Orange', 'Purple', 'Lime'] as const) if (f.levels[g.toLowerCase()]) converters.push(g)
   }
   const extras = codes.filter((g) => e.inv[g] && g !== r.input && g !== r.output)
   return `<div class="catalog"><div class="inspect-grid"><section>
     <h3>${status}</h3><strong>${manifest({ [r.input]: r.ratio })} → 1 ${goods[r.output].toLowerCase()}</strong>
     ${meter(e.batch || 0, 1)}
-    <small>${Math.floor((e.batch || 0) * 100)}% · ${seconds}s per batch${fast ? ' · Forge Haste' : ''}</small>
+    <small>${Math.floor((e.batch || 0) * 100)}% · ${seconds}s per batch${fast ? ' · Forge Haste' : ''}${slowed ? ' · Black Tide' : ''}</small>
     ${order ? `<p>${order.count} conversions left. Normal processing paused.</p>${btn('Cancel conversions', 'cancelTransmute', { target: e.id })}` : ''}
     </section><section><h3>Plant inventory</h3>
     <p>${goods[r.input]} · ${amount}/${inputLimit} in</p>
@@ -168,12 +171,19 @@ export function processor(w: World, e: Entity, actor: Entity) {
     </section></div>${improvements(w, e)}</div>`
 }
 
-export function batch(e: Entity, good: Good) {
-  const { input, ratio } = recipe({ ...e, order: { good, count: 1 } })
+export function batch(w: World, e: Entity, good: Good) {
+  const catalytic = good !== 'Cu' && w.factions.p.gift !== 'alchemy'
+  const { input, ratio } = recipe({ ...e, order: { good, count: 1, ...(catalytic ? { catalytic: true } : {}) } })
+  const alchemist = w.factions.p.gift === 'alchemy' && good !== 'Cu'
+  const busy = alchemist && live(w, 'p').some((b) => b.order?.substitute)
+  const substitute = alchemist ? `<p>Master Alchemist · Spend ${substituteIron} iron ingots instead of 2 copper per crystal.
+    This costs 2 more iron than making the copper at the base exchange rate. One substitution order at a time.</p>
+    ${busy ? '<small>Finish or cancel the active substitution first.</small>' :
+      btn('Use iron instead', 'orderBatch', { target: e.id, good, substitute: true })}` : ''
   return `<h3>${goods[good]}</h3><strong>${ratio} ${goods[input].toLowerCase()}s → 1 ${goods[good].toLowerCase()}</strong>
     <p>This resets the current batch and pauses ordinary production at ${esc(e.name)} until these conversions finish or you cancel them. Unused materials stay at the plant.</p>
     <label>Outputs to make (1–99)<input id="quantity" type="number" min="1" max="99" step="1" value="1"></label>
-    <div class="row">${btn('Cancel', 'prev')}${btn('Queue conversions', 'orderBatch', { target: e.id, good }, 'primary')}</div>`
+    <div class="row">${btn('Cancel', 'prev')}${btn('Queue conversions', 'orderBatch', { target: e.id, good }, 'primary')}</div>${substitute}`
 }
 
 export function storehouse(w: World, e: Entity, actor: Entity) {
@@ -185,7 +195,7 @@ export function storehouse(w: World, e: Entity, actor: Entity) {
     ${meter(cargo(e), limit)}
     <p>${manifest(e.inv)}</p></section>
     <section><h3>Designation</h3>${
-      pending
+      e.fit === 'waystation' || e.upgrade === 'waystation' ? '<p>Waystations keep mixed supplies.</p>' : pending
         ? `<p>Moving ${cargo(e) - (e.inv[pending] || 0)} other items before dedicating to ${goods[pending].toLowerCase()}.</p><small>Workers need space in another storehouse or the temple.</small>`
         : locked
           ? '<p>Permanent dedication · +50% capacity</p>'
@@ -311,15 +321,17 @@ export function stock(w: World) {
   )
   function line(g: Good) {
     const n = stored(w, g, true),
-      output = stored(w, g) - n
+      output = stored(w, g) - n,
+      protectedStock = stores.reduce((sum, b) => sum + Math.min(b.keep?.[g] ?? 0, b.inv[g] ?? 0), 0)
     return `<div class="between"><h4 style="color:${colors[g]}">${icon(symbols[g])}${goods[g]}</h4>
-      <span class="amount">${n}</span></div>
+      <span class="amount">${n}${protectedStock ? ' free · ' + protectedStock + ' protected' : ''}</span></div>
       <small>${god.inv[g] || 0} in God’s cargo${output ? ' · ' + output + ' ready at plants' : ''}</small>`
   }
   return (
     `<section><h3>Stored resources</h3>
     <div class="row">${stores.map((e) => nav(e.name + ' · ' + cargo(e) + '/' + storageCapacity(e), 'inspect', e.id)).join('')}
-      ${action('Hammer', 'Build storage', 'panel', { panel: 'build', blueprint: 'storehouse' })}</div></section>` +
+      ${action('Hammer', 'Build storage', 'panel', { panel: 'build', blueprint: 'storehouse' })}
+      ${go('Layers', 'Supply network', 'network')}</div></section>` +
     codes
       .filter((g) => products[g] || g === 'N')
       .map((code) => {

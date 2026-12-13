@@ -24,30 +24,44 @@ function fixture(type: string) {
   return { w, f, b, base, panel, install, queue, edit }
 }
 
-it('shows all paths and enforces three waiting slots and exact tier order through edits', () => {
-  const { f, b, install, queue, edit, panel } = fixture('ironPlant')
+it('keeps three waiting slots for compatible school projects and enforces exact tier order', () => {
+  const { f, b, install, queue, edit, panel } = fixture('workerSchool')
+  f.levels = { schoolSeats: 2, tuition: 2 }
+  expect(install('seats')).toBe('')
+  expect(panel()).toContain('Active · Class capacity I')
+  expect(panel()).toContain('Queue Class capacity II')
+  expect(panel()).toContain('Queue Faster training I')
+  expect(queue('seats', 1)).toMatch(/order/)
+  expect(queue('tuition', 2)).toMatch(/order/)
+  expect(queue('tuition', 1)).toBe('')
+  expect(queue('tuition', 2)).toBe('')
+  expect(queue('seats', 2)).toBe('')
+  expect(panel()).toContain('Queue · 3/3')
+  expect(queue('seats', 3)).toMatch(/queued/)
+  expect(edit('tuition', 1, 0)).toMatch(/order/)
+  expect(edit('tuition', 2, -1)).toMatch(/order/)
+  expect(edit('seats', 2, -1)).toBe('')
+  expect(edit('tuition', 2, 0)).toBe('')
+  expect(edit('tuition', 1, 1)).toBe('')
+  expect(queue('tuition', 2)).toBe('')
+  expect(b.upgradeQueue).toEqual([
+    { key: 'seats', tier: 2 }, { key: 'tuition', tier: 1 }, { key: 'tuition', tier: 2 },
+  ])
+})
+
+it('allows a legacy production queue to complete but no new automatic branch choices', () => {
+  const { w, f, b, install, queue, edit, panel } = fixture('ironPlant')
   f.levels = { speed: 2, yield: 2, transmute: 1 }
   expect(install('speed')).toBe('')
-  expect(panel()).toContain('Active · Processing speed I')
-  expect(panel()).toContain('Queue Processing speed II')
-  expect(panel()).toContain('Queue Extraction efficiency I')
-  expect(panel()).toContain('Queue Transmutation I')
-  expect(queue('speed', 1)).toMatch(/order/)
-  expect(queue('yield', 2)).toMatch(/order/)
+  expect(panel()).not.toContain('Queue Processing speed II')
+  expect(queue('speed', 2)).toMatch(/permanent/)
   expect(queue('yield', 1)).toBe('')
-  expect(queue('yield', 2)).toBe('')
-  expect(queue('speed', 2)).toBe('')
-  expect(panel()).toContain('Queue · 3/3')
+  expect(queue('yield', 2)).toMatch(/permanent/)
+  w.revision = 5
+  b.upgradeQueue!.push({ key: 'yield', tier: 2 }, { key: 'speed', tier: 2 })
   expect(queue('transmute', 1)).toMatch(/full/)
   expect(edit('yield', 1, 0)).toMatch(/order/)
-  expect(edit('yield', 2, -1)).toMatch(/order/)
-  expect(edit('speed', 2, -1)).toBe('')
-  expect(edit('yield', 2, 0)).toBe('')
-  expect(edit('yield', 1, 1)).toBe('')
-  expect(queue('transmute', 1)).toBe('')
-  expect(b.upgradeQueue).toEqual([
-    { key: 'speed', tier: 2 }, { key: 'yield', tier: 1 }, { key: 'transmute', tier: 1 },
-  ])
+  expect(decodeSnapshot(encodeSnapshot(w)).world.entities[b.id].upgradeQueue).toEqual(b.upgradeQueue)
 })
 
 it('promotes each successive tier with fresh material demand and preserves delivered supplies through saves', () => {
@@ -114,9 +128,10 @@ it('keeps mutually exclusive hall paths visible and rejects a second house upgra
   expect(hall.panel()).toContain('Industrial Science Hall')
   const house = fixture('house')
   house.f.levels.houses = 1
-  expect(house.install('houses')).toBe('')
+  expect(house.install('houses')).toMatch(/permanent/)
+  expect(command(house.w, 'fit', { target: house.b.id, fit: 'tenement', confirm: true })).toBe('')
   expect(house.queue('houses', 2)).toBeTruthy()
-  expect(house.panel()).toContain('Active · Larger houses')
+  expect(house.panel()).toContain('Active · Tenement')
 })
 
 it('rejects incompatible, skipped, unresearched, or excess installations on load', () => {

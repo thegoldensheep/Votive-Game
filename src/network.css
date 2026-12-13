@@ -1,0 +1,71 @@
+.net {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.net-setup,
+.net-column,
+.net-leg {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.6rem;
+  margin: 14px 0;
+}
+.net-leg {
+  border-top: 1px solid var(--rule);
+  padding-top: 1rem;
+}
+.net-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+.net-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: end;
+  gap: 8px;
+}
+.net-column {
+  margin: 0;
+  align-content: start;
+}
+.net-row label {
+  flex: 1;
+  min-width: 75px;
+}
+.net-row input {
+  margin-bottom: 0 !important;
+  max-width: none;
+}
+.net-grid input[type='number'] {
+  max-width: none;
+}
+.net-setup label {
+  min-width: 0;
+}
+.net-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+.net-path button {
+  font-size: 0.84rem;
+  padding: 6px;
+  color: var(--tone);
+}
+.net-leg progress {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--tone);
+}
+
+@container (min-width: 620px) {
+  .net-setup, .net-routes {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}

@@ -97,9 +97,10 @@ export function school(w: World, b: Entity) {
     <h3>${title(schools[b.type])} education</h3>
     <p>${description[b.type]}</p>
     ${faith ? schoolBlessings(w) : ''}
+    ${faith || b.type === 'university' ? '<small>Choose a permanent specialty on each level III graduate.</small>' : ''}
     ${military ? `<small>${doctrine ? 'Doctrine ' + ranks[doctrine] + ' · Courses through tier ' + ranks[doctrine - 1] :
       'Research Doctrine II to promote recruits.'}</small>` : ''}
-    ${b.type === 'workerSchool' ? '<small>Master both skills to unlock infinite energy.</small>' : ''}
+    ${b.type === 'workerSchool' ? '<small>Master energy and sleep to choose a permanent rest path. Choose trades on level II workers.</small>' : ''}
     <small>${speed ? speed + '% shorter classes' : 'Standard class duration'}</small>
     <div class="row">${schoolSwitch(b)}${locate(b)}${faith ? ponderUpgrades() : schoolResearch(military ? 'militarySchool' : 'education')}</div>
     <small>${!b.autoAssign ? 'Enroll dots manually in open seats.' :
@@ -121,16 +122,22 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
     const faith = b.type === 'faithSchool'
     const military = b.type === 'militarySchool'
     const attached = faith && stationOf(w, d)
-    const choices = attached ? ['level', ...faithSchoolCourses.filter(isFieldCourse),
+    const lessons = attached ? ['level', ...faithSchoolCourses.filter(isFieldCourse),
         ...faithSchoolCourses.filter((id) => id !== 'level' && !isFieldCourse(id))]
       : faith ? faithSchoolCourses : military ? militarySchoolCourses : b.type !== 'workerSchool' ? ['level'] :
       d.dotType === 'worker' ? workerCourses : energyCourses
+    // A previous world can have this class paused. Resume it only at the original
+    // type of school. New students choose their rest path on the dot.
+    const choices = d.training?.course === 'infinite' && (faith || b.type === 'workerSchool')
+      ? ['infinite', ...lessons] : lessons
     const next = military && d.level < 4 ? soldierStats(w, { ...d, level: d.level + 1 }) : undefined
     const role = attached ? '' : ' · ' + (military ? militaryTitles[d.level - 1] : title(d.dotType))
     return `<h3>${esc(dotName(w, d))}${role} ${ranks[d.level - 1]}</h3>
     <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
     ${faith ? `<div class="row">${ponderUpgrades()}<small>Unlock each tier at the Temple, then train each worshipper here.</small></div>` : ''}
-    ${military ? `<div class="row">${schoolResearch('militarySchool')}<small>Promotion unlocks the next course tier. Veteran requires two tier I skills. Elite requires two tier II skills.</small></div>` : ''}
+    ${!d.career && d.level >= (d.dotType === 'worker' ? 2 : 3) ?
+      '<div class="row"><small>Choose a permanent specialty on this dot.</small>' + details(d) + '</div>' : ''}
+    ${military ? `<div class="row">${schoolResearch('militarySchool')}<small>Promotion unlocks the next course tier. Veteran requires two tier I skills. Choose a Veteran specialty to unlock the higher skills needed for Elite.</small></div>` : ''}
     <div class="plans">${choices
       .map((course) => {
         const blocked = trainingIssue(w, d, b, course)

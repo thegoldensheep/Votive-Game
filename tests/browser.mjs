@@ -70,7 +70,7 @@ async function play(width, height, phone) {
     await press('Close')
     await press('Goals')
     await page.getByText('Requirements for Ascension').waitFor()
-    assert.equal(await page.locator('.ascension li').count(), 4)
+    assert.equal(await page.locator('.ascension li').count(), 6)
     await page.getByText('Choose a permanent gift').waitFor()
     assert(await button(/Ascend ·/).isDisabled())
     await fits()
@@ -148,6 +148,9 @@ async function play(width, height, phone) {
     const hall = Object.values(world.entities).find((b) => b.type === 'hall')
     Object.assign(hall, { built: true, inv: {}, status: 'Complete' })
     world.entities.secondHall = { ...hall, id: 'secondHall', x: -155, y: -145 }
+    hall.branch = 'industrial'
+    f.work.blueprint = 'exchange'
+    f.work.completed = 3
     world.entities[f.god].task = { kind: 'hold', manual: true }
     world.entities[f.god].status = 'Holding position'
     f.charge = 100
@@ -213,7 +216,7 @@ async function play(width, height, phone) {
     await press('Close')
     await press('Main temple')
     await press('Ascension')
-    assert.equal(await page.locator('.ascension li.done').count(), 4)
+    assert.equal(await page.locator('.ascension li.done').count(), 5)
     page.once('dialog', (dialog) => dialog.accept())
     await press('Ascend · Keeper of Gates')
     await press('Spellbook')
@@ -230,6 +233,11 @@ async function play(width, height, phone) {
     await press('Spellbook')
     await press('Deactivate')
     await press('Activate')
+    await press('Redirect exit')
+    await clickMap(145, 18)
+    if (phone) await press('Confirm')
+    await press('Spellbook')
+    assert(await button('Redirect next cycle').isDisabled())
     await press('Pure Ice')
     await press('Refuel · 1 Pure Ice')
     await page.getByText('1 Pure Ice', { exact: true }).waitFor()

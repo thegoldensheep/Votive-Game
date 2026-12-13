@@ -219,8 +219,8 @@ describe('science', () => {
     expect(hall.fallback).toBeUndefined()
     expect(a.override).toBeUndefined()
     advance(10)
-    expect(f.progress.industrial).toBe(25)
-    expect(projects(w, 'research').find((p) => p.id === 'industrial')?.rate).toBe(1.5)
+    expect(f.progress.industrial).toBe(22.5)
+    expect(projects(w, 'research').find((p) => p.id === 'industrial')?.rate).toBe(1.25)
   })
 
   it('retains basic projects in both branches and enforces local hall and upgrade gates', () => {
@@ -322,14 +322,19 @@ describe('school attendance', () => {
     expect(assign(d, school)).toMatch(/Maximum/)
   })
 
-  it('requires course research and lets a worker complete all three courses', () => {
+  it('requires course research and limits trade courses to the chosen specialty', () => {
     const { w, f, worker, build, act } = settlement()
-    const d = worker(),
-      school = build('workerSchool')
-    for (const course of ['craft', 'mining', 'hauling']) {
+    const school = build('workerSchool')
+    const students = []
+    for (const [course,path] of Object.entries({craft:'artisan', mining:'prospector', hauling:'porter'})) {
+      const d = worker()
+      d.level = 2
+      students.push(d)
       const enroll = () => act('assign', { actor: d.id, target: school.id, course })
       expect(enroll()).toMatch(/Research/)
       f.levels[course] = 1
+      expect(enroll()).toMatch(/specialty/)
+      expect(act('career', {actor:d.id, path, confirm:true})).toBe('')
       expect(enroll()).toBe('')
       d.seated = true
       step(w, 7.5 * 20 - 1)
@@ -337,9 +342,9 @@ describe('school attendance', () => {
       step(w)
       expect(enroll()).toMatch(/completed/)
     }
-    expect(d.courses).toEqual(['craft', 'mining', 'hauling'])
-    expect(capacity(w, d)).toBe(6)
-    expect(d.level).toBe(1)
+    expect(students.map((d) => d.courses)).toEqual([['craft'], ['mining'], ['hauling']])
+    expect(capacity(w, students[2])).toBe(10)
+    expect(act('assign', { actor: students[2].id, target: school.id, course:'craft' })).toMatch(/Locked by Porter/)
   })
 
   it('takes scholars and priests off duty and sends graduates back to an available seat', () => {

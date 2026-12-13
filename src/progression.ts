@@ -1,3 +1,5 @@
+import {interference} from './gates'
+import { scienceBonus, understudies } from './careers'
 import { Entity, Faction, World, live, log } from './model'
 import { logProjectStart } from './notices'
 import { faithMana, faithPonder, manaCap } from './faith'
@@ -81,8 +83,9 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
   let mana = 0,
     leader = 0,
     ponder = 0
-  for (const dot of own) {
-    if (dot.kind !== 'dot' || dot.owner !== f.id || !dot.seated || !dot.post) continue
+  const relief = understudies(w, own)
+  for (const dot of relief.length ? own.concat(relief) : own) {
+    if (dot.kind !== 'dot' || dot.owner !== f.id || !dot.seated || !dot.post || dot.mission) continue
     if (dot.dotType === 'faith' && dot.post === f.temple) {
       onWork?.(dot, f.ponder)
       mana += faithMana(dot)
@@ -93,7 +96,7 @@ function rates(w: World, own: Entity[], onWork?: (dot: Entity, project: string) 
       const id = scientistProject(w, dot)
       if (id) {
         onWork?.(dot, id)
-        research.set(id, (research.get(id) ?? 0) + scienceRates[f.levels.science ?? 0])
+        research.set(id, (research.get(id) ?? 0) + scienceRates[f.levels.science ?? 0] + scienceBonus(dot, id, f))
       }
     }
   }
@@ -128,7 +131,8 @@ export const manaRate = (w: World) => rates(w, live(w, 'p')).mana
 export function manaFlow(w: World) {
   const generated = manaRate(w)
   const work = godDrain(w)
-  const gates = w.factions.p.gates?.filter((g) => g.active).length ?? 0
+  const f=w.factions.p
+  const gates = (f.gates?.filter((g) => g.active).length ?? 0)+(f.gates?.[0]?.active?interference(f,w.tick):0)
   return { generated, work, gates, net: generated - work - gates }
 }
 export const ponderRate = (w: World) => rates(w, live(w, 'p')).ponder
@@ -408,7 +412,8 @@ function autoProject(w: World, post: Entity, staff: Entity[]) {
   logProjectStart(w, post, next.name, temporary ? 'temporary' : 'automatic')
 }
 
-const accrue = (value: number, rate: number) => (Math.round(value * 40) + rate * 2) / 40
+// A quarter point per second is one eightieth per simulation tick.
+const accrue = (value: number, rate: number) => (Math.round(value * 80) + rate * 4) / 80
 
 function contribute(w: World, own: Entity[], id: string, rate: number) {
   if (!id || !rate) return
@@ -532,7 +537,11 @@ export function tickProgression(w: World) {
   // Returning staff and newly delivered crystals take priority over
   // temporary work. Completion can free another slot in the same tick.
   for (const [id, staff] of seated) startQueued(w, w.entities[id], staff)
-  const { mana, research, prayer, ponder } = rates(w, own, useEnergy)
+  const { mana, research, prayer, ponder } = rates(w, own, (d) => {
+    const actor = w.entities[d.id]
+    if (actor !== d && d.post) actor.status = 'Covering ' + w.entities[d.post].name
+    useEnergy(actor)
+  })
   if (mana) f.charge = Math.min(manaCap(f), accrue(f.charge, mana))
   let finished = contribute(w, own, prayer, ponder)
   for (const [id, rate] of research) if (contribute(w, own, id, rate)) finished = true

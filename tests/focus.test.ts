@@ -3,6 +3,7 @@ import { godPriorities, godReason } from '../src/focus'
 import { live, spawn } from '../src/model'
 import { command, createWorld, step } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { foundingTrials } from './fixtures'
 
 function setup() {
   const w = createWorld()
@@ -102,6 +103,7 @@ it('uses research, pondering and resource orders to help the corresponding proje
 
 it('supplies an idle processor for the final offering and drops that goal in Age II', () => {
   const { w, f, god, home, build, iron } = setup()
+  foundingTrials(w)
   f.levels.copper = f.levels.mastery = f.levels.rite = 1
   const copper = build('copperPlant', -96, -34)
   copper.built = true

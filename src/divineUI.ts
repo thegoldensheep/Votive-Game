@@ -1,7 +1,7 @@
 import { formations, nextWave, ruinRank, ruinStats, wounded } from './encounters'
 import { energyFraction, unavailable } from './energy'
 import { manaCap } from './faith'
-import { canCast, spells, spellTerms } from './divine'
+import { canCast, redirectSpent, spells, spellTerms } from './divine'
 import { goods, numerals, processors } from './data'
 import { dotName, fieldNames, maxHealth, soldierSeats, soldierStats, stationOf } from './military'
 import { pouchCapacity } from './outpost'
@@ -40,7 +40,7 @@ function stats(w: World, d: Entity) {
 export function divineControls(w: World, e: Entity) {
   const f = w.factions.p
   if (e.type === 'temple') {
-    return `<div class="row">${go('Star', f.age === 1 ? 'Ascension' : 'Age II', 'ages')}
+    return `<div class="row">${go('Star', f.age === 1 ? 'Ascension' : f.work?.synced ? 'Age III' : 'Age II', 'ages')}
       ${go('Sparkles', 'Spellbook', 'spells')}${f.age === 2 ? go('Snowflake', 'Pure Ice', 'ice') : ''}</div>`
   }
   if (e.type === 'ruin') {
@@ -98,6 +98,8 @@ export function spellbook(w: World) {
         `<div class="between gate-control"><div><strong>Gate ${index + 1} · ${g.active ? 'Active' : g.enabled ? 'Dormant' : 'Off'}</strong>
       <small>${coordinates(g.entrance)} → ${coordinates(g.exit)}</small></div>
       <div class="row">${btn('Locate', 'locateGate', { index })}${btn(g.enabled ? 'Deactivate' : 'Activate', 'toggleGate', { index })}
+      ${f.gift === 'gates' ? btn(redirectSpent(f) ? 'Redirect next cycle' : 'Redirect exit', 'aim',
+        { type: 'spell', spell: 'gate', redirect: index }, '', redirectSpent(f)) : ''}
       ${btn('Dismiss', 'dismissGate', { index }, 'danger')}</div></div>`,
     )
     .join('')
@@ -267,6 +269,7 @@ export function aimTarget(w: World, aim: Aim, selected: Entity[]) {
 export function spellParams(aim: Aim) {
   return {
     id: aim.params.spell,
+    redirect: aim.params.redirect,
     ...(aim.from || aim.pos),
     exit: aim.from ? aim.pos : undefined,
     target: aim.target,
@@ -275,17 +278,17 @@ export function spellParams(aim: Aim) {
 
 export function aimPanel(w: World, aim: Aim) {
   const spell = aim.params.spell
+  const redirect = aim.params.redirect
   const issue = spell ? canCast(w, spell, spellParams(aim)) : ''
-  const desc = !spell
-    ? 'Choose the far end of the patrol route.'
-    : spell === 'gate'
-      ? aim.from
-        ? 'Choose the one-way exit.'
-        : 'Choose the entrance.'
-      : aim.target
-        ? w.entities[aim.target].name
-        : spells[spell].description
+  const entrance = spell === 'gate' && redirect === undefined && !aim.from
+  const desc = redirect !== undefined
+    ? `Choose a new exit for Gate ${redirect + 1}. Free once per Great Work cycle.`
+    : !spell
+      ? 'Choose the far end of the patrol route.'
+      : spell === 'gate'
+        ? entrance ? 'Choose the entrance.' : 'Choose the one-way exit.'
+        : aim.target ? w.entities[aim.target].name : spells[spell].description
   return `<div class="aim glass"><strong>${spell ? spells[spell].name : 'Set patrol route'}</strong>
     <small>${esc(desc)}</small>${issue ? '<small class="warn">' + esc(issue) + '</small>' : ''}
-    <div class="row">${btn('Cancel', 'cancelAim')}${btn(spell === 'gate' && !aim.from ? 'Set entrance' : 'Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
+    <div class="row">${btn('Cancel', 'cancelAim')}${btn(entrance ? 'Set entrance' : 'Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
 }

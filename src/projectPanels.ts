@@ -1,5 +1,6 @@
 import './projectPanels.css'
 import { eventGroups } from './notices'
+import { fittings, type Fitting } from './fittingRules'
 import { type Entity, type World, live } from './model'
 import { goods, numerals as ranks } from './data'
 import {
@@ -193,6 +194,38 @@ export function projectSummary(w: World, post: Entity) {
 const orderByState = { active: 0, ready: 1, blocked: 2, complete: 3 }
 const branchName = { basic: 'Any hall', industrial: 'Industrial', military: 'Military', faith: 'Temple' }
 
+type PathKey = Fitting | 'industrial' | 'military'
+const paths: [Icon, string, PathKey[]][] = [
+  ['Atom', 'Science Hall', ['industrial', 'military', 'logistics']],
+  ['Layers', 'Processor', ['overdrive', 'precision', 'catalytic']],
+  ['Boxes', 'Storehouse', ['vault', 'depot', 'waystation']],
+  ['Home', 'House', ['tenement', 'retreat']],
+]
+
+function branchGuide(w: World) {
+  const hallPaths = {
+    industrial: { tech: 'industrial', rank: 1, name: 'Industrial', effect: 'Improve production, training and storage.' },
+    military: { tech: 'military', rank: 1, name: 'Military', effect: 'Unlock stations, patrols and doctrines.' },
+  }
+  function leaf(key: PathKey) {
+    const { tech, rank, name, effect } = key === 'industrial' || key === 'military' ? hallPaths[key] : fittings[key]
+    const researched = (w.factions.p.levels[tech] ?? 0) >= rank
+    return `<div class="branch-leaf">
+      <strong>${name}${key === 'catalytic' ? ' · Iron only' : ''}</strong>
+      <small class="${researched ? 'known' : ''}">${icon(researched ? 'Check' : 'LockKeyhole', 13)}
+        ${researched ? 'Researched' : 'Needs'} ${esc(projectName(tech, rank - 1))}</small>
+      <span>${effect}</span></div>`
+  }
+  return `<details class="branch-guide">
+    <summary>Compare building specializations</summary>
+    <p>Discover every branch through shared research. Choose one permanently at each building.
+      Processors need the matching first tier installed before specializing.</p>
+    <div>${paths.map(([glyph, group, keys]) => `<section>
+      <h4>${icon(glyph)}${group}</h4>${keys.map(leaf).join('')}</section>`).join('')}</div>
+    <div class="row">${go('Hexagon', 'View specializations', 'branches')}</div>
+  </details>`
+}
+
 export function projectList(w: World, track: Track, id?: string, candidate?: string, seat?: number) {
   const faith = track === 'ponder',
     f = w.factions.p
@@ -275,5 +308,6 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     ${automation(w, post, list)}
     ${lane ? projectQueue(w, lane, list) : ''}
     </section><section>${controls}</section></div>
+    ${faith ? '' : branchGuide(w)}
     <div class="project-list">${groups.join('')}</div>`
 }

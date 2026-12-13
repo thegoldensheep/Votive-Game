@@ -174,7 +174,8 @@ it('supports a god-only supply run and 4× building, without double-charging the
   expect(population(w).beds).toBe(12)
   expect(order('upgrade', site)).toMatch(/Larger houses/)
   f.levels.houses = 1
-  expect(order('upgrade', site)).toBe('')
+  expect(order('upgrade', site)).toMatch(/permanent specialization/)
+  expect(command(w, 'fit', { target: site.id, fit: 'tenement', confirm: true })).toBe('')
   expect(order('upgrade', site)).toBeTruthy()
   expect(population(w).beds).toBe(12)
   god.inv = { Fe: 3, Cu: 2 }

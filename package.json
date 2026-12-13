@@ -6,7 +6,8 @@
     "test": "vitest run",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "standalone": "npm run build && node scripts/standalone.mjs"
   },
   "repository": {
     "type": "git",

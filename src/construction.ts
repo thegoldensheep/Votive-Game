@@ -1,6 +1,7 @@
 import { buildings, numerals, schools, upgradeCost, upgradeTime } from './data'
 import { live, type Cost, type Entity, type Good, type UpgradeOrder, type World } from './model'
 import { logInstallation } from './notices'
+import { fittings, fittingOptions, isFitting, replacesTier } from './fittingRules'
 import { contents, isPlant, operational } from './production'
 
 interface Upgrade extends UpgradeOrder {
@@ -11,7 +12,7 @@ interface Upgrade extends UpgradeOrder {
   blocked: string
 }
 
-export function options(b: Entity) {
+function ordinaryOptions(b: Entity) {
   if (b.type === 'house') return ['houses']
   if (b.type === 'station') return ['garrison', 'outpost']
   if (b.type === 'storehouse') return ['storage']
@@ -20,6 +21,11 @@ export function options(b: Entity) {
   if (Object.hasOwn(schools, b.type)) return ['seats', 'tuition']
   if (isPlant(b)) return b.type === 'ironPlant' ? ['speed', 'yield', 'transmute'] : ['speed', 'yield']
   return []
+}
+
+// Includes confirmed local specializations for assignment and save validation.
+export function options(b: Entity) {
+  return [...ordinaryOptions(b), ...fittingOptions(b)]
 }
 
 const names: Record<string, string> = {
@@ -44,16 +50,21 @@ export function improvementTech(b: Entity, key: string) {
 }
 
 export const upgradeLimit = (key: string) =>
-  key === 'transmute' || key === 'storage' ? 3 : ['houses', 'military', 'industrial', 'outpost'].includes(key) ? 1 : 2
+  isFitting(key) ? 1 : key === 'transmute' || key === 'storage' ? 3 : ['houses', 'military', 'industrial', 'outpost'].includes(key) ? 1 : 2
 
 const nextTier = (b: Entity, key: string) => (b.improvements?.[key] ?? 0) + 1
 
 export function upgradeName(b: Entity, key: string, tier = nextTier(b, key)) {
+  if (isFitting(key)) return fittings[key].name
   const name = names[improvementTech(b, key)] ?? names[key]
   return name + (upgradeLimit(key) > 1 ? ' ' + numerals[tier - 1] : '')
 }
 
 export function upgradeQuote(b: Entity, key: string, rank = nextTier(b, key)) {
+  if (isFitting(key)) {
+    const { cost, time, level } = fittings[key]
+    return { cost, time, level }
+  }
   if (key === 'outpost') return { cost: { Fe: 10, Cu: 6 }, time: 210, level: 2 }
   if (key === 'houses') return { cost: upgradeCost, time: upgradeTime, level: 2 }
   if (key === 'industrial' || key === 'military') return { cost: { Fe: 8, Cu: 4 }, time: 120, level: 2 }
@@ -76,9 +87,12 @@ function plannedTier(b: Entity, key: string, ahead: UpgradeOrder[]) {
   return nextTier(b, key) + Number(b.upgrade === key) + ahead.filter((item) => item.key === key).length
 }
 
-function upgradeIssue(w: World, b: Entity, key: string, tier: number, ahead: UpgradeOrder[]) {
-  if (!b || !operational(b) || !options(b).includes(key)) return 'Choose a compatible completed building'
-  const branch = b.upgrade ?? b.branch
+function upgradeIssue(w: World, b: Entity, key: string, tier: number, ahead: UpgradeOrder[], existing = false) {
+  if (!b || !operational(b) || !ordinaryOptions(b).includes(key)) return 'Choose a compatible completed building'
+  const branch = b.upgrade ?? b.branch ?? b.fit
+  if (b.fit === 'retreat' || b.upgrade === 'retreat') return 'A Retreat cannot become a Tenement'
+  if ((b.fit === 'overdrive' || b.upgrade === 'overdrive') && key === 'yield') return 'Overdrive needs four raw units'
+  if ((b.fit === 'precision' || b.upgrade === 'precision') && key === 'speed') return 'Precision uses eight-second batches'
   if (b.type === 'hall' && branch && branch !== key) return 'This hall can have only one specialization'
   if (b.upgraded || b.branch || nextTier(b, key) > upgradeLimit(key)) return 'Fully upgraded'
   if (tier !== plannedTier(b, key, ahead)) return 'Keep upgrade tiers in order'
@@ -86,6 +100,10 @@ function upgradeIssue(w: World, b: Entity, key: string, tier: number, ahead: Upg
     return ahead.some((item) => item.key === key) ? 'Already queued' : 'Upgrade in progress'
   const tech = improvementTech(b, key)
   if ((w.factions.p.levels[tech] ?? 0) < tier) return 'Research ' + upgradeName(b, key, tier) + ' first'
+  // Previously authorized high-tier projects may finish on imported worlds.
+  // Every new branch commitment must go through the explicit fit order.
+  if (replacesTier(key, tier) && (!existing || b.fit || isFitting(b.upgrade)))
+    return 'Confirm a permanent specialization instead'
   if (ahead.length >= 3) return 'Queue full'
   return ''
 }
@@ -97,7 +115,7 @@ export function canUpgrade(w: World, b: Entity, key = 'houses') {
 
 export function upgrades(w: World, b: Entity): Upgrade[] {
   const ahead = b.upgradeQueue ?? []
-  return options(b).map((key) => {
+  return ordinaryOptions(b).filter((key) => !replacesTier(key, plannedTier(b, key, ahead))).map((key) => {
     const next = plannedTier(b, key, ahead)
     const tier = Math.min(next, upgradeLimit(key))
     return {
@@ -110,10 +128,10 @@ export function upgrades(w: World, b: Entity): Upgrade[] {
 
 export function validUpgradeQueue(w: World, b: Entity, queue: UpgradeOrder[]) {
   return b.upgrading && Array.isArray(queue) && queue.length <= 3 &&
-    queue.every((order, i) => order && !upgradeIssue(w, b, order.key, order.tier, queue.slice(0, i)))
+    queue.every((order, i) => order && !upgradeIssue(w, b, order.key, order.tier, queue.slice(0, i), true))
 }
 
-function startUpgrade(w: World, b: Entity, key: string) {
+export function startUpgrade(w: World, b: Entity, key: string) {
   b.upgrade = key
   b.materials = {}
   b.upgrading = true
@@ -163,7 +181,15 @@ export function orderUpgrade(w: World, b: Entity, key: string, tier: number | un
 
 export function finishUpgrade(b: Entity) {
   const key = b.upgrade!
-  if (key === 'houses') {
+  if (isFitting(key)) {
+    b.fit = key
+    if (key === 'overdrive' || key === 'precision' || key === 'catalytic') {
+      b.improvements ??= {}
+      b.improvements[fittings[key].tech] = 2
+    }
+    if (key === 'tenement') b.upgraded = true
+    if (key === 'retreat' || key === 'tenement' || key === 'logistics') b.name = fittings[key].name
+  } else if (key === 'houses') {
     b.upgraded = true
     b.name = 'Larger house'
   } else if (key === 'military' || key === 'industrial') {

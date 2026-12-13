@@ -1,3 +1,4 @@
+import { disconnectHub } from './network'
 import { goods, schools } from './data'
 import { buildingsPlural } from './notices'
 import { science } from './curriculum'
@@ -16,7 +17,7 @@ export function deletionPlan(w: World, b?: Entity) {
     return { stock, issue: 'Choose one of your buildings other than the Temple.' }
   const own = live(w, 'p')
   if (b.type === 'station' && (b.unitOrder || own.some((d) => d.post === b.id &&
-    (d.deployed || d.inBattle || d.patrol || d.returningHome))))
+    (d.deployed || d.inBattle || d.patrol || d.returningHome || d.mission))))
     return { stock, issue: 'Recall this unit and wait for everyone to return before deleting the station.' }
 
   const restricted = (e: Entity) => Number(!!(e.dedicated || e.pending))
@@ -128,6 +129,7 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
       d.home = f.temple
       if (!d.dead) q.homes.push(d.id)
     }
+    if (d.craftStreak?.site === b.id) delete d.craftStreak
     if (d.task?.source === b.id || d.task?.target === b.id) {
       delete d.task
       if (d.rest === undefined) d.status = 'Idle'
@@ -159,6 +161,7 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
     d.status = schools[b.type] ? 'Waiting for a classroom' : 'Waiting for a replacement post'
   }
   // Deleting the entity also discards only its own upgrades and local queues.
+  disconnectHub(w, b.id)
   delete w.entities[b.id]
   invalidate(w)
   for (const event of w.events) if (event.target === b.id) delete event.target

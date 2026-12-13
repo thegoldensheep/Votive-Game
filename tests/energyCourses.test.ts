@@ -52,7 +52,7 @@ it.each(['temple', 'hall', 'station'])('keeps a convert at the %s for 15 seconds
   expect(d.seated).toBe(true)
 })
 
-it('teaches two independent tracks, gates both advanced courses and requires both before infinite energy', () => {
+it('teaches two independent tracks, gates both advanced courses and requires both before choosing advanced rest', () => {
   const { w, f, dot, enroll, school } = settlement()
   const d = Object.assign(dot(), { energy: 5900, task: { kind: 'hold', manual: true } })
   const complete = (course: string) => {
@@ -79,8 +79,10 @@ it('teaches two independent tracks, gates both advanced courses and requires bot
   expect(enroll(d, 'infinite')).toMatch(/Efficient sleep II/)
   complete('sleep')
   expect(sleepTicks(d)).toBe(30 * 20)
-  complete('infinite')
-  expect(d.infinite).toBe(true)
+  expect(enroll(d,'infinite')).toMatch(/path/)
+  expect(command(w, 'career', {actor:d.id,path:'restoration',confirm:true})).toBe('')
+  expect(sleepTicks(d)).toBe(15 * 20)
+  expect(command(w, 'career', {actor:d.id,path:'endurance',confirm:true})).toMatch(/chosen/)
   for (const course of ['energy', 'sleep', 'infinite']) expect(enroll(d, course)).toBeTruthy()
 })
 
