@@ -1,11 +1,13 @@
 import { afterAll, describe, expect, it } from 'vitest'
 import { castingOptions, countParts, destination, districts, forecastCost, need, sites, strain, type Site } from '../src/campaign'
 import { canCast } from '../src/divine'
-import { placement, stored } from '../src/economy'
+import { stored } from '../src/economy'
 import { contents, isPlant, recipe, total } from '../src/production'
 import { dist, type Cost, type Entity } from '../src/model'
-import { command, step } from '../src/sim'
+import { science } from '../src/curriculum'
+import { command } from '../src/sim'
 import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
+import { supplyByTrade } from './merchant'
 import { chains, playOpening } from './playthrough'
 
 const gifts = ['scholar', 'gates', 'alchemy'] as const
@@ -14,17 +16,22 @@ const pairs = doctrines.flatMap((doctrine) => gifts.map((gift) => ({ gift, doctr
 const count = Number(process.env.VOTIVE_BALANCE ?? 0)
 const seeds = ['first-light', 'candle', 'votive']
 const useGift = process.env.VOTIVE_ACTIVE_GIFT === '1'
+const merchant = process.env.VOTIVE_MERCHANT === '1'
+const passive = process.env.VOTIVE_PASSIVE === '1' || merchant
+const mastery = process.env.VOTIVE_MASTERY !== '0' && !merchant
 const network = process.env.VOTIVE_NETWORK === '1'
 const path = process.env.VOTIVE_EXPEDITION ? 'expedition' : 'peace'
 const scenarios = Array.from({ length: count }, (_, i) => {
   const seed = process.env.VOTIVE_SEED || seeds[i] || 'votive-' + i
-  const choices = process.env.VOTIVE_MATRIX ? pairs : [pairs[i % pairs.length]]
+  const choices = process.env.VOTIVE_MATRIX ? pairs :
+    process.env.VOTIVE_PASSIVE === '1' ? pairs.filter(p => p.gift === 'scholar') : [pairs[i % pairs.length]]
   return choices.map((pair) => ({ seed, ...pair }))
 }).flat()
 
 // Vary the offering and logistics strategy while keeping the same research,
 // gifts, production chain and doctrine choices. Use only player orders.
 function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
+  const opening = playOpening(seed, gift, network || merchant, undefined, merchant ? 'industry' : 'lines', mastery)
   const {
     w,
     f,
@@ -43,8 +50,10 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
     university,
     workers,
     assign,
-  } = playOpening(seed, gift, network)
+  } = opening
   const work = f.work!
+  const matched = process.env.VOTIVE_MASTERY !== undefined
+  if (matched) order('projectAuto', { target: opening.hall.id, enabled: false })
   const sample = (name: string) => {
     if (gift === 'scholar' && doctrine === 'forge' && path === 'peace' && !useGift) checkpoint(name)
   }
@@ -55,29 +64,17 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
       const issue = command(w, 'work', { op, ...p })
       if (!issue) return
       if (w.tick >= deadline) throw new Error(op + ' failed at ' + w.tick / 20 + 's · ' + issue)
-      step(w, 20)
+      opening.advance(20)
     }
   }
-  function nearby(type: string, x: number, y: number) {
-    // Seed jitter can leave a chosen footprint just inside a deposit.
-    for (let radius = 0; radius <= 100; radius += 5) {
-      for (let j = 0; j < 8; j++) {
-        const dx = Math.round(radius * Math.cos((j * Math.PI) / 4))
-        const dy = Math.round(radius * Math.sin((j * Math.PI) / 4))
-        if (!placement(w, type, { x: x + dx, y: y + dy })) return build(type, x + dx, y + dy)
-      }
-    }
-    throw new Error('No site for ' + type)
-  }
-
-  nearby('house', 58, 61)
-  if (!network) send('survey')
+  build('house', 58, 61)
+  if (!work.blueprint) send('survey')
   const gates = useGift && gift === 'gates'
   if (gates && !f.levels.gate) order('ponder', { id: 'gate' })
   until('trained', () => [a, b, builder].every((d) => d.level >= 3))
   for (const s of [school, university]) order('schoolAuto', { target: s.id, enabled: false })
   function formExpedition() {
-    const hall = nearby('hall', -155, -145)
+    const hall = build('hall', -155, -145)
     if (!f.levels.military) research('military')
     until('military research', () => hall.built && !!f.levels.military)
     order('upgrade', { target: hall.id, key: 'military' })
@@ -88,7 +85,7 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
     }
     order('research', { target: hall.id, id: 'station' })
     until('military construction', () => !!f.levels.station)
-    const station = nearby('station', -136, -7)
+    const station = build('station', -136, -7)
     const recruits = () =>
       workers().filter((d) => d !== builder && d.rest === undefined && !d.training && !d.mission)
     until('station ready', () => station.built && recruits().length >= 4)
@@ -101,24 +98,26 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
   }
   const station = path === 'expedition' ? formExpedition() : undefined
   let iceStore: Entity
-  for (const [tech, raw, product, x, y] of chains) {
+  const contracts = merchant ? supplyByTrade(opening) : 0
+  if (!merchant) for (const [tech, raw, product, x, y] of chains) {
     const rock = deposit(raw)
     if (!f.levels[tech]) {
       if (station) order('research', { target: a.post, id: tech })
       else research(tech)
     }
     if (!rock.surveyed) order('survey', { target: rock.id })
-    const store = nearby('storehouse', x < 0 ? x - 48 : x + 48, y + 8)
+    const store = build('storehouse', x < 0 ? x - 48 : x + 48, y + 8)
     if (tech === 'ice') iceStore = store
     until(tech + ' storage', () => store.built)
     order('dedicate', { target: store.id, good: product, confirm: true })
     until(tech + ' research', () => !!f.levels[tech] && rock.surveyed)
+    if (matched) order('projectAuto', { target: opening.hall.id, enabled: false })
     if (useGift && gift === 'alchemy' && tech === 'orange') {
       const iron = own().find((e) => e.type === 'ironPlant')!
       order('transmute', { target: iron.id, good: product, count: 2 })
       until('transmutation', () => !iron.order)
     }
-    const processor = nearby(tech + 'Plant', x, y)
+    const processor = build(tech + 'Plant', x, y)
     until(tech + ' production', () => processor.built && stored(w, product, true) >= 5)
     if (tech === 'ice') until('blueprint', () => !!work.blueprint)
     if (gates && (tech === 'orange' || tech === 'purple')) {
@@ -134,7 +133,11 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
         until('beacon', () => !!ruin.beacon)
       }
       send('found', { site, path })
-      until(site, () => work.sites[site].open)
+      until(site, () => {
+        const j = work.jobs.find(j => j.kind === 'expedition' && j.site === 'crucible')
+        if (j && (j.attackTicks ?? 0) % 160 >= 120 && !j.braced) order('work', { op: 'brace', site })
+        return work.sites[site].open
+      })
     }
   }
 
@@ -177,20 +180,20 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
     const slow = strain(work)
     const useForge = pair.includes(slow) && !work.sites[slow].cold
     // Spend real Ice on the strained press, or bring God home before the cycle.
-    if (work.doctrine === 'forge' && useForge) {
+    if (!passive && work.doctrine === 'forge' && useForge) {
       const target = destination(w, slow)
       const supply = (forecastCost(w, slow).Ice ?? 0) + 2
       if (!network) order('networkRoute', { source: iceStore!.id, target: target.id, good: 'Ice', supply, priority: 1 })
       until('Ice delivered', () => (target.inv.Ice ?? 0) >= supply)
       if (!network) order('networkRemove', { id: f.network!.routes.at(-1)!.id })
     }
-    if (work.doctrine === 'temple') {
+    if (!passive && work.doctrine === 'temple') {
       order('move', { x: 0, y: 0 })
       until('home', () => dist(w.entities[f.god], w.entities[f.temple]) <= 60)
       order('hold')
     }
     send('cycle', { sites: pair })
-    if (work.doctrine && (doctrine !== 'forge' || useForge)) {
+    if (!passive && work.doctrine && (doctrine !== 'forge' || useForge)) {
       send('intervene', { site: pair.includes(slow) ? slow : pair[0] })
       interventions++
     }
@@ -203,7 +206,13 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
   }
   expect(work.wonAt, JSON.stringify(work.history.slice(0, 10))).toBeTruthy()
   expect(work.installed.length).toBeGreaterThanOrEqual(8)
-  expect(interventions).toBeGreaterThan(0)
+  if (merchant) {
+    expect(f.levels.industrial).toBeUndefined()
+    for (const [tech] of chains) expect(f.levels[tech]).toBeUndefined()
+    expect(work.suppliers).toEqual({ ember: true, verdant: true, astral: true })
+  }
+  if (passive) expect(interventions).toBe(0)
+  else expect(interventions).toBeGreaterThan(0)
   for (const site of sites) expect(countParts(work, site)).toBeGreaterThanOrEqual(2)
   const minutes = (seconds: number) => +(seconds / 60).toFixed(2)
   const result = {
@@ -213,9 +222,14 @@ function run({ seed, gift, doctrine }: (typeof scenarios)[number]) {
     sync: minutes(milestones.sync),
     victory: minutes(work.wonAt! / 20),
     cycles: work.cycleIndex,
-    interventions,
+    interventions, contracts,
+    ...opening.stats,
+    sciencePoints: Object.entries(science).reduce((sum, [id, def]) =>
+      sum + def.costs.slice(0, f.levels[id] ?? 0).reduce((n, points) => n + points, 0), 0),
+    suppliers: Object.keys(work.suppliers ?? {}).length,
   }
-  console.log(JSON.stringify({ seed, gift, doctrine, path, useGift, network, ...result }))
+  console.log(JSON.stringify({ seed, gift, doctrine, path, useGift, network, mastery, passive, merchant, ...result }))
+  if (matched) expect(!!f.levels.mastery).toBe(mastery)
   const restored = decodeSnapshot(encodeSnapshot(w)).world.factions.p
   expect(restored.gift).toBe(gift)
   expect(restored.work?.doctrine).toBe(doctrine)
@@ -236,7 +250,7 @@ describe.skipIf(!count)('Great Work playthroughs', () => {
     (scenario) => {
       rows.push(run(scenario))
     },
-    180_000,
+    300_000,
   )
 
   afterAll(() => {
