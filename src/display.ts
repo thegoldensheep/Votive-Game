@@ -1,4 +1,5 @@
 import { dotName } from './military'
+import { eventGroups } from './notices'
 import { unitCounts, unitRoster, unitStatus } from './units'
 import { energyMeter } from './inspectorParts'
 import { output } from './trainingPanels'
@@ -9,6 +10,7 @@ import { esc, attr, btn, icon, ib, action, go, nav, focus, type Icon } from './u
 import { worlds, archivePanel } from './archive'
 import { audioPanel } from './audio'
 import { palette, hex, spawnStatus } from './sim'
+import { planLabel, previewUpgrades } from './upgradePreview'
 import { type World, type Entity, type Point, type Good, type Formation, live, dist } from './model'
 import { buildings, divineWork, spawnIron, spawnMana } from './data'
 import { stored } from './production'
@@ -106,6 +108,18 @@ export const clock = (tick: number) =>
     .map((i) => String(i).padStart(2, '0'))
     .join(':')
 
+export function chronicle(w: World) {
+  return eventGroups(w.events).map(({ id, tick, text, members }) => {
+    const entries = members.map((event) => {
+      const target = event.target && w.entities[event.target]
+      const label = target && !target.dead ? nav(event.text, 'inspect', target.id) : esc(event.text)
+      return `<div class="between"><small>${clock(event.tick)}</small>${label}</div>`
+    }).join('')
+    return members.length === 1 ? entries
+      : `<details id="event-${esc(id)}"><summary>${clock(tick)} · ${esc(text)}</summary>${entries}</details>`
+  }).join('') || '<p>No events yet.</p>'
+}
+
 export interface View {
   panel: string
   selected: string
@@ -152,15 +166,18 @@ const guide = `<h3>Age I · First Light</h3>
 <h3>Build a community</h3>
 <p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If you run out of mana without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity by 50%. Research Storehouse capacity at an Industrial Science Hall, then upgrade each building to hold up to 480 items or 720 when dedicated. Ore and ingots are separate items.</p>
+<p>Each completed Science Hall allows one Scientist University. Every two workers allow one Worker Training School. Plans count immediately. Existing schools stay if your limit drops.</p>
+<p>Choose <strong>Delete Building</strong> to cancel a site or remove a building. Make room for its stock and unused supplies first. Spent materials are lost. Displaced dots get the next matching beds, jobs and classrooms. Residents can sleep at the Temple while waiting.</p>
 <h3>Unlock copper</h3>
 <p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
 <p>Choose Place Once or Place Multiple in Build. Workers add their building speeds together. God builds as fast as four base workers.</p>
 <h3>Work and rest</h3>
-<p>New specialists train for 30 seconds at their posts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
+<p>New specialists train for 15 seconds at their posts. Each school level takes 15 seconds and other classes take 7.5 seconds before discounts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
 <p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks to qualify for Infinite Energy.</p>
 <h3>Temple teachings</h3>
 <p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Ponder each teaching, then enroll individual faith dots to learn it.</p>
-<p>After 15 game seconds without work, seated scientists and worshippers start the cheapest eligible project. If your project stalls, they work on another until they can resume it. Auto-start never spends crystals. Pause projects at a hall or pause pondering at the Temple to keep your selection on hold.</p>
+<p>Queue up to three upgrades behind each active installation, Temple teaching, Main, Junior or individual research project. Queue higher tiers in order. A blocked item holds its place until the requirements shown in the panel are met. Paid projects spend stored crystals once per tier when they start.</p>
+<p>After 15 game seconds without work, seated scientists and worshippers start the cheapest eligible project. If your project stalls, they work on another until they can resume it. Background choices never spend crystals. Pause projects at a hall or pause pondering at the Temple to keep your selection on hold.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
 <p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
@@ -171,8 +188,9 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Find ruins under Focus. Farther ruins have stronger guardians and escorts. Choose one station and a formation. The first available soldier in seat order takes direct hits. Injured dots recover at the temple.</p>
 <p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two Faith dots automatically join the unit. Their crystals power automatic spells. God can still cast from the spellbook.</p>
 <h3>Navigate</h3>
+<p>Matching messages within one real second share a count. Open Menu → Chronicle and expand a group to see each event.</p>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
-<p>God follows your orders first, then helps with your recent projects and work needed for Ascension. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
+<p>God follows your orders first, then helps with your recent projects and work needed for Ascension. God helps with routine work and saves eight mana when auto-spawn is ready for a birth. Gates pause if upkeep would use that reserve. Use Stop to save up for spells. After a move, God waits 15 seconds at the destination before resuming work. Choose <strong>Stop</strong> to stay there indefinitely. Select <strong>Auto</strong> in the unit panel to return God or a worker to automatic duties.</p>
 <p>G finds God, H goes home, B opens Build, S opens the spellbook and Space pauses. While the map has focus, Tab previews nearby objects and Enter inspects them. Escape closes a panel or cancels placement. On the map, press Escape or tap the × beside your unit to deselect it. Its current orders continue.</p>`
 
 const titles: Record<string, string> = {
@@ -203,7 +221,9 @@ const titles: Record<string, string> = {
   buildings: 'Buildings',
 }
 function content(s: Session): string {
-  const { v, w, pref, o } = s
+  const { v, pref, o } = s
+  const w = s.w && !s.speed && v.plans?.length && ['inspect', 'ponder', 'research'].includes(v.panel)
+    ? previewUpgrades(s.w, v.plans) : s.w
   switch (v.panel) {
     case 'new':
       return setupPanel(o, pref)
@@ -278,18 +298,11 @@ function content(s: Session): string {
     case 'time':
       return `<div class="between"><strong>${clock(w.tick)}</strong><small>Simulation speed</small></div>
       <div class="row">${[0, 1, 2, 4].map((value) => btn(value ? value + '×' : 'Pause', 'speed', { value }, s.speed === value ? 'primary' : '')).join('')}</div>
-      ${v.plans.length ? '<h3>On resume</h3>' + v.plans.map(({ type, p }, i) => `<div class="between">${esc(type)} · ${esc(w.entities[p.target]?.name || p.id || p.type || '')}${btn('Remove', 'remove', { i })}</div>`).join('') : '<p>Orders given while paused run in sequence when you resume.</p>'}`
+      ${v.plans.length ? '<h3>On resume</h3>' + v.plans.map((plan, i) => `<div class="between">${esc(planLabel(w, plan))}${btn('Remove', 'remove', { i })}</div>`).join('') : '<p>Orders given while paused run in sequence when you resume.</p>'}`
     case 'resume':
-      return `<h3>${esc(f.name)} · ${clock(w.tick)}</h3><p>${esc(w.events[0]?.text || 'Your temple awaits.')}</p>${action('Play', 'Resume', 'resume', {}, 'primary')}`
+      return `<h3>${esc(f.name)} · ${clock(w.tick)}</h3><p>${esc(eventGroups(w.events)[0]?.text || 'Your temple awaits.')}</p>${action('Play', 'Resume', 'resume', {}, 'primary')}`
     case 'history':
-      return (
-        w.events
-          .map(
-            (event) =>
-              `<div class="between"><small>${clock(event.tick)}</small>${event.target ? nav(event.text, 'inspect', event.target) : esc(event.text)}</div>`,
-          )
-          .join('') || '<p>No events yet.</p>'
-      )
+      return chronicle(w)
     case 'menu':
       return `<div class="between"><strong>${esc(f.name)} · ${clock(w.tick)}</strong>${btn('Seed ' + w.seed, 'copy')}</div>
       <div class="grid">${go('Home', 'Buildings', 'buildings')}${go('ScrollText', 'Chronicle', 'history')}${go('Star', f.age === 1 ? 'Ascension' : 'Age II', 'ages')}${go('Sparkles', 'Spellbook', 'spells')}${go('BookOpen', 'How to play', 'guide')}${go('Settings', 'Settings', 'settings')}
@@ -378,7 +391,7 @@ function prayerOffer(w: World, v: View) {
     <div role="status">
       <h3 id="prayer-title">${icon('Droplet', 17)}God is out of mana</h3>
       Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
-      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training. Energy upgrades carry over. Training takes 30s at the temple.</small>' : ''}
+      ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training. Energy upgrades carry over. Training takes 15s at the temple.</small>' : ''}
     </div>
     <div class="row">
       ${btn('Auto-assign faith worker', 'faithPrompt', { actor: dot.id, confirm: convert }, 'primary')}

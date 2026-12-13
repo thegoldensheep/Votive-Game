@@ -5,6 +5,7 @@ import { spells } from './divine'
 import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
 import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
+import { buildingName, dotNames } from './notices'
 import {
   faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
 } from './faith'
@@ -49,6 +50,9 @@ export function courseName(dot: Entity, course: string) {
   }
   return courses[course]
 }
+
+const classTitle = (dot: Entity, course: string) =>
+  course === 'level' ? 'level ' + numerals[dot.level] : courseName(dot, course).split(' · ')[0]
 
 export function specialistType(e: Entity): DotType | undefined {
   if (e.kind !== 'building') return
@@ -284,16 +288,16 @@ function legacyStudySeconds(dot: Entity, course: string) {
 
 export const trainingTicks = (dot: Entity, course = 'level') => legacyStudySeconds(dot, course) * 20 * 12
 export const trainingSeconds = (_dot: Entity, school: Entity, course = 'level', w?: World) =>
-  (course === 'level' ? 30 : 15) * (100 - schoolReduction(w, school)) / 100
+  (course === 'level' ? 15 : 7.5) * (100 - schoolReduction(w, school)) / 100
 export const trainingFraction = (dot: Entity) =>
   dot.training ? dot.training.progress / trainingTicks(dot, dot.training.course) : 0
 
-function openSeat(w: World, post: Entity, dot: Entity, seat?: number) {
+export function openSeat(w: World, post: Entity, dot: Entity, seat?: number) {
   const wing = post.type === 'station' && dot.dotType === 'faith'
   const taken = new Set<number | undefined>()
   for (const occupant of live(w, 'p')) {
     if (occupant.post === post.id) taken.add(occupant.seat)
-    if (wing && occupant.training?.post === post.id) taken.add(occupant.training.seat)
+    if ((wing || occupant.training?.reserved) && occupant.training?.post === post.id) taken.add(occupant.training.seat)
   }
   if (seat === undefined) {
     seat = wing ? 8 : 0
@@ -304,7 +308,7 @@ function openSeat(w: World, post: Entity, dot: Entity, seat?: number) {
   if (Number.isInteger(seat) && seat >= 0 && seat < slots(w, post)) return seat
 }
 
-function send(dot: Entity, post: Entity, seat: number) {
+export function send(dot: Entity, post: Entity, seat: number) {
   delete dot.task
   delete dot.override
   dot.role = schools[post.type] ? 'student' : dot.dotType
@@ -314,7 +318,7 @@ function send(dot: Entity, post: Entity, seat: number) {
   dot.status = 'Going to ' + post.name
 }
 
-function release(dot: Entity) {
+export function release(dot: Entity) {
   delete dot.post
   delete dot.seat
   delete dot.override
@@ -352,10 +356,14 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   if (action === 'release') {
     if (!dot.post) return 'This dot has no post'
     const station = stationOf(w, dot)
-    if (station && dot.post !== station.id && dot.training) {
-      // Pausing a class returns the student to the reserved wing seat. Only
+    const reserved = station ?? (dot.training?.reserved && dot.training.post && w.entities[dot.training.post])
+    if (reserved && dot.post !== reserved.id && dot.training) {
+      // Pausing a class returns the student to the reserved seat. Only
       // a subsequent release from that seat relinquishes the assignment.
-      send(dot, station, dot.training.seat!)
+      send(dot, reserved, dot.training.seat!)
+      dot.override = dot.training.override
+      delete dot.training.override
+      delete dot.training.reserved
       delete dot.training.post
       delete dot.training.seat
       return ''
@@ -392,6 +400,8 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     dot.training = {
       course,
       progress: previous?.course === course ? previous.progress : 0,
+      reserved: previous?.reserved ??
+        (f.displaced?.classes.includes(dot.id) && dot.post && dot.post !== f.temple ? true : undefined),
       post: dot.post ?? previous?.post,
       seat: dot.seat ?? previous?.seat,
       override: dot.post ? dot.override : previous?.override,
@@ -410,12 +420,24 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     delete dot.lastTrade
     dot.history.push('Became a ' + role + ' dot at ' + post.name)
   } else if (dot.dotType !== role) return 'This dot cannot change specialization'
-  if (wing && dot.training) {
+  if (!school && dot.training) {
+    if (!wing && stationOf(w, dot)) releaseWing(dot)
     delete dot.training.post
     delete dot.training.seat
+    delete dot.training.reserved
+    delete dot.training.override
   }
+  if (!school && f.displaced?.jobs.some((job) => job.dot === dot.id)) {
+    if (dot.dotType === 'faith' && !wing) releaseWing(dot)
+    f.displaced.jobs = f.displaced.jobs.filter((job) => job.dot !== dot.id)
+  }
+  // An explicit new course or permanent conversion replaces a displaced class.
+  if (f.displaced && (school || dot.conversion)) f.displaced.classes = f.displaced.classes.filter((id) => id !== dot.id)
   send(dot, post, seat)
-  log(w, dot.name + ' assigned to ' + post.name, dot.id)
+  const lesson = school ? ' · ' + classTitle(dot, dot.training!.course) : ''
+  log(w, dot.name + ' assigned to ' + post.name + lesson, dot.id, 'info', {
+    subjects: dotNames[dot.dotType], action: 'assigned to', detail: buildingName(post) + lesson,
+  })
   return ''
 }
 
@@ -426,6 +448,7 @@ function study(w: World, dot: Entity, school: Entity) {
   // Fractional progress from speed upgrades must not add a rounding-only tick.
   if (lesson.progress + 1e-6 < total) return
   let result: string
+  const title = classTitle(dot, lesson.course)
   const previousMax = maxHealth(dot)
   if (lesson.course === 'level') {
     dot.level++
@@ -460,7 +483,11 @@ function study(w: World, dot: Entity, school: Entity) {
   }
   if (dot.hp !== undefined) dot.hp += maxHealth(dot) - previousMax
   dot.history.push(result)
-  log(w, dot.name + ' · ' + result, dot.id)
+  log(w, dot.name + ' · ' + result, dot.id, 'info', {
+    subjects: dotNames[dot.dotType],
+    action: lesson.course === 'level' ? 'reached' : isFieldCourse(lesson.course) ? 'learned' : 'completed',
+    detail: title,
+  })
   release(dot)
   delete dot.training
   if (lesson.task) dot.task = lesson.task

@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
+import { live, spawn } from '../src/model'
 import { buildings } from '../src/data'
-import { placement, plannedSites } from '../src/economy'
+import { buildIssue, placement, plannedSites, schoolCapacity } from '../src/economy'
 import { adjacentBlueprint, buildList } from '../src/industryPanels'
 import { command, createWorld } from '../src/sim'
 
@@ -60,4 +61,54 @@ it('reserves a single consecration even for a paused order', () => {
   expect(buildList(w, p.type, planned)).toContain('View plans')
   expect(command(w, 'build', p)).toBe('')
   expect(w.factions.p.consecration).toBeUndefined()
+})
+
+it('limits Worker Training Schools to pairs of living workers, including students and sleepers', () => {
+  const w = createWorld()
+  const f = w.factions.p
+  f.levels.education = 1
+  const type = 'workerSchool'
+  const site = { type, x: -68, y: 20 }
+  const worker = () => spawn(w, { kind: 'dot', owner: 'p', home: f.temple, x: 0, y: 0 })
+  const convert = worker()
+  expect(command(w, 'build', site)).toContain('Requires 2 workers')
+  const sleeper = worker()
+  sleeper.rest = 2
+  expect(buildList(w, type)).toContain('0/1 schools')
+  const plans = plannedSites([{ type: 'build', p: site }])
+  expect(buildList(w, type, plans)).toContain('View plans')
+  expect(placement(w, type, { x: 0, y: -70 }, plans)).toContain('Requires 4 workers')
+  expect(command(w, 'build', site)).toBe('')
+  const school = live(w).find((e) => e.type === type)!
+  expect(command(w, 'build', { ...site, x: 90 })).toContain('1/1 schools')
+  school.built = true
+  expect(command(w, 'assign', { actor: convert.id, target: f.temple, confirm: true })).toBe('')
+  expect(buildIssue(w, type)).toContain('1/0 schools')
+  expect(school.dead).toBe(false)
+  expect(command(w, 'assign', { actor: worker().id, target: school.id })).toBe('')
+  worker()
+  expect(buildIssue(w, type)).toContain('1/1 schools')
+  const fourth = worker()
+  expect(buildIssue(w, type)).toBe('')
+  fourth.dead = true
+  expect(buildIssue(w, type)).toContain('1/1 schools')
+})
+
+it('grants one University per completed hall, including specialized halls, and keeps existing schools', () => {
+  const w = createWorld()
+  const f = w.factions.p
+  f.levels.university = 1
+  const type = 'university'
+  const hall = spawn(w, { kind: 'building', type: 'hall', built: false, x: 90, y: 100, owner: 'p' })
+  expect(buildIssue(w, type)).toContain('Requires 1 completed Science Hall')
+  hall.built = true
+  hall.branch = 'industrial'
+  const site = { type, x: -68, y: 20 }
+  expect(buildIssue(w, type, plannedSites([{ type: 'build', p: site }]))).toContain('1/1 schools')
+  expect(command(w, 'build', site)).toBe('')
+  expect(buildList(w, type)).not.toContain('Place Once')
+  const other = spawn(w, { kind: 'building', type: 'hall', branch: 'military', x: 0, y: 100, owner: 'p' })
+  expect(schoolCapacity(w, type)).toMatchObject({ used: 1, limit: 2 })
+  other.dead = hall.dead = true
+  expect(buildIssue(w, type)).toContain('1/0 schools')
 })

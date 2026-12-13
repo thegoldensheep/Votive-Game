@@ -1,12 +1,12 @@
 import { pilgrimSpeed } from './faith'
 import { dist, move, type Entity, type Faction, type Gate, type Point, type World } from './model'
 
-export function gateUpkeep(f: Faction) {
+export function gateUpkeep(f: Faction, reserve: number) {
   // As with prayer, use fortieths to avoid drifting across a one-mana threshold.
   // Earlier gates have priority if there isn't enough for both.
   let mana = Math.round(f.charge * 40)
   for (const gate of f.gates ?? []) {
-    gate.active = gate.enabled && mana >= 2
+    gate.active = gate.enabled && mana >= 2 + reserve * 40
     if (gate.active) mana -= 2
   }
   f.charge = mana / 40

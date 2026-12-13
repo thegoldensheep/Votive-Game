@@ -154,7 +154,7 @@ describe('temple projects', () => {
     const { w, f, temple, worker, build, assign, ponder, advance } = settlement()
     const lead = worker()
     assign(lead, temple)
-    advance(31)
+    advance(16)
     f.age = 2
     f.gift = 'alchemy'
     f.levels.revelation = 1
@@ -189,7 +189,7 @@ describe('science', () => {
     assign(a, hall)
     assign(b, hall)
     assign(c, other)
-    advance(34)
+    advance(19)
     expect(research('ice')).toMatch(/Age II/)
     expect(research('spawn')).toBeTruthy()
     expect(research('university')).toMatch(/Copper/)
@@ -292,8 +292,8 @@ describe('school attendance', () => {
     expect(act('move', { actor: d.id, x: 0, y: 0 })).toBeTruthy()
     advance(10)
     const fraction = trainingFraction(d)
-    expect(fraction).toBeGreaterThan(0.25)
-    expect(fraction).toBeLessThan(1 / 3)
+    expect(fraction).toBeGreaterThan(0.5)
+    expect(fraction).toBeLessThan(2 / 3)
     const copy = decodeSnapshot(encodeSnapshot(w)).world
     step(copy, 27 * 20)
     expect(copy.entities[d.id].level).toBe(2)
@@ -303,7 +303,7 @@ describe('school attendance', () => {
     expect(trainingFraction(d)).toBe(fraction)
     school.improvements = { seats: 1, tuition: 2 }
     expect(slots(w, school)).toBe(2)
-    expect(trainingSeconds(d, school)).toBe(12)
+    expect(trainingSeconds(d, school)).toBe(6)
     expect(assign(d, school)).toBe('')
     advance(14)
     expect(d.post).toBeUndefined()
@@ -332,7 +332,7 @@ describe('school attendance', () => {
       f.levels[course] = 1
       expect(enroll()).toBe('')
       d.seated = true
-      step(w, 15 * 20 - 1)
+      step(w, 7.5 * 20 - 1)
       expect(d.training?.course).toBe(course)
       step(w)
       expect(enroll()).toMatch(/completed/)
@@ -352,11 +352,11 @@ describe('school attendance', () => {
     assign(a, temple)
     assign(b, hall)
     expect(research('copper')).toBe('')
-    advance(34)
+    advance(19)
     const initial = f.progress.copper
     expect(assign(a, chapel)).toBe('')
     expect(assign(b, school)).toBe('')
-    advance(15)
+    advance(7.5)
     expect(manaRate(w)).toBe(0)
     expect(scienceRate(w)).toBe(0)
     expect(f.progress.copper).toBe(initial)

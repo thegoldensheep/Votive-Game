@@ -1,0 +1,212 @@
+import { live, type Entity, type Faction, type QueuedProject, type World } from './model'
+import { faith, science, type Subject, type Branch } from './curriculum'
+import { goods, numerals } from './data'
+import { stored } from './production'
+import { spells } from './divine'
+
+export function subject(id: string) {
+  if (Object.hasOwn(science, id)) return science[id]
+  if (Object.hasOwn(faith, id)) return faith[id]
+}
+
+export const maxLevel = (id: string) => subject(id)?.costs.length ?? 0
+const label = (id: string) => subject(id)!.name || spells[id].name
+export const projectName = (id: string, rank: number) =>
+  label(id) + (maxLevel(id) > 1 ? ' ' + numerals[rank + Number(id === 'doctrine')] : '')
+export const isHall = (b: Entity) =>
+  b?.kind === 'building' && b.type === 'hall' && b.owner === 'p' && b.built && !b.dead
+export const accepts = (hall: Entity, branch: Branch) => branch === 'basic' || branch === hall.branch
+
+export function requirement(f: Faction, id: string, def: Subject, rank = Math.min(f.levels[id] ?? 0, def.costs.length - 1)) {
+  const level = def.levels[rank]
+  const age = def.ages?.[rank] ?? def.age ?? (level > 2 ? 2 : 1)
+  return { rank, level, age, cost: def.costs[rank] }
+}
+
+export function prerequisite(f: Faction, id: string, def: Subject, age: number) {
+  if ((f.levels[id] ?? 0) >= def.costs.length) return 'Complete'
+  if (f.age < age) return 'Reach Age ' + numerals[age - 1]
+  const missing = def.requires?.find((key) => !f.levels[key])
+  if (missing) return 'Requires ' + label(missing)
+  if (id === 'faithInfinite' && (f.levels.faithEnergy !== 2 || f.levels.faithSleep !== 2))
+    return 'Requires Energy Reserves II and Efficient Sleep II'
+  return ''
+}
+
+export function price(w: World, id: string, level: number, rank = w.factions.p.levels[id] ?? 0) {
+  const def = subject(id)!
+  if (id === 'storage' && rank < 2) return
+  const crystal = def.branch === 'industrial' && level >= 3 ? 'Orange' : def.crystal
+  if (crystal && (rank !== (w.factions.p.levels[id] ?? 0) || w.factions.p.progress[id] === undefined))
+    return { crystal, count: level === 4 ? 6 : 3 }
+}
+
+export function crystalIssue(w: World, fee: NonNullable<ReturnType<typeof price>>) {
+  const missing = fee.count - stored(w, fee.crystal, true)
+  if (missing <= 0) return ''
+  const name = goods[fee.crystal]
+  return 'Store ' + fee.count + ' ' + name + 's at the Temple or a Storehouse. ' +
+    missing + ' more processed ' + name + (missing === 1 ? '' : 's') + ' needed'
+}
+
+// A scientist's personal orders travel with the scientist during class.
+// Main, junior and personal orders remain independent of temporary assignments.
+export function laneFor(w: World, post: Entity, dot?: Entity, junior = false) {
+  const owner = dot ?? post
+  const key = junior ? 'juniorQueue' : 'projectQueue'
+  const active = dot ? dot.override : junior ? post.fallback :
+    post.id === w.factions.p.temple ? w.factions.p.ponder : post.project
+  return { post, dot, junior, owner, key, active, queue: owner[key] ?? [] } as const
+}
+type Lane = ReturnType<typeof laneFor>
+
+export function setQueue(lane: Lane, queue: QueuedProject[]) {
+  if (queue.length) lane.owner[lane.key] = queue
+  else delete lane.owner[lane.key]
+}
+
+export function nextTier(w: World, lane: Lane, id: string) {
+  return 1 + (w.factions.p.levels[id] ?? 0) + Number(lane.active === id) +
+    lane.queue.filter((item) => item.id === id).length
+}
+
+export function queueIssue(w: World, lane: Lane, item: QueuedProject) {
+  const { id, tier } = item
+  const def = subject(id)
+  if (!def || !Number.isInteger(tier) || tier <= 0 || tier > def.costs.length) return 'Choose an unfinished tier'
+  const temple = lane.post.id === w.factions.p.temple
+  if (temple ? def.branch !== 'faith' : !accepts(lane.post, def.branch)) return 'Choose a compatible building'
+  if (tier !== nextTier(w, lane, id)) return 'Queue tiers in order'
+  const { age } = requirement(w.factions.p, id, def, tier - 1)
+  return prerequisite(w.factions.p, id, def, age)
+}
+
+// Recheck sequence after each move, removal, transfer or import. A later
+// tier must always have a predecessor in this same queue or active slot.
+function validOrders(w: World, lane: Lane, orders: QueuedProject[]) {
+  return Array.isArray(orders) && orders.length <= 3 && orders.every((item, i) =>
+    item && typeof item.id === 'string' && !queueIssue(w, { ...lane, queue: orders.slice(0, i) }, item))
+}
+
+function scientistLane(w: World, dot: Entity): Lane | undefined {
+  const current = dot.post && w.entities[dot.post]
+  if (current && isHall(current)) return laneFor(w, current, dot)
+  const former = dot.training?.post && w.entities[dot.training.post]
+  if (former && isHall(former)) return { ...laneFor(w, former, dot), active: dot.training?.override }
+  const waiting = w.factions.p.displaced?.jobs.find((job) => job.dot === dot.id)
+  if (waiting) return { ...laneFor(w, { ...dot, branch: waiting.branch }, dot), active: waiting.override }
+}
+
+export function validProjectQueues(w: World, e: Entity) {
+  if (e.juniorQueue !== undefined && (!isHall(e) || !validOrders(w, laneFor(w, e, undefined, true), e.juniorQueue)))
+    return false
+  if (e.projectQueue === undefined) return true
+  if (e.dead || e.owner !== 'p') return false
+  const lane = e.id === w.factions.p.temple || isHall(e) ? laneFor(w, e) :
+    e.kind === 'dot' && e.dotType === 'scientist' && scientistLane(w, e)
+  return !!lane && validOrders(w, lane, e.projectQueue)
+}
+
+export function trimScientistQueue(w: World, dot: Entity) {
+  if (!dot.projectQueue) return
+  const lane = scientistLane(w, dot)
+  if (!lane) {
+    delete dot.projectQueue
+    return
+  }
+  const remaining: QueuedProject[] = []
+  for (const item of lane.queue)
+    if (!queueIssue(w, { ...lane, queue: remaining }, item)) remaining.push(item)
+  setQueue(lane, remaining)
+}
+
+// A direct switch promotes the selected entry if present. Keep the old
+// tier in front of any successors so the player never loses a planned path.
+export function switchedQueue(w: World, lane: Lane, id: string) {
+  const { active, queue } = lane
+  if (active === id) return queue
+  const remaining = queue.filter((item) => item.id !== id || item.tier !== (w.factions.p.levels[id] ?? 0) + 1)
+  if (active && remaining.some((item) => item.id === active))
+    remaining.unshift({ id: active, tier: (w.factions.p.levels[active] ?? 0) + 1 })
+  return remaining.length <= 3 ? remaining : undefined
+}
+
+export function editedQueue(w: World, lane: Lane, index: number, edit: string) {
+  const queue = lane.queue.slice()
+  if (!Number.isInteger(index) || !queue[index]) return
+  if (edit === 'remove') queue.splice(index, 1)
+  else {
+    const other = edit === 'up' ? index - 1 : edit === 'down' ? index + 1 : -1
+    if (!queue[other]) return
+    ;[queue[index], queue[other]] = [queue[other], queue[index]]
+  }
+  return validOrders(w, lane, queue) ? queue : undefined
+}
+
+export function projectQueueOrder(w: World, action: string, p: any) {
+  if (typeof p.id !== 'string' || !subject(p.id) || !Number.isInteger(p.tier)) return 'Choose a project tier'
+  const item: QueuedProject = { id: p.id, tier: p.tier }
+  const branch = subject(item.id)!.branch
+  if (p.slot !== undefined && p.slot !== 'primary' && p.slot !== 'fallback') return 'Choose a project slot'
+  const junior = p.slot === 'fallback'
+  const changes: Lane[] = []
+  if (p.all === true) {
+    if (action !== 'queueProject' || junior || p.actor !== undefined || p.target !== undefined || branch === 'faith')
+      return 'Choose a main project for all halls'
+    for (const hall of live(w, 'p')) {
+      if (!isHall(hall) || !accepts(hall, branch)) continue
+      const lane = laneFor(w, hall)
+      if (nextTier(w, lane, p.id) <= p.tier) changes.push(lane)
+    }
+    if (!changes.length) return 'No compatible hall needs this tier'
+  } else {
+    const post = w.entities[p.target]
+    if (!post || (!isHall(post) && post.id !== w.factions.p.temple)) return 'Choose the Temple or a completed Science Hall'
+    if (junior && !isHall(post)) return 'Choose a Science Hall for junior work'
+    const dot = p.actor === undefined ? undefined : w.entities[p.actor]
+    if (p.actor !== undefined && (junior || !isHall(post) || !dot || dot.dead || dot.owner !== 'p' ||
+      dot.kind !== 'dot' || dot.dotType !== 'scientist' || dot.post !== post.id)) return 'Choose a scientist at this hall'
+    const lane = laneFor(w, post, dot, junior)
+    if (action === 'editProjectQueue') {
+      const old = lane.queue[p.index]
+      if (!old || old.id !== p.id || old.tier !== p.tier) return 'Queue changed. Choose the project again'
+      const updated = editedQueue(w, lane, p.index, p.edit)
+      if (!updated) return 'Keep required tiers in order'
+      setQueue(lane, updated)
+      return ''
+    }
+    changes.push(lane)
+  }
+  for (const lane of changes) {
+    const issue = queueIssue(w, lane, item)
+    if (issue) return issue
+    if (lane.queue.length >= 3) return 'Project queue full. Remove a waiting project first'
+  }
+  for (const lane of changes) {
+    setQueue(lane, [...lane.queue, { ...item }])
+    if (lane.post.temporaryProject === item.id) delete lane.post.temporaryProject
+  }
+  return ''
+}
+
+// Local staff matter even if another hall is contributing to the same tier.
+// Higher-priority assignments reserve their qualified scientists first.
+export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff: Entity[]) {
+  const { id, tier } = item
+  const def = subject(id)!
+  const f = w.factions.p
+  const { age, level } = requirement(f, id, def, tier - 1)
+  const locked = prerequisite(f, id, def, age)
+  if (locked) return locked
+  const paid = price(w, id, level, tier - 1)
+  const missing = paid && crystalIssue(w, paid)
+  if (missing) return missing
+  const rank = numerals[level - 1]
+  const ready = staff.filter((d) => d.seated && d.post === lane.post.id && d.level >= level)
+  if (def.branch === 'faith') return ready.length ? '' : 'Seat a level ' + rank + ' worshipper at the Temple'
+  if (lane.dot) return ready.includes(lane.dot) ? '' : 'Seat ' + lane.dot.name + ' at level ' + rank + ' in this hall'
+  if (!ready.length) return 'Seat a level ' + rank + ' scientist in this hall'
+  const busy = (key: string | undefined, dot: Entity) => key && dot.level >= requirement(f, key, science[key]).level
+  if (ready.some((dot) => !busy(dot.override, dot) && !(lane.junior && busy(lane.post.project, dot)))) return ''
+  return 'Free a level ' + rank + ' scientist from ' + (lane.junior ? 'main or individual work' : 'individual work')
+}

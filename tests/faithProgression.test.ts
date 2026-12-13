@@ -130,7 +130,7 @@ it('migrates legacy faith study and school improvements without losing progress 
   d.training = { course: 'sleep', progress: 912, post: d.home, seat: 0 }
   d.energyRank = 1
   const copy = decodeSnapshot(encodeSnapshot(w)).world
-  expect(copy.revision).toBe(3)
+  expect(copy.revision).toBe(4)
   expect(copy.entities[d.id].post).toBeUndefined()
   expect(copy.entities[d.id].energyRank).toBe(1)
   expect(copy.entities[d.id].training).toEqual(d.training)
@@ -156,7 +156,7 @@ it('validates personal ranks and fractional classroom progress on save and resum
   d.training!.progress = 1531 * (1200 / 85)
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   expect(copy).toEqual(w)
-  step(copy, 3 * 20 - 1)
+  step(copy, 1.5 * 20 - 1)
   expect(copy.entities[d.id].training?.course).toBe('devotion')
   step(copy)
   expect(copy.entities[d.id].faithRanks?.devotion).toBe(2)

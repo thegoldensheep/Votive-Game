@@ -2,7 +2,7 @@ import { buildings } from './data'
 import { travelUnit } from './gates'
 import { live, type Entity, type World } from './model'
 
-export const conversionTicks = 30 * 20
+export const conversionTicks = 15 * 20
 export const energySeconds = [300, 450, 600]
 export const sleepSeconds = [60, 45, 30]
 export const maxEnergy = (d: Entity) => energySeconds[d.energyRank ?? 0] * 20
@@ -21,11 +21,16 @@ export const beds = (b: Entity) =>
   b.kind === 'building' && b.built ? buildings[b.type].beds * (b.upgraded ? 2 : 1) : 0
 
 // Existing residents keep their homes, including after an older house is expanded.
-export function nextHome(w: World) {
+export function vacantBeds(w: World) {
   const own = live(w, 'p')
+  const sheltered = new Set(w.factions.p.displaced?.homes)
   const used = new Map<string, number>()
-  for (const d of own) if (d.kind === 'dot') used.set(d.home, (used.get(d.home) ?? 0) + 1)
-  return residences(own).find((b) => (used.get(b.id) ?? 0) < beds(b))!.id
+  for (const d of own) if (d.kind === 'dot' && !sheltered.has(d.id)) used.set(d.home, (used.get(d.home) ?? 0) + 1)
+  return residences(own).flatMap((b) => Array<string>(Math.max(0, beds(b) - (used.get(b.id) ?? 0))).fill(b.id))
+}
+
+export function nextHome(w: World) {
+  return vacantBeds(w)[0]
 }
 
 // Old worlds used the temple ID for every dot regardless of bed capacity.

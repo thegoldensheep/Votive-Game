@@ -77,6 +77,7 @@ it('uses research, pondering and resource orders to help the corresponding proje
   f.levels.education = f.levels.copper = 1
   const hall = build('hall', -75, 35)
   hall.built = true
+  spawn(w, { kind: 'dot', owner: 'p', home: f.temple, x: 0, y: 30 })
   const school = build('workerSchool', -8, -70)
   const copper = build('copperPlant', -96, -34)
   f.levels.revelation = 1
@@ -122,7 +123,8 @@ it('supplies an idle processor for the final offering and drops that goal in Age
 })
 
 it('explains an advanced construction blocker without bypassing the worker requirement', () => {
-  const { w, f, god, build } = setup()
+  const { w, f, god, build, iron } = setup()
+  iron.inv.O = 8 // No other processor needs divine help.
   f.levels.copper = f.levels.speed = 1
   const copper = build('copperPlant', -96, -34)
   copper.built = true

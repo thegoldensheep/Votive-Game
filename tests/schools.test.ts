@@ -22,9 +22,9 @@ function settlement() {
 }
 
 it.each([
-  ['workerSchool', 'worker', [30, 21, 12]],
-  ['university', 'scientist', [30, 21, 12]],
-  ['faithSchool', 'faith', [30, 24, 18, 12]],
+  ['workerSchool', 'worker', [15, 10.5, 6]],
+  ['university', 'scientist', [15, 10.5, 6]],
+  ['faithSchool', 'faith', [15, 12, 9, 6]],
 ] as const)('graduates levels II–IV on the exact tick at every %s speed', (type, role, durations) => {
   const { w, f, dot, building } = settlement()
   f.age = 2
@@ -52,11 +52,11 @@ it('keeps fractional military study progress when paused, saved and resumed at a
   b.improvements = { tuition: 1 }
   const d = dot('military')
   const order = { actor: d.id, target: b.id, course: 'energy' }
-  expect(enrollment(w, b, d.id)).toContain('Enroll · 10.5s')
+  expect(enrollment(w, b, d.id)).toContain('Enroll · 5.25s')
   expect(command(w, 'assign', order)).toBe('')
   d.seated = true
   step(w, 10)
-  expect(output(w, d)).toContain('10s left')
+  expect(output(w, d)).toContain('5s left')
   expect(Number.isInteger(d.training?.progress)).toBe(false)
   expect(command(w, 'release', { actor: d.id })).toBe('')
   const copy = decodeSnapshot(encodeSnapshot(w)).world
@@ -64,24 +64,25 @@ it('keeps fractional military study progress when paused, saved and resumed at a
   expect(student.training).toEqual(d.training)
   expect(command(copy, 'assign', order)).toBe('')
   student.seated = true
-  step(copy, 10 * 20 - 1)
+  step(copy, 5.25 * 20 - 10 - 1)
   expect(student.training?.course).toBe('energy')
   step(copy)
   expect(student.energyRank).toBe(1)
   copy.entities[b.id].improvements = { tuition: 2 }
-  expect(enrollment(copy, copy.entities[b.id], d.id)).toContain('Enroll · 6s')
+  expect(enrollment(copy, copy.entities[b.id], d.id)).toContain('Enroll · 3s')
 })
 
 it.each(['workerSchool', 'university', 'faithSchool'])('enables new %s blueprints and honors opt-out', (type) => {
-  const { w, f, dot, auto, temple } = settlement()
+  const { w, f, dot, auto, temple, building } = settlement()
+  if (type === 'university') building('hall')
+  const d = dot(type === 'workerSchool' ? 'worker' : type === 'university' ? 'scientist' : 'faith')
+  dot()
   f.levels = { education: 1, university: 1, revelation: 1 }
   f.consecration = { x: 57, y: 13 }
   expect(command(w, 'build', { ...f.consecration, type })).toBe('')
   const b = live(w, 'p').find((e) => e.type === type)!
   expect(b.autoAssign).toBe(true)
   expect(auto(temple)).toBeTruthy()
-  const d = dot(type === 'workerSchool' ? 'worker' : type === 'university' ? 'scientist' : 'faith')
-  dot()
   step(w)
   expect(d.post).toBeUndefined()
   expect(auto(b, false)).toBe('')

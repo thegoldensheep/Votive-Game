@@ -3,6 +3,7 @@ import { goods, serviceRadius } from './data'
 import { cmdEncounter, damageGuardian, engaged, wounded, tickEncounters } from './encounters'
 import { heal } from './battle'
 import { gateUpkeep } from './gates'
+import { birthReserve } from './spawning'
 import { dist, live, log, type Faction, type Good, type Point, type World } from './model'
 import { isPlant, operational, spendStock, stored } from './production'
 import { reveal } from './regions'
@@ -263,7 +264,7 @@ export function cmdDivine(w: World, f: Faction, a: string, p: Record<string, any
 
 export function tickDivine(w: World) {
   const f = w.factions.p
-  if (f.gates?.length) gateUpkeep(f)
+  if (f.gates?.length) gateUpkeep(f, birthReserve(w, f.gates.length / 20))
   if (f.autoIce && f.charge < 25 && f.age === 2) refuel(w, f)
   tickEncounters(w)
 }

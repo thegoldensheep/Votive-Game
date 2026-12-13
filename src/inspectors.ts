@@ -24,6 +24,7 @@ import { manaFlow } from './progression'
 import { faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
 import { godReason } from './focus'
 import { spawnStatus } from './sim'
+import { deletionPlan } from './displacement'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
 import { unitIssue, unitRoster, unitStatus } from './units'
 import { divineControls } from './divineUI'
@@ -49,6 +50,7 @@ export { projectList } from './projectPanels'
 export { stock, buildList } from './industryPanels'
 
 export const inspectorTitles: Record<string, string> = {
+  demolish: 'Delete Building',
   dedication: 'Dedicate storehouse',
   specialize: 'Specialize Science Hall',
   batch: 'Transmutation',
@@ -60,6 +62,18 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
   const b = w.entities[id]
   if (!b) return
   switch (panel) {
+    case 'demolish': {
+      const { issue } = deletionPlan(w, b)
+      const relocation = b.type === 'house' ? 'Residents move to open beds. The Temple shelters anyone still waiting and gives them priority for new beds.' :
+        schools[b.type] ? 'Students transfer to another school of this type or get first priority for a seat. Class progress is saved.' :
+        b.type === 'hall' ? 'Scientists transfer to another hall, preferring the same specialization, or get first priority for a seat. Shared research progress is saved.' :
+        b.type === 'station' ? 'Soldiers and Faith dots transfer to compatible seats or get first priority when seats open.' : ''
+      return `<div class="card"><h3>${b.built ? 'Delete' : 'Cancel construction of'} ${esc(b.name)}?</h3>
+        ${relocation && b.built ? '<p>' + relocation + '</p>' : ''}
+        <p>Stock and unused supplies move to storage. Spent materials are lost. Work and queues at this building are canceled.</p>
+        ${issue ? '<p class="warn" role="alert">' + esc(issue) + '</p>' : ''}
+        <div class="row">${btn('Cancel', 'prev')}${btn('Confirm deletion', 'deleteBuilding', { target: id, confirm: true }, 'danger', !!issue)}</div></div>`
+    }
     case 'wing':
       if (b.type === 'station' && seat !== undefined && isWingSeat(seat)) return wingStaffing(w, b, seat, candidate)
       return ''
@@ -133,9 +147,13 @@ function unit(w: World, e: Entity) {
   const { blocked, autoBlocked, near, iron, duration, remaining } = spawnStatus(w)
   const returning = e.task?.kind === 'rekindle'
   const wing = stationOf(w, e)
+  const waiting = f.displaced
   const role = wing ? 'Faith Military' : e.dotType === 'military' ? militaryTitles[e.level - 1] : title(e.dotType)
   const status = `<section><h3>${god ? 'Divine work' : role + ' · Level ' + ranks[e.level - 1]}</h3>
     <strong>${esc(output(w, e))}</strong>
+    ${waiting?.homes.includes(e.id) ? '<small class="warn">Sheltering at the Temple · Priority for a bed</small>' : ''}
+    ${waiting?.jobs.some((job) => job.dot === e.id) ? '<small class="warn">Priority for a replacement post</small>' : ''}
+    ${waiting?.classes.includes(e.id) ? '<small class="warn">Priority to resume class</small>' : ''}
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
     ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
@@ -218,12 +236,14 @@ function unitOrders(w: World, station: Entity) {
 
 function institution(w: World, e: Entity) {
   const role = specialistType(e)!,
-    list = roster(w).filter((d) => d.post === e.id && d.dotType === role),
+    list = roster(w).filter((d) => d.dotType === role &&
+      (d.post === e.id || (d.training?.reserved && d.training.post === e.id))),
     count = slots(w, e)
   const prayer = role === 'faith'
   const station = e.type === 'station'
   const seats = Array.from({ length: count }, (_, seat) => {
-    const d = list.find((x) => x.seat === seat)
+    const d = list.find((x) => (x.post === e.id ? x.seat : x.training?.seat) === seat)
+    if (d && d.post !== e.id) return `<div class="seat">${dotDetails(w, d)}<small>Reserved during training</small></div>`
     return d
       ? `<div class="seat"><div>${dotDetails(w, d)}<small>${esc(output(w, d))}</small></div>
         <div class="row">${queueControl(w, d)}
@@ -238,6 +258,9 @@ function institution(w: World, e: Entity) {
   })
   return `<div class="catalog"><div class="inspect-grid"><section><h3>${prayer ? 'Main temple' : esc(e.name)}</h3>
     ${prayer ? manaStatus(w) : ''}
+    ${prayer && w.factions.p.displaced?.homes.length ?
+      '<h4>Temporary shelter · Priority for beds</h4><div class="row">' +
+        w.factions.p.displaced.homes.map((id) => dotDetails(w, w.entities[id])).join('') + '</div>' : ''}
     ${prayer ? divineControls(w, e) : station
       ? unitOrders(w, e) : '<p>' + description[e.type] + '</p>'}
     <div class="row">${locate(e)}${prayer ? go('Boxes', 'Stores · ' + cargo(e) + '/40', 'stock') : ''}
@@ -262,7 +285,7 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     return (
       header +
       `<div class="card"><h4>${icon(roles[role])} ${esc(dot.name)} → ${title(role)}</h4>
-      <p>${convert ? 'This permanently replaces the worker’s level and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 30s at the new post.' : 'This specialist will return to duty.'}</p>
+      <p>${convert ? 'This permanently replaces the worker’s level and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
       <div class="row">${btn('Cancel', 'prev')}${btn(convert ? 'Confirm permanent change' : 'Assign to post', 'assign', { target: b.id, actor: dot.id, seat, confirm: true }, 'primary')}</div></div>`
     )
   }
@@ -286,16 +309,18 @@ export function inspect(w: World, e: Entity, actor: Entity) {
   if (e.kind === 'god' || e.kind === 'dot') return unit(w, e)
   if (e.kind === 'landmark')
     return `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}`
-  if (!e.built) return construction(w, e, actor) + (schools[e.type] ? schoolSwitch(e) : '')
+  const deletion = e.type === 'temple' || e.owner !== 'p' || e.dead ? '' :
+    '<hr>' + btn('Delete Building', 'panel', { panel: 'demolish', id: e.id }, 'danger')
+  if (!e.built) return construction(w, e, actor) + (schools[e.type] ? schoolSwitch(e) : '') + deletion
   let body = ''
   if (processors[e.type]) body = processor(w, e, actor)
   else if (schools[e.type]) body = school(w, e)
   else if (e.type === 'storehouse') body = storehouse(w, e, actor)
   else if (e.type === 'house')
     body = `<h3>${e.upgraded ? 12 : 6} beds</h3><div class="row">${roster(w).filter((d) => d.home === e.id).map((d) => dotDetails(w, d)).join('')}</div>
-      ${locate(e)}${e.upgraded ? '<p>Fully upgraded</p>' : improvements(w, e)}`
+      ${locate(e)}${improvements(w, e)}`
   else body = institution(w, e)
-  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + body
+  return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + body + deletion
 }
 export function people(w: World) {
   const all = roster(w)

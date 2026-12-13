@@ -1,9 +1,9 @@
-import { buildings, schools, upgradeCost, upgradeTime } from './data'
-import { live, type Cost, type Entity, type Good, type World } from './model'
+import { buildings, numerals, schools, upgradeCost, upgradeTime } from './data'
+import { live, type Cost, type Entity, type Good, type UpgradeOrder, type World } from './model'
+import { logInstallation } from './notices'
 import { contents, isPlant, operational } from './production'
 
-interface Upgrade {
-  key: string
+interface Upgrade extends UpgradeOrder {
   name: string
   level: number
   cost: Cost
@@ -46,11 +46,17 @@ export function improvementTech(b: Entity, key: string) {
 export const upgradeLimit = (key: string) =>
   key === 'transmute' || key === 'storage' ? 3 : ['houses', 'military', 'industrial', 'outpost'].includes(key) ? 1 : 2
 
-function quote(b: Entity, key: string) {
+const nextTier = (b: Entity, key: string) => (b.improvements?.[key] ?? 0) + 1
+
+export function upgradeName(b: Entity, key: string, tier = nextTier(b, key)) {
+  const name = names[improvementTech(b, key)] ?? names[key]
+  return name + (upgradeLimit(key) > 1 ? ' ' + numerals[tier - 1] : '')
+}
+
+export function upgradeQuote(b: Entity, key: string, rank = nextTier(b, key)) {
   if (key === 'outpost') return { cost: { Fe: 10, Cu: 6 }, time: 210, level: 2 }
   if (key === 'houses') return { cost: upgradeCost, time: upgradeTime, level: 2 }
   if (key === 'industrial' || key === 'military') return { cost: { Fe: 8, Cu: 4 }, time: 120, level: 2 }
-  const rank = (b.improvements?.[key] ?? 0) + 1
   const cost: Cost = { Fe: 4 * rank, Cu: 2 * rank }
   if (key === 'storage') {
     if (rank === 3) cost.Orange = 4
@@ -64,24 +70,95 @@ function quote(b: Entity, key: string) {
   }
 }
 
-export function canUpgrade(w: World, b: Entity, key = 'houses') {
+// A higher tier needs every earlier tier installed or ahead of it. Only
+// the active installation owns materials and reserves goods for delivery.
+function plannedTier(b: Entity, key: string, ahead: UpgradeOrder[]) {
+  return nextTier(b, key) + Number(b.upgrade === key) + ahead.filter((item) => item.key === key).length
+}
+
+function upgradeIssue(w: World, b: Entity, key: string, tier: number, ahead: UpgradeOrder[]) {
   if (!b || !operational(b) || !options(b).includes(key)) return 'Choose a compatible completed building'
-  if (b.upgrading) return 'Upgrade already in progress'
-  if (b.upgraded || b.branch) return 'Already upgraded'
-  const rank = b.improvements?.[key] ?? 0
-  if (rank >= upgradeLimit(key)) return 'Fully upgraded'
+  const branch = b.upgrade ?? b.branch
+  if (b.type === 'hall' && branch && branch !== key) return 'This hall can have only one specialization'
+  if (b.upgraded || b.branch || nextTier(b, key) > upgradeLimit(key)) return 'Fully upgraded'
+  if (tier !== plannedTier(b, key, ahead)) return 'Keep upgrade tiers in order'
+  if (tier > upgradeLimit(key))
+    return ahead.some((item) => item.key === key) ? 'Already queued' : 'Upgrade in progress'
   const tech = improvementTech(b, key)
-  if ((w.factions.p.levels[tech] ?? 0) <= rank) return 'Research ' + (names[tech] ?? names[key]) + ' first'
+  if ((w.factions.p.levels[tech] ?? 0) < tier) return 'Research ' + upgradeName(b, key, tier) + ' first'
+  if (ahead.length >= 3) return 'Queue full'
   return ''
 }
 
+export function canUpgrade(w: World, b: Entity, key = 'houses') {
+  if (b?.upgrading) return 'Upgrade already in progress'
+  return upgradeIssue(w, b, key, b ? nextTier(b, key) : 1, [])
+}
+
 export function upgrades(w: World, b: Entity): Upgrade[] {
-  return options(b).map((key) => ({
-    key,
-    name: names[improvementTech(b, key)] ?? names[key],
-    blocked: canUpgrade(w, b, key),
-    ...quote(b, key),
-  }))
+  const ahead = b.upgradeQueue ?? []
+  return options(b).map((key) => {
+    const next = plannedTier(b, key, ahead)
+    const tier = Math.min(next, upgradeLimit(key))
+    return {
+      key, tier, name: upgradeName(b, key, tier),
+      blocked: upgradeIssue(w, b, key, next, ahead),
+      ...upgradeQuote(b, key, tier),
+    }
+  })
+}
+
+export function validUpgradeQueue(w: World, b: Entity, queue: UpgradeOrder[]) {
+  return b.upgrading && Array.isArray(queue) && queue.length <= 3 &&
+    queue.every((order, i) => order && !upgradeIssue(w, b, order.key, order.tier, queue.slice(0, i)))
+}
+
+function startUpgrade(w: World, b: Entity, key: string) {
+  b.upgrade = key
+  b.materials = {}
+  b.upgrading = true
+  b.work = 0
+  b.status = 'Waiting for materials'
+  logInstallation(w, b, upgradeName(b, key))
+}
+
+// The queue is validated at entry, on every edit and on load. Technology
+// and installed tiers cannot be lost during the lifetime of a building.
+export function startQueuedUpgrade(w: World, b: Entity) {
+  const order = b.upgradeQueue?.shift()
+  if (!order) return
+  if (!b.upgradeQueue?.length) delete b.upgradeQueue
+  startUpgrade(w, b, order.key)
+}
+
+export function editUpgradeQueue(w: World, b: Entity, order: UpgradeOrder, move: number) {
+  const queue = b?.upgradeQueue?.slice() ?? []
+  const index = queue.findIndex((item) => item.key === order.key && item.tier === order.tier)
+  if (index < 0 || ![-1, 0, 1].includes(move) || !queue[index + move]) return 'Choose a queued upgrade'
+  const [item] = queue.splice(index, 1)
+  if (move) queue.splice(index + move, 0, item)
+  if (!validUpgradeQueue(w, b, queue)) return 'Keep upgrade tiers in order'
+  if (queue.length) b.upgradeQueue = queue
+  else delete b.upgradeQueue
+  return ''
+}
+
+export function orderUpgrade(w: World, b: Entity, key: string, tier: number | undefined, queue: boolean) {
+  if (typeof key !== 'string') return 'Choose an upgrade'
+  if (queue) {
+    if (!b?.upgrading) return 'Choose an upgrade in progress'
+    const ahead = b.upgradeQueue ?? []
+    if (tier === undefined) return 'Choose an upgrade tier'
+    const issue = upgradeIssue(w, b, key, tier, ahead)
+    if (issue) return issue
+    b.upgradeQueue = [...ahead, { key, tier }]
+  } else {
+    const issue = canUpgrade(w, b, key)
+    if (issue) return issue
+    if (tier !== undefined && tier !== nextTier(b, key)) return 'Choose the next upgrade tier'
+    startUpgrade(w, b, key)
+  }
+  return ''
 }
 
 export function finishUpgrade(b: Entity) {
@@ -104,9 +181,9 @@ export function finishUpgrade(b: Entity) {
 export const activeSite = (b: Entity) =>
   b.kind === 'building' && b.owner === 'p' && !b.dead && (!b.built || b.upgrading)
 
-export const siteCost = (b: Entity): Cost => (b.upgrade ? quote(b, b.upgrade).cost : buildings[b.type].cost)
-export const siteLevel = (b: Entity) => (b.upgrade ? quote(b, b.upgrade).level : buildings[b.type].level)
-export const siteTime = (b: Entity) => (b.upgrade ? quote(b, b.upgrade).time : buildings[b.type].time)
+export const siteCost = (b: Entity): Cost => (b.upgrade ? upgradeQuote(b, b.upgrade).cost : buildings[b.type].cost)
+export const siteLevel = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).level : buildings[b.type].level)
+export const siteTime = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).time : buildings[b.type].time)
 export const siteStock = (b: Entity) => (b.upgrading ? b.materials! : b.inv)
 export const needs = (b: Entity, g: Good) => Math.max(0, (siteCost(b)[g] ?? 0) - (siteStock(b)[g] ?? 0))
 export const ready = (b: Entity) => contents(siteCost(b)).every((g) => !needs(b, g))

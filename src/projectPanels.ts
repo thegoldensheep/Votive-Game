@@ -1,6 +1,10 @@
 import './projectPanels.css'
+import { eventGroups } from './notices'
 import { type Entity, type World, live } from './model'
-import { numerals as ranks } from './data'
+import { goods, numerals as ranks } from './data'
+import {
+  accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject,
+} from './projectQueue'
 import { faithCourses } from './faith'
 import { fieldCourses, fieldNames, fieldUnlock } from './military'
 import { autoProjectBlocker, projects, type Project } from './progression'
@@ -52,12 +56,9 @@ export function captureProjectScroll() {
 }
 
 export function projectNotice(w: World) {
-  const starts: string[] = []
-  for (const event of w.events) {
-    if (event.tick !== w.tick) break
-    if (event.kind === 'autoProject') starts.push(event.text)
-  }
-  return starts.reverse().join(' · ')
+  return eventGroups(w.events)
+    .filter((group) => group.tick === w.tick && group.kind === 'autoProject')
+    .map((group) => group.text).reverse().join(' · ')
 }
 
 function progress(w: World, p: Project, paused = false) {
@@ -84,9 +85,85 @@ function automation(w: World, post: Entity | undefined, list: Project[]) {
   else if (post.autoProjectAt !== undefined) {
     const seconds = Math.ceil((post.autoProjectAt - w.tick) / 20)
     const blocker = autoProjectBlocker(w, post, list)
-    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting the cheapest eligible project'} in ${seconds}s. Auto-start never spends crystals.</small>`
+    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting the cheapest eligible project'} in ${seconds}s. Background work never spends crystals.</small>`
   }
   return `${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
+}
+
+type Lane = ReturnType<typeof laneFor>
+const queueParams = (lane: Lane) => ({
+  target: lane.post.id, actor: lane.dot?.id, slot: lane.junior ? 'fallback' : 'primary',
+})
+
+function warning(text: string) {
+  return '<div class="upgrade-warning" role="status">' + esc(text) + '</div>'
+}
+
+function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
+  if (!post) return warning('Research blocked · Build a Science Hall')
+  if (post.autoPaused) return ''
+  const staff = roster(w).filter((dot) => dot.post === post.id)
+  const prayer = post.type === 'temple'
+  const lanes = [laneFor(w, post)]
+  if (!prayer) lanes.push(laneFor(w, post, undefined, true), ...staff.map((d) => laneFor(w, post, d)))
+  const notices = new Set<string>()
+  const title = prayer ? 'Pondering blocked' : 'Research blocked'
+  for (const lane of lanes) {
+    const prefix = lane.dot ? lane.dot.name + ' · ' : lane.junior ? 'Junior · ' : ''
+    const active = lane.active && { id: lane.active, tier: (w.factions.p.levels[lane.active] ?? 0) + 1 }
+    for (const item of [active, lane.queue[0]]) {
+      if (!item) continue
+      const reason = projectBlocker(w, lane, item, staff)
+      if (!reason) continue
+      const name = projectName(item.id, item.tier - 1)
+      notices.add(prefix + (item === active ? title : 'Queue blocked') + ' · ' + name + ' · ' + reason)
+    }
+  }
+  if (!notices.size && !post.temporaryProject && !lanes.some((lane) => lane.active || lane.queue.length)) {
+    const unfinished = list.filter((item) => !item.done)
+    const local = unfinished.some((item) => prayer || accepts(post, item.branch))
+    const reason = local ? autoProjectBlocker(w, post, list) : unfinished[0]?.blocked
+    if (reason) notices.add(title + ' · ' + reason)
+  }
+  return [...notices].map(warning).join('')
+}
+
+function projectQueue(w: World, lane: Lane, list: Project[]) {
+  const staff = roster(w).filter((dot) => dot.post === lane.post.id)
+  const rows = lane.queue.map((item, index) => {
+    const { id, tier } = item
+    const edit = (label: string, edit: string) =>
+      btn(label, 'editProjectQueue', { ...queueParams(lane), ...item, index, edit }, '', !editedQueue(w, lane, index, edit))
+    const issue = !lane.post.autoPaused && projectBlocker(w, lane, item, staff)
+    const project = list.find((p) => p.id === id)!
+    const fraction = tier === (w.factions.p.levels[id] ?? 0) + 1 && w.factions.p.progress[id]
+      ? progress(w, project, lane.post.autoPaused) : ''
+    return `<li><strong>${esc(projectName(id, tier - 1))}</strong>${fraction}
+      ${issue ? '<small class="warn">' + esc(issue) + '</small>' : ''}
+      <div class="row">${edit('Up', 'up')}${edit('Down', 'down')}${edit('Remove', 'remove')}</div></li>`
+  })
+  return `<strong>Queue · ${rows.length}/3</strong>
+    ${rows.length ? '<ol class="upgrade-queue">' + rows.join('') + '</ol>' : ''}
+    <small>Queued projects start in order and spend any required crystals when they start.</small>`
+}
+
+function queueButtons(w: World, lane: Lane, item: Project, halls: Entity[]) {
+  const id = item.id
+  const tier = nextTier(w, lane, id)
+  const order = { id, tier }
+  if (queueIssue(w, lane, order)) return ''
+  const name = projectName(id, tier - 1)
+  const fee = price(w, id, subject(id)!.levels[tier - 1], tier - 1)
+  const cost = fee ? '<small>On start · ' + fee.count + ' ' + goods[fee.crystal] + 's</small>' : ''
+  const queue = btn('Queue ' + name, 'queueProject', { ...queueParams(lane), ...order }, '', lane.queue.length >= 3)
+  const targets = lane.junior || lane.dot || item.branch === 'faith' ? [] :
+    halls.filter((hall) => accepts(hall, item.branch)).map((hall) => laneFor(w, hall))
+  const affected = targets.filter((other) => nextTier(w, other, id) <= tier)
+  const all = targets.length > 1
+    ? btn('Queue all halls', 'queueProject', { ...order, all: true }, '',
+        affected.some((other) => other.queue.length >= 3 || queueIssue(w, other, order)))
+    : ''
+  return `<div class="row">${queue}${all}</div>${cost}`
 }
 
 export function projectSummary(w: World, post: Entity) {
@@ -98,9 +175,12 @@ export function projectSummary(w: World, post: Entity) {
     `<strong>${prefix}${esc(p.name)}</strong>${progress(w, p, post.autoPaused)}${p.rate && !p.contributing ? '<small>Other halls are contributing.</small>' : ''}`
   const personal = list.filter((p) => p.contributing && p !== item && p !== junior && p.id !== post.temporaryProject)
   return `<h3>${faith ? 'Pondering' : 'Main project'}</h3>
+    ${projectWarnings(w, post, list)}
     ${item ? summary(item) : '<p>Choose a project. Switching preserves progress.</p>'}
     ${junior && junior !== item ? summary(junior, 'Junior · ') : ''}
     ${personal.map((p) => summary(p, 'Individual · ')).join('')}
+    ${post.projectQueue?.length ? '<small>Queue · ' + post.projectQueue.map((entry, i) =>
+      (i + 1) + '. ' + esc(projectName(entry.id, entry.tier - 1))).join(' · ') + '</small>' : ''}
     ${automation(w, post, list)}
     <div class="row">${
       faith
@@ -125,7 +205,8 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
   const scientists = faith || !post ? [] : roster(w).filter((d) => d.post === post.id)
   const dot = seat === undefined ? undefined : scientists.find((d) => d.seat === seat)
   const junior = !dot && candidate === 'fallback'
-  const current = faith ? f.ponder : dot ? dot.override : junior ? post?.fallback : post?.project
+  const lane = post && laneFor(w, post, dot, junior)
+  const current = lane?.active
   const selected = list.find((p) => p.id === current)
   const order = (id: string) =>
     faith ? { id } : { id, target: post?.id, slot: junior ? 'fallback' : 'primary', actor: dot?.id }
@@ -155,15 +236,19 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
     const assign = active
       ? '<small>' + (post.autoPaused ? 'Paused' : 'Selected') + '</small>'
       : block
-        ? `<small>${icon('LockKeyhole', 13)} ${esc(block)}</small>`
+        ? `<small class="project-lock">${icon('LockKeyhole', 13)} ${esc(block)}</small>`
         : btn(faith ? 'Ponder' : dot ? 'Assign' : junior ? 'Set junior' : 'Research', track, order(item.id))
+    const queued = lane?.queue.map((entry, index) => entry.id === item.id
+      ? 'Queued #' + (index + 1) + ' · ' + projectName(entry.id, entry.tier - 1) : '').filter(Boolean)
     const lesson = faith && fieldCourses.find((course) => fieldUnlock[course] === item.id)
     const html = `<li id="project-${esc(item.id)}" class="${state}">
       <h4>${item.done ? icon('Check', 16) : ''}${esc(item.name)}</h4>
       ${item.done ? '' : `<small>${temporary ? 'Temporary · ' : item.active && !active ? 'Active · ' : ''}Age ${ranks[item.age - 1]} · ${faith ? 'Faith' : 'Scientist'} ${ranks[item.level - 1]} · ${branchName[item.branch]}</small>
       <p>${esc(item.description)}${lesson ? ' Teaches ' + esc(fieldNames[lesson]) + ' at the Faith School.' : ''}</p>
       ${progress(w, item, post?.autoPaused)}
-      <div class="between">${assign}${all}</div>`}
+      <div class="between">${assign}${all}</div>
+      ${queued?.length ? '<small class="project-queued">' + esc(queued.join(' · ')) + '</small>' : ''}
+      ${lane ? queueButtons(w, lane, item, halls) : ''}`}
     </li>`
     return { order: orderByState[state], html }
   }
@@ -177,13 +262,14 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
       ${anchor === 'fieldMagic' ? '<p>Attack and support spells above also unlock field magic. Teach each caster at a Faith School before sending them out.</p>' : ''}
       <ol>${nodes.map((n) => n.html).join('')}</ol></section>`
   })
-  return `<div class="inspect-grid"><section>
+  return `${projectWarnings(w, post, list)}<div class="inspect-grid"><section>
     <h3>${faith ? 'Pondering' : dot ? esc(dot.name) : junior ? 'Junior project' : 'Main project'}</h3>
     ${selected
       ? `<strong>${esc(selected.name)}</strong>${progress(w, selected, post?.autoPaused)}
       ${dot || junior ? btn(dot ? 'Use hall projects' : 'Clear junior', track, order('')) : ''}`
       : `<p>${dot ? 'Following hall projects. Select a discovery for this scientist.' : 'Choose a project. Switching preserves progress.'}</p>`}
     ${automation(w, post, list)}
+    ${lane ? projectQueue(w, lane, list) : ''}
     </section><section>${controls}</section></div>
     <div class="project-list">${groups.join('')}</div>`
 }

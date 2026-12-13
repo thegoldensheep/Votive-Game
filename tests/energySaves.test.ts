@@ -28,7 +28,7 @@ it('migrates original v4 sites, local upgrades, shared projects and beds once', 
   f.progress = { copper: 150, revelation: 90, efficiency: 0 }
   const original = JSON.stringify({ format: 'votive', version: 4, world: w, view: {} })
   const copy = decodeSnapshot(original).world
-  expect(copy.revision).toBe(3)
+  expect(copy.revision).toBe(4)
   expect(copy.entities[iron.id].work).toBe(45)
   expect(copy.entities[hall.id].work).toBe(60)
   expect(copy.entities[plant.id].work).toBe(30)
@@ -87,7 +87,7 @@ it('rejects invalid home, rest, conversion, upgrade and school data', () => {
   for (const state of [
     { home: hall.id }, { energy: -1 }, { energy: 6001 }, { energy: 0, rest: 1201 },
     { energy: 0, rest: 901, sleepRank: 1 }, { energy: 1, rest: -1 },
-    { conversion: 99 }, { ...scientist, conversion: 601 }, { ...scientist, conversion: 25, seated: true },
+    { conversion: 99 }, { ...scientist, conversion: 301 }, { ...scientist, conversion: 25, seated: true },
     { infinite: true }, { sleepRank: 0.5 }, { energyRank: 2 },
     { ...scientist, post: university.id, training: { course: 'sleep', progress: 0 } },
     { ...scientist, post: school.id, training: { course: 'infinite', progress: 0 } },
@@ -101,4 +101,16 @@ it('rejects invalid home, rest, conversion, upgrade and school data', () => {
   delete w.entities[f.god].energy
   for (let i = 0; i < 6; i++) dot()
   expect(() => encodeSnapshot(w)).toThrow(/home capacity/)
+})
+
+it('rescales remaining specialist training once and preserves old fractional course progress', () => {
+  const { w, dot, build } = setup()
+  w.revision = 3
+  const convert = Object.assign(dot(), { dotType: 'scientist', post: build('hall').id, seat: 0, conversion: 451 })
+  const d = dot()
+  d.training = { course: 'level', progress: 412.5 }
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  expect(copy.entities[convert.id].conversion).toBe(226)
+  expect(copy.entities[d.id].training).toEqual(d.training)
+  expect(decodeSnapshot(encodeSnapshot(copy)).world).toEqual(copy)
 })

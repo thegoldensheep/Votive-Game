@@ -21,7 +21,7 @@ function settlement() {
   return { w, f, build, dot, school, enroll }
 }
 
-it.each(['temple', 'hall', 'station'])('keeps a convert at the %s for 30 seconds after travel', (type) => {
+it.each(['temple', 'hall', 'station'])('keeps a convert at the %s for 15 seconds after travel', (type) => {
   const { w, f, build, dot, enroll } = settlement()
   const post = type === 'temple' ? w.entities[f.temple] : build(type)
   if (type === 'hall') post.project = 'copper'
@@ -32,12 +32,12 @@ it.each(['temple', 'hall', 'station'])('keeps a convert at the %s for 30 seconds
   tickProgression(w)
   expect(d.status).toMatch(/Going/)
   for (let i = 0; i < 100 && d.status !== 'Training'; i++) tickProgression(w)
-  expect(output(w, d)).toBe('Training · 30s left')
+  expect(output(w, d)).toBe('Training · 15s left')
   const seat = { x: d.x, y: d.y }
   expect(command(w, 'release', { actor: d.id })).toBeTruthy()
   expect(command(w, 'schoolQueue', { actor: d.id, enabled: true })).toBeTruthy()
   expect(enroll(d, 'energy')).toBeTruthy()
-  for (let i = 0; i < 599; i++) tickProgression(w)
+  for (let i = 0; i < 299; i++) tickProgression(w)
   expect(d).toMatchObject({ ...seat, seated: false, conversion: 1, energyRank: 1, sleepRank: 1 })
   expect(ready(w, d)).toBeFalsy()
   expect(manaRate(w) + scienceRate(w)).toBe(0)
@@ -57,9 +57,9 @@ it('teaches two independent tracks, gates both advanced courses and requires bot
   const d = Object.assign(dot(), { energy: 5900, task: { kind: 'hold', manual: true } })
   const complete = (course: string) => {
     expect(enroll(d, course)).toBe('')
-    expect(trainingSeconds(d, school, course, w)).toBe(15)
+    expect(trainingSeconds(d, school, course, w)).toBe(7.5)
     d.seated = true
-    step(w, 15 * 20 - 1)
+    step(w, 7.5 * 20 - 1)
     expect(d.training?.course).toBe(course)
     step(w)
     expect(d.training).toBeUndefined()
@@ -105,9 +105,9 @@ it.each(['faith', 'scientist', 'military'] as const)('teaches %s dots without gr
   expect(ready(w, d)).toBeFalsy()
   expect(command(w, 'release', { actor: d.id })).toBe('')
   expect(studySleep()).toBe('')
-  expect(trainingFraction(d)).toBeCloseTo(1 / 300, 8)
+  expect(trainingFraction(d)).toBeCloseTo(1 / 150, 8)
   d.seated = true
-  step(w, 15 * 20 - 2)
+  step(w, 7.5 * 20 - 2)
   expect(d.training?.course).toBe('sleep')
   tickProgression(w)
   expect(d).toMatchObject({ post: post.id, seat: 0, sleepRank: 1 })

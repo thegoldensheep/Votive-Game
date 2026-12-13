@@ -42,15 +42,15 @@ it('shows the next effect, reduced durations, locked teachings and already learn
   const choices = inspectorPanel(w, 'courses', school.id, priest.id)!
   expect(choices).toContain('Devotion II · +1 mana/s')
   expect(choices).toContain('Learned tier I')
-  expect(choices).toContain('Enroll · 24s')
   expect(choices).toContain('Enroll · 12s')
+  expect(choices).toContain('Enroll · 6s')
   expect(choices).toContain('Ponder Contemplation I at the Temple first')
   expect(choices).toContain('Ponder Energy reserves I at the Temple first')
   expect(choices).toContain('Efficient sleep I')
   expect(choices).toContain('Ponder upgrades')
   expect(command(w, 'assign', { actor: priest.id, target: school.id, course: 'grace' })).toBe('')
   priest.seated = true
-  expect(inspect(w, school, god)).toContain('Pilgrim’s Grace I · 20% faster movement · 12s left')
+  expect(inspect(w, school, god)).toContain('Pilgrim’s Grace I · 20% faster movement · 6s left')
 })
 
 it('reflects seated bonuses, work drain and the current reservoir in both mana panels', () => {

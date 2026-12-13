@@ -10,8 +10,10 @@ import { unitStation } from './units'
 import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
+import { planLabel } from './upgradePreview'
 import { adjacentBlueprint } from './industryPanels'
-import { captureProjectScroll, projectNotice } from './projectPanels'
+import { captureProjectScroll } from './projectPanels'
+import { eventGroups, visibleNotices, type VisibleNotice, type Notice } from './notices'
 import { createWorld, command, step } from './sim'
 import {
   initArchive,
@@ -57,14 +59,18 @@ let mapping = '',
   previousSpeed = 1
 const note = document.getElementById('notice')!,
   app = document.getElementById('app')!
-function notify(text: string, automatic = false) {
-  note.classList.toggle('auto-project', automatic)
+let notices: VisibleNotice[] = []
+function showNotices(incoming: Notice[] = []) {
+  const now = performance.now()
+  notices = visibleNotices(notices, incoming, now)
+  note.classList.toggle('priority', notices.some((n) => n.priority))
+  note.textContent = notices.map((n) => n.text).join('\n')
   clearTimeout(timeout)
-  note.textContent = text
-  timeout = window.setTimeout(() => {
-    note.textContent = ''
-    note.classList.remove('auto-project')
-  }, 3200)
+  if (notices.length)
+    timeout = window.setTimeout(showNotices, Math.ceil(Math.min(...notices.map((n) => n.until)) - now))
+}
+function notify(text: string) {
+  showNotices([{ id: 'feedback', text, kind: 'feedback' }])
 }
 function update() {
   const html = markup(s)
@@ -210,6 +216,8 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
     speed: readOnly ? 0 : resume ? 0 : 1,
   })
   latest = w.events[0]?.id || ''
+  notices = []
+  showNotices()
   autoAt = w.tick + 600
   lastFrame = 0
   acc = 0
@@ -247,15 +255,34 @@ function selectActor(id: string) {
   s.v.actor = unitStation(w, w.entities[id])?.id ?? id
   if (s.v.follow !== id) s.v.follow = ''
 }
+function issueOrder(w: World, type: string, p: Record<string, any>) {
+  const error = command(w, type, p)
+  if (error || type !== 'deleteBuilding') return error
+  const { v } = s
+  const id = p.target
+  if (v.actor === id) selectActor('')
+  if (v.follow === id) v.follow = ''
+  if (v.pin === id) v.pin = ''
+  if (v.hover === id) delete v.hover
+  if (v.picks) v.picks = v.picks.filter((key) => key !== id)
+  if (s.aim?.target === id || s.aim?.params.actor === id) s.aim = undefined
+  v.stack = v.stack.filter((entry) => entry.fields.selected !== id)
+  if (v.selected === id) {
+    v.selected = v.actor
+    panel()
+  }
+  return ''
+}
 function action(type: string, p: any = {}) {
   const w = s.w!
   if (s.readOnly) return false
   const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto', 'hold'].includes(type)
   if (!s.speed) {
-    s.v.plans.push({ type, p })
-    notify('Planned · ' + type + ' on resume')
+    const plan = { type, p }
+    s.v.plans.push(plan)
+    notify('On resume · ' + planLabel(w, plan))
   } else {
-    const error = command(w, type, p)
+    const error = issueOrder(w, type, p)
     if (error) {
       notify(error)
       return false
@@ -273,6 +300,11 @@ function action(type: string, p: any = {}) {
         'research',
         'ponder',
         'projectAuto',
+        'queueProject',
+        'editProjectQueue',
+        'queueUpgrade',
+        'editUpgradeQueue',
+        'deleteBuilding',
         'build',
         'ascend',
         'dedicate',
@@ -318,7 +350,6 @@ function commit() {
     if (!action('build', { type, ...a.pos })) return
     if (!multiple || type === 'faithSchool') s.aim = undefined
     else a.placed = true
-    if (s.speed) notify('Blueprint placed')
     update()
   }
 }
@@ -356,6 +387,9 @@ async function handle(a: string, p: any = {}) {
       return
     case 'inspectOrder':
       if (action(p.action, p)) panel('inspect', p.target, true)
+      break
+    case 'deleteBuilding':
+      if (action(a, p) && !s.speed) panel()
       break
     case 'orderBatch': {
       const count = document.querySelector<HTMLInputElement>('#quantity')?.valueAsNumber
@@ -498,7 +532,7 @@ async function handle(a: string, p: any = {}) {
       s.speed = a === 'resume' ? 1 : a === 'speed' ? p.value : s.speed ? 0 : previousSpeed
       if (s.speed && v.plans.length) {
         for (const plan of v.plans.splice(0)) {
-          const error = command(w, plan.type, plan.p)
+          const error = issueOrder(w, plan.type, plan.p)
           if (error) notify(error)
         }
         void save()
@@ -539,6 +573,7 @@ async function handle(a: string, p: any = {}) {
       break
     case 'aim':
       if (!w || s.readOnly) return
+      if (v.panel === 'build' && !p.spell) p.type = v.blueprint ?? 'house'
       panel()
       s.aim = { params: p, pos: { x: v.camera.x, y: v.camera.y } }
       aimAt(s.aim.pos)
@@ -576,11 +611,13 @@ document.addEventListener(
   { passive: false },
 )
 let gestureStart: Point | undefined
+let pressedBlueprint: HTMLButtonElement | null = null
 document.addEventListener(
   'pointerdown',
   (e) => {
     if (!touches.size) cancelTap = false
     touches.add(e.pointerId)
+    pressedBlueprint = touches.size === 1 ? (e.target as Element).closest('button[data-a="blueprint"]') : null
     if (touches.size > 1) {
       cancelTap = pinch = true
       dragAim = false
@@ -593,17 +630,29 @@ document.addEventListener(
 document.addEventListener(
   'pointermove',
   (e) => {
-    if (touches.has(e.pointerId) && gestureStart && dist(gestureStart, point(e)) > 8) {
+    if (!pressedBlueprint && touches.has(e.pointerId) && gestureStart && dist(gestureStart, point(e)) > 8) {
       cancelTap = true
     }
   },
   true,
 )
-document.addEventListener('pointerup', (e) => touches.delete(e.pointerId), true)
+// Touch scrolling cancels the pointer. A finger can drift within a tile by more
+// than the map's pan threshold and still be a tap. Handle it on release, even
+// when WebKit omits the compatibility click, and ignore any subsequent click.
+document.addEventListener('pointerup', (e) => {
+  if (!touches.delete(e.pointerId)) return
+  const tile = pressedBlueprint
+  pressedBlueprint = null
+  if (!tile || e.pointerType === 'mouse' || cancelTap || document.hidden) return
+  cancelTap = true
+  if (s.v.panel === 'build' && tile.contains(document.elementFromPoint(e.clientX, e.clientY)))
+    run('blueprint', JSON.parse(tile.dataset.p!))
+}, true)
 document.addEventListener(
   'pointercancel',
   (e) => {
     touches.delete(e.pointerId)
+    pressedBlueprint = null
     cancelTap = true
   },
   true,
@@ -881,13 +930,13 @@ window.addEventListener('keydown', (e) => {
   }
 })
 function viewportChanged() {
-  if (touches.size) cancelTap = true
+  if (touches.size && !pressedBlueprint) cancelTap = true
   down.clear()
   pinch = true
   if (s.aim) delete s.aim.finger
   resize()
   update()
-  reveal()
+  if (!pressedBlueprint) reveal()
 }
 new ResizeObserver(viewportChanged).observe(canvas)
 window.addEventListener('resize', viewportChanged)
@@ -901,6 +950,7 @@ function resetClock() {
   acc = lastFrame = 0
   down.clear()
   touches.clear()
+  pressedBlueprint = null
   pinch = true
 }
 document.addEventListener('visibilitychange', () => {
@@ -918,15 +968,6 @@ function advance(w: World) {
   if (w.tick >= autoAt) {
     autoAt = w.tick + 600
     void save()
-  }
-  const event = w.events[0]
-  if (event && event.id !== latest) {
-    latest = event.id
-    const automatic = projectNotice(w)
-    cue(automatic ? 'alert' : event.kind)
-    // At fast speeds a routine event can follow in the same rendered frame.
-    if (automatic || !note.classList.contains('auto-project'))
-      notify(automatic || event.text, !!automatic)
   }
 }
 let frameTime = 0,
@@ -948,6 +989,15 @@ function loop(ms: number) {
       if (performance.now() - before > 24) break
     }
     if (n > 0) stepMs = (performance.now() - before) / n
+  }
+  if (w?.events[0] && w.events[0].id !== latest) {
+    const groups = eventGroups(w.events, latest)
+    latest = w.events[0].id
+    for (const group of groups) {
+      if (!notices.some((n) => n.id === group.id))
+        cue(group.kind === 'autoProject' ? 'alert' : group.kind)
+    }
+    showNotices(groups)
   }
   const tracked = w?.entities[s.v.follow]
   if (w && tracked && !tracked.dead && viewed(w, tracked)) {

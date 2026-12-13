@@ -22,6 +22,7 @@ it('loads pre-automation v4 saves without adding sites or changing old schools',
   step(copy, 20)
   expect(live(copy, 'p').some((e) => e.type === 'ironPlant' || e.post === school.id)).toBe(false)
   copy.factions.p.levels.education = 1
+  for (let i = 0; i < 2; i++) spawn(copy, { kind: 'dot', owner: 'p', home: copy.factions.p.temple, x: 0, y: 0 })
   expect(command(copy, 'build', { type: 'workerSchool', x: 57, y: 13 })).toBe('')
   const added = live(copy, 'p').find((e) => e.type === 'workerSchool' && e.id !== school.id)!
   expect(added.autoAssign).toBe(true)

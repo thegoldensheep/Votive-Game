@@ -8,13 +8,14 @@ import {
   schools,
   serviceRadius,
   spawnIron,
-  spawnMana,
   speeds,
   workRates,
 } from './data'
 import { travelUnit, consecrationRadius } from './divine'
-import { beds as bedCount, unavailable, useEnergy } from './energy'
+import { birthReserve, population } from './spawning'
+import { unavailable, useEnergy } from './energy'
 import { science } from './curriculum'
+import { buildingsPlural } from './notices'
 import { godPriorities } from './focus'
 import { dist, live, log, move, spawn } from './model'
 import type { Entity, Faction, Good, Point, Task, World } from './model'
@@ -30,6 +31,7 @@ import {
   tickProduction,
   recipe,
   outputLimit,
+  stored,
 } from './production'
 import {
   activeSite,
@@ -41,10 +43,14 @@ import {
   ready,
   useful,
   finishUpgrade,
-  canUpgrade,
+  upgradeName,
+  editUpgradeQueue,
+  orderUpgrade,
+  startQueuedUpgrade,
 } from './construction'
 export { siteLevel, siteCost, siteTime, siteStock, canUpgrade, upgrades, reserved } from './construction'
 export { stored, spendStock } from './production'
+export { population }
 
 const seconds = 1 / 20
 const temple = (w: World) => w.entities[w.factions.p.temple]
@@ -53,16 +59,6 @@ export const availableWorker = (e: Entity) =>
   e.kind === 'dot' && e.dotType === 'worker' && !e.post && !unavailable(e)
 const finite = (p: Point) =>
   Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
-
-export function population(w: World) {
-  let dots = 0,
-    beds = 0
-  for (const e of live(w, 'p')) {
-    if (e.kind === 'dot') dots++
-    beds += bedCount(e)
-  }
-  return { dots, beds }
-}
 
 export function capacity(w: World, u: Entity) {
   return isGod(u)
@@ -85,12 +81,31 @@ export function plannedSites(orders: { type: string; p: Record<string, unknown> 
   return sites
 }
 
+// Only completed halls grant capacity. A placed school consumes its slot immediately.
+export function schoolCapacity(w: World, type: string, planned: PlannedSite[] = []) {
+  if (type !== 'workerSchool' && type !== 'university') return
+  const own = live(w, 'p')
+  const used = own.filter((e) => e.kind === 'building' && e.type === type).length +
+    planned.filter((site) => site.type === type).length
+  const university = type === 'university'
+  const count = own.filter((e) => university
+    ? e.kind === 'building' && e.type === 'hall' && e.built
+    : e.kind === 'dot' && e.dotType === 'worker').length
+  const limit = university ? count : Math.floor(count / 2)
+  const requirement = university
+    ? 'Requires ' + (used + 1) + ' completed Science Hall' + (used ? 's' : '')
+    : 'Requires ' + (used + 1) * 2 + ' workers'
+  return { used, limit, text: used + '/' + limit + ' schools · ' + requirement + ' for the next school' }
+}
+
 export function buildIssue(w: World, type: string, planned: PlannedSite[] = []) {
   if (typeof type !== 'string' || !Object.hasOwn(buildings, type) || type === 'temple')
     return 'Choose a constructible building'
   const tech = buildings[type].tech
   if (tech && !w.factions.p.levels[tech])
     return tech === 'revelation' ? 'Ponder Revelation first' : 'Research ' + science[tech].name + ' first'
+  const cap = schoolCapacity(w, type, planned)
+  if (cap && cap.used >= cap.limit) return cap.text
   if (type === 'faithSchool' && !w.factions.p.consecration) return 'Cast Revelation to consecrate a site'
   if (type === 'faithSchool' && planned.some((site) => site.type === type)) return 'Faith School already planned'
   return ''
@@ -177,24 +192,18 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
     if (schools[p.type]) site.autoAssign = true
     if (p.type === 'faithSchool') delete f.consecration
     if (p.type === 'storehouse') {
-      const index = live(w, f.id).filter((b) => b.type === 'storehouse').length
+      const taken = new Set(live(w, f.id).filter((b) => b.type === 'storehouse')
+        .map((b) => Number(b.name.match(/\d+$/)?.[0])))
+      let index = 1
+      while (taken.has(index)) index++
       site.name += ' ' + String(index).padStart(2, '0')
     }
-    log(w, site.name + ' site marked', site.id)
+    log(w, site.name + ' site marked', site.id, 'info', { subjects: buildingsPlural(site), action: 'marked for construction' })
     return ''
   }
-  if (action === 'upgrade') {
-    const key = p.key ?? 'houses'
-    const issue = canUpgrade(w, target, key)
-    if (issue) return issue
-    // An upgrade's deliveries must never overwrite a working building's stock.
-    target.upgrade = key
-    target.materials = {}
-    target.upgrading = true
-    target.work = 0
-    target.status = 'Waiting for materials'
-    return ''
-  }
+  if (action === 'upgrade' || action === 'queueUpgrade')
+    return orderUpgrade(w, target, p.key ?? 'houses', p.tier, action === 'queueUpgrade')
+  if (action === 'editUpgradeQueue') return editUpgradeQueue(w, target, p, p.move)
   if (!['rekindle', 'auto', 'hold', 'move', 'survey', 'mine', 'unload', 'assist'].includes(action)) return
   const u = w.entities[p.actor ?? f.god]
   if (
@@ -268,6 +277,12 @@ function payRate(w: World, u: Entity, perSecond: number, starter: boolean) {
   return true
 }
 
+// Check at the point of payment: a batch can finish mid-trip, and a new
+// reservation must also suspend work that was affordable when it began.
+function savingForBirth(w: World, god: Entity, cost: number) {
+  return !god.task?.manual && birthReserve(w, cost) > 0
+}
+
 // Recovery covers the first iron processor and birth, but cannot fund unrelated jobs.
 function pay(w: World, u: Entity, amount: number, starter = false) {
   if (!isGod(u)) return true
@@ -276,6 +291,10 @@ function pay(w: World, u: Entity, amount: number, starter = false) {
   const charge = Math.round(f.charge * 40)
   const reserve = Math.round(f.kindling * 40)
   const cost = Math.round(amount * 40)
+  if (savingForBirth(w, u, amount)) {
+    u.status = 'Saving mana for auto-spawn'
+    return false
+  }
   if (charge + (starter ? reserve : 0) < cost) {
     u.status = canRekindle(w) ? 'Low mana · rekindle at the temple' : 'Low mana · assign a dot to prayer'
     return false
@@ -475,14 +494,23 @@ export function tickEconomy(w: World) {
   const resume = resumeAt !== undefined && w.tick >= resumeAt
   if (resume) finish(god)
   else if (resumeAt !== undefined) god.status = 'Auto in ' + Math.ceil((resumeAt - w.tick) / 20) + 's'
-  if (resume || w.tick % 5 === 0) {
+  // Mining can finish between regular planning ticks. Only switch after
+  // completing the paid unit so fractional work is never thrown away.
+  const mined = god.task?.kind === 'mine' && !god.task.manual && god.task.progress === 0
+  if (resume || mined || w.tick % 5 === 0) {
     const sites = own.filter(activeSite)
-    if (!god.task || (!god.task.manual && god.task.kind === 'mine'))
-      planGod(w, god, crew, places, sites)
+    const gathering = new Set(own.flatMap((d) => d.gathering && !unavailable(d) ? [d.gathering] : []))
+    if (!god.task || (!god.task.manual && god.task.kind === 'mine' && !god.task.progress))
+      planGod(w, god, crew, places, sites, gathering)
     if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && !u.task)) {
       const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
-      const gathering = new Set(own.flatMap((d) => d.gathering && !unavailable(d) ? [d.gathering] : []))
-      for (const u of crew) if (!isGod(u) && !u.task) plan(w, u, crew, places, sites, deposits, gathering)
+      // An unfunded automatic pickup must not prevent a worker from
+      // taking the load. Cargo already collected stays with God.
+      const stalled = god.task?.good && !god.task.manual &&
+        (w.factions.p.charge < divineWork.transfer || savingForBirth(w, god, divineWork.transfer))
+      const carriers = stalled ? crew.filter((d) => d !== god) : crew
+      if (stalled && god.task?.source) finish(god)
+      for (const u of carriers) if (!isGod(u) && !u.task) plan(w, u, carriers, places, sites, deposits, gathering)
     }
   }
   for (const u of crew) if (u.task) drive(w, u, u.task)
@@ -532,7 +560,8 @@ export function constructionCrew(w: World, b: Entity) {
   const god = w.entities[f.god]
   const mana = f.charge + (b.type === 'ironPlant' && !b.built && opening(w, god) ? f.kindling : 0)
   const divine =
-    (level === 1 || workers.length > 0) && assistingAt(god, b) && mana >= divineWork.constructionPerSecond / 20
+    (level === 1 || workers.length > 0) && assistingAt(god, b) &&
+    mana >= divineWork.constructionPerSecond / 20 && !savingForBirth(w, god, divineWork.constructionPerSecond / 20)
   const rate = workers.reduce((n, u) => n + workRate(w, u, 'craft'), divine ? divineWork.constructionRate : 0)
   return { count: workers.length, divine, rate, eta: rate ? Math.ceil((siteTime(b) - b.work) / rate - 1e-9) : null }
 }
@@ -557,6 +586,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     b.work += seconds * workRate(w, u, 'craft')
     if (b.work < duration - 1e-9) return
     b.work = duration
+    const upgrade = b.upgrade && upgradeName(b, b.upgrade)
     if (b.upgrading) finishUpgrade(b)
     else {
       b.inv = {}
@@ -564,7 +594,11 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     }
     b.built = true
     b.status = 'Complete'
-    log(w, b.name + ' completed', b.id, 'build')
+    const action = upgrade ? 'completed upgrade' : 'completed construction'
+    log(w, b.name + ' ' + action + (upgrade ? ' · ' + upgrade : ''), b.id, 'build', {
+      subjects: buildingsPlural(b), action, detail: upgrade,
+    })
+    if (upgrade) startQueuedUpgrade(w, b)
     finish(u)
     return
   }
@@ -615,19 +649,12 @@ function haul(w: World, u: Entity, t: Task, b: Entity) {
 
 // Reconsider automatic mining between loads so a new site can interrupt it.
 // Leave manual orders, deliveries and work already in progress alone.
-function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[]) {
+function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], gathering: Set<string>) {
   const f = w.factions.p
   const free = capacity(w, u) - total(u.inv)
   const solo = crew.length === 1
   const starter = opening(w, u)
-  // Don't discard a partially paid unit when the automatic planner sees
-  // a depleted mana bar. Resume it before deciding on the next load.
-  if (u.task?.kind === 'mine' && u.task.progress && f.charge < spawnMana) return
-  // Avoid claiming a delivery a worker can finish for free when mana runs low.
-  if (!solo && f.charge < spawnMana) {
-    if (u.task) finish(u)
-    return
-  }
+  if (!f.charge && !(starter && f.kindling)) return
 
   const gather = (g: Good, reason = '') => {
     if (!free || !products[g]) return false
@@ -648,10 +675,15 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   const plants = places.filter(isPlant)
   const { dots, beds } = population(w)
   const needBirth = solo && f.autoSpawn && dots < beds
-  const claimed = (b: Entity, g: Good) =>
-    crew.some((d) => d !== u && d.task?.target === b.id && d.task.good === g)
-  const sourceFor = (g: Good) =>
-    places.find((s) => available(s, g) && !crew.some((d) => d.task?.source === s.id && d.task.good === g))
+  const { claimed, booked } = reservations(crew, gathering)
+  const sourceFor = (g: Good) => places.find((s) => available(s, g) && !booked(s, g))
+  // The initial production run supplies two workers in case the first
+  // goes straight to prayer. Rekindled mana may only cover the first.
+  const openingSupplied = starter && needBirth && plants.some((b) => {
+    if (b.type !== 'ironPlant') return false
+    const readyIron = (u.inv.Fe ?? 0) + stored(w, 'Fe')
+    return readyIron + (b.inv.O ?? 0) / recipe(b).ratio >= spawnIron * (f.kindling ? 1 : 2)
+  })
 
   for (const goal of godPriorities(w, sites, plants, starter, needBirth)) {
     const { building: b, reason } = goal
@@ -679,30 +711,24 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
 
     const { input, output, ratio } = recipe(b)
     const space = room(b, input)
-    if (!space || (b.inv[output] ?? 0) >= outputLimit || claimed(b, input)) continue
+    if (openingSupplied || !space || (b.inv[output] ?? 0) >= outputLimit || claimed(b, input)) continue
     const held = u.inv[input] ?? 0
     const load = ratio * spawnIron
-    if (held && (!free || held >= Math.min(space, load) || !u.task || (!solo && !reason)))
+    if (held && (!free || held >= Math.min(space, load) || !u.task))
       return assign(u, { kind: 'unload', target: b.id, good: input, reason }, 'Delivering to ' + b.name)
-    // With workers available, only intervene for a priority shortage. One
-    // batch in the machine or on its way is enough to let the crew handle it.
-    if (!solo) {
-      if (!reason) continue
-      const incoming = crew.reduce((sum, d) => {
-        if (isGod(d)) return sum
-        if (d.task?.kind === 'mine' && w.entities[d.task.target!]?.type === input)
-          return sum + capacity(w, d)
-        return d.task ? sum : sum + (d.inv[input] ?? 0)
-      }, 0)
-      if ((b.inv[input] ?? 0) + incoming >= ratio) continue
-    } else if (space < load) continue
+    // Keep processors running even without an urgent order. A batch on
+    // hand or already on its way leaves God free for the next job.
+    const incoming = crew.reduce((sum, d) => {
+      if (isGod(d)) return sum
+      if (d.task?.kind === 'mine' && w.entities[d.task.target!]?.type === input)
+        return sum + capacity(w, d)
+      return d.task ? sum : sum + (d.inv[input] ?? 0)
+    }, 0)
+    if ((b.inv[input] ?? 0) + incoming >= (solo ? load : ratio)) continue
     const source = sourceFor(input)
     if (free && source)
       return assign(u, { kind: 'unload', target: b.id, source: source.id, good: input, reason }, 'Fetching ' + goods[input])
-    const firstBirth = starter && input === 'O' && (b.inv.O ?? 0) + ratio * (b.inv.Fe ?? 0) < load
-    const mined = u.task?.kind === 'mine' && w.entities[u.task.target!]?.type === input ? u.task.progress ?? 0 : 0
-    const cost = (load - held - mined) * divineWork.miningPerUnit + divineWork.transfer
-    if ((firstBirth || f.charge >= cost + spawnMana) && gather(input, reason)) return
+    if (gather(input, reason)) return
   }
   // Pre-blueprint saves may still need ore while the player places a site.
   if (starter && !plants.some((b) => b.type === 'ironPlant') && !sites.some((b) => b.type === 'ironPlant')) {
@@ -710,20 +736,49 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
     if (ore < buildings.ironPlant.cost.O! + 4 * spawnIron && gather('O')) return
   }
   if (u.task) finish(u)
-  if (!free && sites.length) {
-    const b = delivery(w, u)
-    if (b) assign(u, { kind: 'unload', target: b.id }, 'Delivering to ' + b.name)
+  if (total(u.inv)) {
+    for (const good of contents(u.inv)) {
+      if (!u.inv[good]) continue
+      const b = destinationFor(places.filter((p) => !claimed(p, good)), u, good)
+      if (b) return assign(u, { kind: 'unload', target: b.id, good }, 'Delivering to ' + b.name)
+    }
+    return
+  }
+  // Auto-spawn draws directly from plant output. Leave its ingots in
+  // place rather than paying two transfer fees just to move them home.
+  moveToStorage(u, places, (b, g) =>
+    (needBirth && isPlant(b) && g === 'Fe' && (b.inv.Fe ?? 0) <= spawnIron) || booked(b, g))
+}
+
+function moveToStorage(u: Entity, places: Entity[], booked: (source: Entity, good: Good) => boolean) {
+  // A pending dedication accepts only its chosen item. Other goods remain
+  // in place until workers can move them into compatible storage.
+  for (const from of places) {
+    if (!from.pending && !isPlant(from)) continue
+    for (const g of contents(from.inv)) {
+      if (!available(from, g) || from.pending === g || booked(from, g)) continue
+      const to = destinationFor(places, from, g, true)
+      if (to) {
+        assign(u, { kind: 'unload', target: to.id, source: from.id, good: g }, 'Fetching ' + goods[g])
+        return true
+      }
+    }
   }
 }
 
 // Reserve each incoming load for this planning pass. The task itself is the
 // reservation, so redirects, saves and specialization cannot strand stock.
-function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[], gathering: Set<string>) {
+function reservations(crew: Entity[], gathering: Set<string>) {
   const claimed = (target: Entity, good: Good) =>
-    crew.some((d) => d.task?.target === target.id && d.task.good === good)
+    crew.some((d) => d.task?.target === target.id && (d.task.good === good || !!d.inv[good]))
   const booked = (source: Entity, good: Good) =>
     ((good === 'Purple' || good === 'Lime') && gathering.has(source.id)) ||
     crew.some((d) => d.task?.source === source.id && d.task.good === good)
+  return { claimed, booked }
+}
+
+function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[], gathering: Set<string>) {
+  const { claimed, booked } = reservations(crew, gathering)
   const mineCount = (g: Good) =>
     crew.reduce(
       (sum, d) =>
@@ -775,16 +830,7 @@ function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Enti
     u.status = 'Waiting for storage space'
     return
   }
-  // A pending dedication accepts only its chosen item. Other goods remain
-  // in place until workers can move them into compatible storage.
-  for (const from of places) {
-    if (!from.pending && !isPlant(from)) continue
-    for (const g of contents(from.inv)) {
-      if (!available(from, g) || from.pending === g || booked(from, g)) continue
-      const to = destinationFor(places, from, g, true)
-      if (to) return haulFrom(from, to, g)
-    }
-  }
+  if (moveToStorage(u, places, booked)) return
 
   let best: Entity | undefined
   let score = Infinity

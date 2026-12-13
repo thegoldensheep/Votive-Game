@@ -1,8 +1,8 @@
 import { type World, type Entity, type Good, live, dist } from './model'
 import { buildings, colors, goods, processors, products, numerals as ranks } from './data'
-import { improvementTech } from './construction'
+import { improvementTech, needs, upgradeName, upgradeQuote } from './construction'
 import { science } from './curriculum'
-import { availableWorker, buildIssue, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
+import { availableWorker, buildIssue, schoolCapacity, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
 import { storageCapacity, recipe, inputLimit, outputLimit } from './production'
 import './buildMenu.css'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
@@ -18,15 +18,28 @@ import {
   details,
 } from './inspectorParts'
 
+const hasBuilder = (w: World, level: number) =>
+  live(w, 'p').some((d) => d.kind === 'dot' && d.dotType === 'worker' && d.level >= level)
+
 export function construction(w: World, e: Entity, actor: Entity) {
   const cost = siteCost(e),
     time = siteTime(e),
     level = siteLevel(e),
     inv = siteStock(e)
-  const qualified = live(w, 'p').some((d) => d.kind === 'dot' && d.dotType === 'worker' && d.level >= level)
+  const qualified = hasBuilder(w, level)
   const { count, divine, rate, eta } = constructionCrew(w, e)
   const crew = [count && count + (count === 1 ? ' worker' : ' workers'), divine && 'God'].filter(Boolean).join(' + ')
-  return `<div class="inspect-grid"><section><h3>${e.upgrading ? 'Upgrade' : 'Construction'} · Level ${ranks[level - 1]}</h3>
+  const missing = codes.filter((g) => cost[g] && needs(e, g)).map((g) => {
+    const n = needs(e, g)
+    return n + ' more ' + goods[g] + (n > 1 && ['Fe', 'Cu', 'Orange', 'Purple', 'Lime'].includes(g) ? 's' : '')
+  })
+  const waiting = missing.length ? ['Deliver ' + missing.join(', ') + '.'] : []
+  if (level > 1 && !qualified) waiting.push('A Level ' + ranks[level - 1] + ' builder is required.')
+  else if (level > 1 && !waiting.length && !count) waiting.push('Waiting for a Level ' + ranks[level - 1] + ' builder on site.')
+  const warning = waiting.length
+    ? `<div class="upgrade-warning" role="status"><strong>${e.upgrade ? 'Upgrade' : 'Construction'} waiting</strong> ${waiting.join(' ')}</div>`
+    : ''
+  return `${warning}<div class="inspect-grid"><section><h3>${e.upgrade ? upgradeName(e, e.upgrade) : 'Construction'} · Builder ${ranks[level - 1]}</h3>
     <strong>${esc(e.status)}</strong>${meter(e.work, time)}
     <small>${Math.floor((100 * e.work) / time)}% built · ${eta === null ? time + 's base time' : '~' + eta + 's left'}</small>
     ${crew ? `<small>${crew} · ${Number(rate.toFixed(2))}× build speed</small>` : '<small>No active builders</small>'}</section>
@@ -55,30 +68,52 @@ function researchLink(type: string, key?: string) {
   return action('Atom', 'View research', 'panel', { panel: 'research', candidate })
 }
 
+function upgradeQueue(w: World, e: Entity) {
+  if (!e.upgrade) return ''
+  const queue = e.upgradeQueue ?? []
+  const entries = queue.map(({ key, tier }, i) => {
+    const edit = (label: string, move: number, disabled: boolean) =>
+      btn(label, 'editUpgradeQueue', { target: e.id, key, tier, move }, '', disabled)
+    const needed = queue.slice(i + 1).some((item) => item.key === key)
+    const { cost, level, time } = upgradeQuote(e, key, tier)
+    return `<li><strong>${upgradeName(e, key, tier)}</strong>
+      <small>${manifest(cost)} · Builder ${ranks[level - 1]} · ${time}s</small>
+      ${hasBuilder(w, level) ? '' : '<small class="warn">Train a Level ' + ranks[level - 1] + ' builder.</small>'}
+      <div class="row">
+      ${edit('Up', -1, !i || queue[i - 1].key === key)}
+      ${edit('Down', 1, !queue[i + 1] || queue[i + 1].key === key)}
+      ${edit('Remove', 0, needed)}</div>${needed ? '<small>Remove the higher tier first.</small>' : ''}</li>`
+  })
+  return `<div class="between"><strong>Active · ${upgradeName(e, e.upgrade)}</strong>
+    <strong>Queue · ${queue.length}/3</strong></div>
+    ${entries.length ? '<ol class="upgrade-queue">' + entries.join('') + '</ol>' : ''}
+    <small>Materials are delivered when each upgrade starts.</small>`
+}
+
 export function improvements(w: World, e: Entity, confirmKey?: string) {
-  if (e.upgrading || e.branch || e.upgraded) return ''
   const options = upgrades(w, e).filter((item) => !confirmKey || item.key === confirmKey)
   if (!options.length) return ''
-  return `<h3>Building upgrades</h3><div class="plans">${options
+  return `<h3>Building upgrades</h3>${upgradeQueue(w, e)}<div class="plans">${options
     .map((item) => {
       const permanent = item.key === 'industrial' || item.key === 'military'
-      const { key, name, level, blocked } = item
-      const rank = (e.improvements?.[key] ?? 0) + 1
+      const { key, name, level, tier, blocked } = item
       const subject = science[improvementTech(e, key)]
-      if (rank > subject.costs.length)
+      if (blocked === 'Fully upgraded')
         return `<div class="card"><h4>${icon('Check')}${esc(name)}</h4><small>Fully upgraded</small></div>`
-      const effect = typeof subject.description === 'string' ? subject.description : subject.description(rank)
+      const effect = typeof subject.description === 'string' ? subject.description : subject.description(tier)
       const controls = blocked
-        ? `<small>${esc(blocked)}</small>${researchLink(e.type, key)}`
-        : permanent && !confirmKey
-          ? btn('Choose ' + name, 'panel', { panel: 'specialize', id: e.id, candidate: key })
-          : btn(
-              permanent ? 'Confirm permanent upgrade' : key === 'outpost' ? 'Install Faith wing' : 'Upgrade',
-              'inspectOrder',
-              { action: 'upgrade', target: e.id, key, confirm: true },
-              'primary',
-            )
-      return `<div class="card"><h4>${esc(name)}${subject.costs.length > 1 ? ' ' + ranks[rank - 1] : ''}</h4>
+        ? `<small>${esc(blocked)}</small>${blocked.startsWith('Research ') ? researchLink(e.type, key) : ''}`
+        : e.upgrading
+          ? btn('Queue ' + name, 'queueUpgrade', { target: e.id, key, tier }, 'primary')
+          : permanent && !confirmKey
+            ? btn('Choose ' + name, 'panel', { panel: 'specialize', id: e.id, candidate: key })
+            : btn(
+                permanent ? 'Confirm permanent upgrade' : key === 'outpost' ? 'Install Faith wing' : 'Upgrade',
+                'inspectOrder',
+                { action: 'upgrade', target: e.id, key, tier, confirm: true },
+                'primary',
+              )
+      return `<div class="card"><h4>${esc(name)}</h4>
       <p>${esc(effect)}</p>
       <strong>${manifest(item.cost)}</strong>
       <small>Builder ${ranks[level - 1]} · ${item.time}s</small>
@@ -221,6 +256,7 @@ export function buildList(w: World, selected = 'house', planned: PlannedSite[] =
   const raw = processors[selected]
   const faith = selected === 'faithSchool'
   const issue = buildIssue(w, selected, planned)
+  const cap = schoolCapacity(w, selected, planned)
   const text = raw
     ? `Process 4 ${goods[raw].toLowerCase()} into 1 ${goods[products[raw]!].toLowerCase()} every 8 seconds.`
     : description[selected]
@@ -228,7 +264,9 @@ export function buildList(w: World, selected = 'house', planned: PlannedSite[] =
     ? btn('Place Once', 'aim', { type: selected }, 'primary') +
       (faith ? '' : btn('Place Multiple', 'aim', { type: selected, multiple: true }))
     : !faith
-      ? researchLink(selected)
+      ? cap && issue === cap.text
+        ? planned.some((site) => site.type === selected) ? go('Clock', 'View plans', 'time') : ''
+        : researchLink(selected)
       : !w.factions.p.levels.revelation
         ? go('Sparkles', 'View faith tree', 'ponder')
         : planned.some((site) => site.type === selected)
@@ -253,6 +291,7 @@ export function buildList(w: World, selected = 'house', planned: PlannedSite[] =
       <div><h4>${icon(buildingGlyph(selected))}${b.name}</h4>
         <strong>${manifest(b.cost)}</strong><small>Builder ${ranks[b.level - 1]} · ${b.time}s with one worker</small></div>
       <div><p>${text}</p>
+        ${cap && issue !== cap.text ? `<small>${cap.text}</small>` : ''}
         ${faith ? '<small>Each school needs a site consecrated with Revelation while two dots pray.</small>' : ''}
         ${issue ? `<small class="blueprint-issue">${esc(issue)}</small>` : ''}</div>
       <div class="row">${controls}</div>

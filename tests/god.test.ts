@@ -251,3 +251,101 @@ it('keeps partially paid automatic mining through low-mana replanning with worke
   expect(god.inv.O).toBe(1)
   expect(f.charge).toBe(0)
 })
+
+it('keeps an ordinary processor supplied and collects its output alongside workers', () => {
+  const { w, iron, plant } = setup()
+  const f = w.factions.p
+  f.autoSpawn = false
+  plant.built = true
+  spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0, task: { kind: 'hold', manual: true } })
+  step(w, 8 * 20)
+  expect(iron.surveyed).toBe(true)
+  expect(plant.inv.O).toBe(8)
+  step(w, 8 * 20)
+  expect(w.entities[f.temple].inv.Fe).toBe(1)
+})
+
+it('starts construction with less than a birth’s worth of mana and works through the last paid tick', () => {
+  const { w, god, plant } = setup()
+  const f = w.factions.p
+  spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0, task: { kind: 'hold', manual: true } })
+  plant.inv.O = 8
+  god.x = plant.x
+  god.y = plant.y
+  f.charge = 0.3
+  step(w, 10)
+  expect(plant.work).toBeCloseTo(4 * 4 / 20)
+  expect(f.charge).toBe(0)
+})
+
+it('leaves unfunded automatic pickups available to another worker', () => {
+  const { w, plant, god } = setup()
+  const f = w.factions.p
+  f.charge = 0.1
+  const worker = spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0 })
+  w.entities[f.temple].inv.O = 8
+  step(w, 5)
+  expect(worker.task?.target).toBe(plant.id)
+  expect(worker.inv.O).toBe(4)
+  expect(god.task?.source).toBeUndefined()
+})
+
+it('lets a birth interrupt automatic costs until enough mana regenerates, preserving partial work', () => {
+  const { w, god, iron } = setup()
+  const f = w.factions.p
+  w.entities[f.temple].inv.Fe = 2
+  f.charge = 7.85
+  f.gates = [{ entrance: { x: 50, y: 0 }, exit: { x: 180, y: 0 }, enabled: true, active: true }]
+  spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0, dotType: 'faith', seated: true, post: f.temple, seat: 0 })
+  iron.surveyed = true
+  god.x = iron.x
+  god.y = iron.y
+  god.task = { kind: 'mine', target: iron.id, progress: 0.4 }
+  step(w, 2)
+  expect(f.charge).toBe(7.95)
+  expect(god.status).toMatch(/Saving mana/)
+  expect(f.gates[0].active).toBe(false)
+  step(w)
+  expect(god.task?.progress).toBe(0.4)
+  expect(population(w).dots).toBe(2)
+  expect(f.charge).toBe(0)
+  f.charge = 1
+  step(w)
+  expect(f.gates[0].active).toBe(true)
+  expect(god.task?.progress).toBeCloseTo(0.5)
+})
+
+it.each(['disabled', 'cooldown', 'beds full', 'reserved iron', 'manual order'])(
+  'spends the last available mana when there is no automatic reserve (%s)',
+  (reason) => {
+    const { w, god, iron } = setup()
+    const f = w.factions.p
+    for (let i = 0; i < (reason === 'beds full' ? 6 : 1); i++)
+      spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: 0, y: 0 })
+    w.entities[f.temple].inv.Fe = 2
+    if (reason === 'disabled') f.autoSpawn = false
+    if (reason === 'cooldown') f.lastSpawn = 0
+    if (reason === 'reserved iron') expect(command(w, 'build', { type: 'hall', x: -75, y: 35 })).toBe('')
+    iron.surveyed = true
+    god.x = iron.x
+    god.y = iron.y
+    god.task = { kind: 'mine', target: iron.id, progress: 0.4, manual: reason === 'manual order' }
+    f.charge = 0.125
+    step(w)
+    expect(f.charge).toBe(0)
+    expect(god.task.progress).toBeCloseTo(0.5)
+  },
+)
+
+it('does not duplicate a worker’s manual processor delivery when already carrying ore', () => {
+  const { w, god, plant } = setup()
+  const f = w.factions.p
+  f.autoSpawn = false
+  plant.built = true
+  god.inv.O = 2
+  const worker = spawn(w, { kind: 'dot', owner: f.id, home: f.temple, x: -140, y: 0, inv: { O: 4 } })
+  expect(command(w, 'unload', { actor: worker.id, target: plant.id })).toBe('')
+  step(w, 5)
+  expect(worker.task?.target).toBe(plant.id)
+  expect(god.task?.target).toBe(f.temple)
+})

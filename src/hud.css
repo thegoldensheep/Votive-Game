@@ -63,7 +63,8 @@ header .stores { gap: 18px }
 .hint > small { padding: 8px 12px }
 .hint .act span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
-#app:has(.objective .warn) + #notice:not(.auto-project) { display: none }
+#notice { white-space: pre-line; overflow-wrap: anywhere }
+#app:has(.objective .warn) + #notice:not(.priority) { display: none }
 #app:has(header) + #notice { top: calc(var(--top) + max(56px, 3.9rem) + 7px); width: max-content }
 .faith-prompt {
   position: absolute;
@@ -94,7 +95,7 @@ body:has(#notice:not(:empty)) .objective:not(:has(.warn)) { visibility: hidden }
   #app:has(.faith-prompt) + #notice { top: auto; bottom: calc(var(--bottom) + 124px) }
 }
 @media (max-width: 720px) and (max-height: 640px) {
-  #app:has(.faith-prompt) + #notice:not(.auto-project) { display: none }
+  #app:has(.faith-prompt) + #notice:not(.priority) { display: none }
 }
 #app .orders { bottom: var(--bottom); gap: 8px }
 .orders .zoom { order: 1; margin-left: auto }

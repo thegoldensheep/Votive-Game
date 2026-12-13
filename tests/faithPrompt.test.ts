@@ -20,6 +20,7 @@ it('offers help at displayed zero and sends just one worker to pray, even across
   const { w, f, dot, assign } = setup()
   expect(faithCandidate(w)).toBeUndefined()
   const worker = dot(100)
+  expect(command(w, 'hold')).toBe('') // Isolate prayer income from automatic work.
   worker.level = 2
   worker.courses = ['mining']
   f.charge = 1
@@ -35,7 +36,7 @@ it('offers help at displayed zero and sends just one worker to pray, even across
   step(w, 45)
   expect(worker.status).toBe('Training')
   expect(f.charge).toBe(0.975)
-  step(w, 30 * 20)
+  step(w, 15 * 20)
   expect(worker.status).toBe('Praying')
   expect(f.charge).toBeGreaterThan(1)
   const copy = reload(w)
@@ -101,7 +102,7 @@ it('does not offer another worker while a worshipper is on the way or already se
   step(w, 30)
   expect(priest.seated).toBe(false)
   expect(faithCandidate(w)).toBeUndefined()
-  step(w, 30 * 20)
+  step(w, 15 * 20)
   expect(priest.seated).toBe(true)
   f.charge = 0
   expect(faithCandidate(w)).toBeUndefined()

@@ -59,7 +59,7 @@ it('only permits military school improvements after their own research and insta
   const other = make('militarySchool')
   Object.assign(f.levels, { tuition: 2, schoolSeats: 2, militarySchool: 1 })
   expect(slots(w, school)).toBe(2)
-  for (const [rank, seats, seconds] of [[1, 3, 21], [2, 5, 12]]) {
+  for (const [rank, seats, seconds] of [[1, 3, 10.5], [2, 5, 6]]) {
     for (const key of ['seats', 'tuition']) {
       expect(canUpgrade(w, school, key)).toMatch(/Research/)
       f.levels[key === 'seats' ? 'militarySeats' : 'militaryTuition'] = rank
@@ -71,7 +71,7 @@ it('only permits military school improvements after their own research and insta
     expect(trainingSeconds(school, school, 'march', w)).toBe(seconds / 2)
   }
   expect(slots(w, other)).toBe(2)
-  expect(trainingSeconds(other, other, 'level', w)).toBe(30)
+  expect(trainingSeconds(other, other, 'level', w)).toBe(15)
 })
 
 it('installs one station attachment from real deliveries and preserves it through garrison expansion', () => {

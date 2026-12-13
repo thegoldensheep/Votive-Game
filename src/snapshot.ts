@@ -7,11 +7,11 @@ import {
 } from './education'
 import { assignHomes, beds, conversionTicks, maxEnergy, sleepTicks } from './energy'
 import { validFocusKey } from './focus'
-import { options, upgradeLimit, siteCost, siteStock, siteTime } from './construction'
+import { options, upgradeLimit, siteCost, siteStock, siteTime, validUpgradeQueue } from './construction'
 import { formations, guardianHP, ruinRank, ruinStats } from './battle'
 import { isFieldCourse, fieldUnlock, fieldCosts, isMilitaryCourse, maxHealth, stationOf } from './military'
 import { pouchCapacity } from './outpost'
-import { price } from './progression'
+import { price, validProjectQueues } from './projectQueue'
 import { spells } from './divine'
 import { storageCapacity, inputLimit, outputLimit } from './production'
 
@@ -233,9 +233,9 @@ function checkEnergy(w: World, e: Entity) {
   if (e.conversion !== undefined)
     requireValid(
       natural(e.conversion) &&
-        bounded(e.conversion, 1, conversionTicks) &&
+        bounded(e.conversion, 1, w.revision === 4 ? conversionTicks : 600) &&
         e.dotType !== 'worker' && e.level === 1 &&
-        e.post && !schools[w.entities[e.post]?.type] &&
+        (e.post ? !schools[w.entities[e.post]?.type] : w.factions.p.displaced?.jobs.some((j) => j.dot === e.id)) &&
         !e.seated && !e.training && e.rest === undefined &&
         !e.patrol && !e.inBattle && !e.returningHome,
       'conversion training',
@@ -273,7 +273,8 @@ function checkMilitary(w: World, e: Entity) {
   if (e.fieldMode !== undefined)
     requireValid(priest && ['balanced', 'attack', 'support'].includes(e.fieldMode), 'field priority')
   if (e.pouch !== undefined)
-    requireValid(station && crystalSupply(e.pouch, pouchCapacity(w)), 'crystal pouch')
+    requireValid((station || (priest && f.displaced?.jobs.some((j) => j.dot === e.id))) &&
+      crystalSupply(e.pouch, pouchCapacity(w)), 'crystal pouch')
   if (e.onDutyAt !== undefined)
     requireValid(station && natural(e.onDutyAt) && e.onDutyAt <= w.tick, 'station duty')
   if (e.gathering !== undefined) {
@@ -363,6 +364,8 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     }
   }
   checkEnergy(w, e)
+  if (e.upgradeQueue !== undefined)
+    requireValid(e.upgradeQueue?.length && validUpgradeQueue(w, e, e.upgradeQueue), 'upgrade queue')
   if (e.completedAt !== undefined)
     requireValid(
       e.kind === 'building' && e.type === 'house' && e.built &&
@@ -372,12 +375,12 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
   if (e.autoProjectAt !== undefined)
     requireValid(
       e.kind === 'building' && e.built && (e.type === 'hall' || key === f.temple) &&
-        natural(e.autoProjectAt) && e.autoProjectAt > w.tick && e.autoProjectAt <= w.tick + (w.revision === 3 ? 300 : 600),
+        natural(e.autoProjectAt) && e.autoProjectAt > w.tick && e.autoProjectAt <= w.tick + ((w.revision ?? 0) >= 3 ? 300 : 600),
       'automatic project timer',
     )
   if (e.faithRanks !== undefined)
     requireValid(
-      (w.revision === 2 || w.revision === 3) && e.kind === 'dot' && e.dotType === 'faith' && record(e.faithRanks) &&
+      (w.revision ?? 0) >= 2 && e.kind === 'dot' && e.dotType === 'faith' && record(e.faithRanks) &&
         Object.entries(e.faithRanks).every(([course, n]) =>
           isFaithCourse(course) && natural(n) && n > 0 && n <= (f.levels[course] ?? 0) &&
           (n < 3 || f.age === 2)),
@@ -439,14 +442,16 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
           tr.seat !== undefined && validPostSeat(w, oldPost, e, tr.seat),
         'previous assignment',
       )
-      if (oldPost.type === 'station' && e.dotType === 'faith') {
-        requireValid(e.post && w.entities[e.post]?.type === 'faithSchool', 'absent Faith student')
+      if (tr.reserved || (oldPost.type === 'station' && e.dotType === 'faith')) {
+        requireValid((e.post ? schools[w.entities[e.post]?.type] : f.displaced?.classes.includes(e.id)) &&
+          (oldPost.type === 'hall' || oldPost.type === 'station'), 'absent student')
         const seat = tr.post + ':' + tr.seat
-        requireValid(!reserved.has(seat), 'reserved Faith seat')
+        requireValid(!reserved.has(seat), 'reserved seat')
         reserved.add(seat)
       }
     }
     requireValid(tr.post !== undefined || tr.seat === undefined, 'previous seat')
+    requireValid(tr.reserved === undefined || (tr.reserved === true && tr.post && w.revision === 4), 'reserved post')
     checkTask(w, e, tr.task)
   }
   if (e.post && schools[w.entities[e.post].type]) requireValid(e.training, 'missing training')
@@ -516,7 +521,7 @@ function checkDivine(w: World) {
     if (fight.units.length > 4)
       requireValid(!fight.legacy && [...fight.units, ...support].every((key) =>
         w.entities[key].post === w.entities[fight.units[0]].post), 'expanded garrison')
-    if (w.revision === 3 && !fight.legacy) {
+    if ((w.revision ?? 0) >= 3 && !fight.legacy) {
       requireValid(Array.isArray(escorts) && escorts.length === ruinRank(w, ruin) - 1 &&
         escorts.every((hp) => bounded(hp, 0, ruinStats(w, ruin).escortHP)), 'guardian escorts')
     } else requireValid(!support.length && !escorts.length, 'legacy expedition')
@@ -573,6 +578,7 @@ function migrateFaith(w: World) {
 
 function checkHomes(w: World) {
   const occupants = new Map<string, number>()
+  const sheltered = new Set(w.factions.p.displaced?.homes)
   for (const e of Object.values(w.entities)) {
     if (e.kind !== 'dot') continue
     const home = w.entities[e.home]
@@ -580,15 +586,45 @@ function checkHomes(w: World) {
       id(e.home) && home?.kind === 'building' && home.built && !home.dead && beds(home) > 0,
       'home reference',
     )
-    if (e.dead) continue
+    if (e.dead || sheltered.has(e.id)) continue
     const count = (occupants.get(e.home) ?? 0) + 1
     requireValid(count <= beds(home), 'home capacity')
     occupants.set(e.home, count)
   }
 }
 
+function checkDisplaced(w: World) {
+  const { displaced: q, temple, levels, age } = w.factions.p
+  if (q === undefined) return
+  const dot = (key: string) => id(key) && w.entities[key]?.kind === 'dot' && !w.entities[key].dead
+  requireValid(w.revision === 4 && record(q) && Array.isArray(q.jobs) &&
+    Array.isArray(q.homes) && Array.isArray(q.classes), 'displacement queues')
+  requireValid(new Set(q.homes).size === q.homes.length &&
+    q.homes.every((key) => dot(key) && w.entities[key].home === temple), 'temporary shelter')
+  requireValid(new Set(q.classes).size === q.classes.length && q.classes.every((key) => {
+    const d = w.entities[key]
+    return dot(key) && d.training && !(d.post && schools[w.entities[d.post]?.type])
+  }), 'displaced classes')
+  const waiting = new Set<string>()
+  for (const job of q.jobs) {
+    requireValid(record(job) && dot(job.dot) && !waiting.has(job.dot), 'displaced job')
+    waiting.add(job.dot)
+    const d = w.entities[job.dot]
+    requireValid(!d.training?.post && (!d.post || schools[w.entities[d.post]?.type]), 'displaced post')
+    if (d.dotType === 'scientist') {
+      requireValid(job.branch === undefined || ['industrial', 'military'].includes(job.branch), 'displaced hall')
+      if (job.override !== undefined) {
+        const key = job.override
+        requireValid(id(key) && Object.hasOwn(science, key) && science[key].costs[levels[key] ?? 0] &&
+          (science[key].branch === 'basic' || science[key].branch === job.branch), 'displaced project')
+      }
+    } else requireValid(age === 2 && ['military', 'faith'].includes(d.dotType) &&
+      job.branch === undefined && job.override === undefined, 'displaced garrison')
+  }
+}
+
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2 || w.revision === 3, 'unsupported world revision')
+  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2 || w.revision === 3 || w.revision === 4, 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -622,6 +658,7 @@ function checkWorld(w: World) {
   )
   requireValid(bounded(f.charge, 0, manaCap(f)) && bounded(f.kindling, 0, divineWork.recovery), 'mana')
   checkDivine(w)
+  checkDisplaced(w)
   const reserved = new Set<string>()
   const ids = new Set<string>()
   for (const [key, e] of Object.entries(w.entities)) {
@@ -686,6 +723,7 @@ function checkWorld(w: World) {
       if (e.type === 'hall') checkProject(key, e)
       requireValid(!price(w, key, subjects[key].levels[f.levels[key] ?? 0]), 'temporary project fee')
     }
+    requireValid(validProjectQueues(w, e), 'project queue')
     checkProject(e.project, e)
     checkProject(e.fallback, e)
     checkProject(e.override, e.post ? w.entities[e.post] : undefined)
@@ -704,6 +742,11 @@ function checkWorld(w: World) {
         natural(event.tick) &&
         string(event.text) &&
         string(event.kind) &&
+        (event.group === undefined || id(event.group)) &&
+        (event.summary === undefined || (
+          record(event.summary) && string(event.summary.subjects) && string(event.summary.action) &&
+          (event.summary.detail === undefined || string(event.summary.detail))
+        )) &&
         (event.target === undefined || id(event.target)),
       'history entry',
     )
@@ -722,6 +765,13 @@ function checkWorld(w: World) {
     }
     if (f.encounter) f.encounter.legacy = true
     w.revision = 3
+  }
+  if (w.revision === 3) {
+    // Classes store fractional progress in legacy units. Only conversion saves remaining ticks.
+    for (const e of Object.values(w.entities)) {
+      if (e.conversion !== undefined) e.conversion = Math.ceil(e.conversion / 2)
+    }
+    w.revision = 4
   }
   checkHomes(w)
 }

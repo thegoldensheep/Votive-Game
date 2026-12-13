@@ -1,8 +1,9 @@
 import { offering, savingOffering, upgradedCopper } from './ascension'
 import { activeSite, needs, ready, siteCost, siteLevel } from './construction'
 import { faith, science } from './curriculum'
-import { buildings, goods, miningTech, numerals, spawnMana } from './data'
+import { buildings, goods, miningTech, numerals } from './data'
 import { live, type Entity, type Good, type World } from './model'
+import { birthReserve } from './spawning'
 import { contents, isPlant, recipe, room, stored } from './production'
 
 const memory = 60 * 20
@@ -177,9 +178,10 @@ export function godReason(w: World) {
   const god = w.entities[f.god]
   if (god.task?.manual) return 'Following your order'
   if (god.task?.kind === 'rekindle') return 'Recovering at the temple'
+  if (birthReserve(w, 0)) return 'Saving mana for auto-spawn'
   if (god.status.startsWith('Low mana')) return god.status
   if (god.task) return god.task.reason || ''
-  if (f.charge < spawnMana && !f.kindling) return 'Waiting for mana'
+  if (!f.charge && !f.kindling) return 'Waiting for mana'
   const own = live(w, 'p')
   const site = own.find((b) => activeSite(b) && ready(b) && siteLevel(b) > 1)
   if (site) return 'Waiting for a level ' + numerals[siteLevel(site) - 1] + ' builder'

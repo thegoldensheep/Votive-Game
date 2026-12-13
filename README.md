@@ -19,9 +19,15 @@ When the mana meter shows zero and no one is assigned to pray, **Auto-assign fai
 
 ### Building a settlement
 
-Open **Build** with **B**. Columns group buildings by role and rows show when you can unlock them. Select a tile to see costs, builder requirements and unlock instructions. Use the arrow keys to change selection or the role shortcuts on phones. **Place Once** closes placement after one blueprint. **Place Multiple** keeps the same blueprint ready until you choose **Done** or press Escape. On touchscreens, tap each location and confirm. You can queue sites while paused. Each Faith School needs its own consecration.
+Open **Build** with **B**. Columns group buildings by role and rows show when you can unlock them. Tap a tile once to select it and see costs, builder requirements and unlock instructions. Use the arrow keys to change selection or the role shortcuts on phones. **Place Once** closes placement after one blueprint. **Place Multiple** keeps the same blueprint ready until you choose **Done** or press Escape. On touchscreens, tap each location and confirm. You can queue sites while paused. Each Faith School needs its own consecration.
 
 After delivery, one base worker builds a house in 60 seconds, an Iron Processor in 90 seconds and a Science Hall in 180 seconds. Ice and crystal processors take 240 and 300 seconds respectively. Contributions add together. A second base worker halves the time. God builds as fast as four base workers and mines as fast as two. Advanced sites still need a qualified worker present. Inspect a site to see the current crew and time remaining.
+
+Each completed Science Hall, including an Industrial or Military hall, allows one Scientist University. Each pair of living workers allows one Worker Training School, including workers in class or asleep. Placed blueprints and paused plans use up the allowance. Existing schools continue operating if a hall is deleted or a worker converts.
+
+Select a building and choose **Delete Building** at the bottom of its panel to remove it or cancel construction. Confirm after checking the consequences. First recall a deployed station unit. The main Temple is permanent. Inventory and unused supplies move into compatible storage. Make space first if they will not fit. Spent materials are not refunded. Local orders end, but shared research and paid unlocks remain.
+
+Displaced residents, staff and students have first claim on matching vacancies in the order they were displaced. Residents can sleep at the Temple until permanent beds open. Scientists prefer their old specialization, then any free Science Hall seat. Students resume the same course with their progress intact. These priorities survive a save and take precedence over births, new assignments and school bumps.
 
 ### Production and storage
 
@@ -49,9 +55,9 @@ Research **Storehouse capacity** at an Industrial Science Hall, then install eac
 | Hexagon | Scientist | Assign a worker at a Science Hall. Research University charter after copper and build a Scientist University. |
 | Square | Military | In Age II, research Military construction and assign a worker at a station. Research the Military School and doctrines to train soldiers through level IV. |
 
-Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 30 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available. Faith Military students keep their station seats reserved.
+Converting a worker to a specialist is permanent. After reaching the new post, the dot trains there for 15 seconds before starting work at level I. Reassigning an existing specialist skips this training. Releasing a specialist frees the seat. Students pause their jobs for one class at a time and return to their previous post if a seat is available. Faith Military students keep their station seats reserved.
 
-Training for **level II, III or IV takes 30 seconds** per level. **All other classes take 15 seconds** each. Industrial research lets you shorten classes at individual Worker Training Schools and Scientist Universities by 30% or 60%. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 12 seconds and any other class takes 6 seconds. School upgrades do not affect specialist conversion.
+Training for **level II, III or IV takes 15 seconds** per level. **All other classes take 7.5 seconds** each. Industrial research lets you shorten classes at individual Worker Training Schools and Scientist Universities by 30% or 60%. Sacred Instruction shortens classes at every Faith School by 20%, 40% or 60%. At maximum speed, a level takes 6 seconds and any other class takes 3 seconds. School upgrades do not affect specialist conversion.
 
 **Auto-assign students** starts on at each new school. Existing schools in older saves stay manual until you enable it. Schools prioritize stalled projects and requirements for Ascension, favoring shorter trips when students can help equally. Spare seats go to available dots for role training, then unlocked worker courses. Pause a class to preserve progress until you explicitly resume or bump that student.
 
@@ -63,9 +69,13 @@ Any worker can deliver supplies. Only builders at the required level can work on
 
 **Research** and **Ponder upgrades** each show a single scrolling list. Every category starts open, with active and ready projects first, followed by locked projects with their requirements and a compact record of completed work. A school shortcut jumps to its section.
 
-After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers start the cheapest eligible project. This also works when you first staff a building or reload an idle world. Ties follow curriculum order. When nobody can advance a selected project, idle staff take temporary work and switch back as soon as they qualify. They never spend crystals automatically, but can resume an unlock you have already paid for.
+Keep one active upgrade and up to **three waiting** in each building’s installation queue, the Temple’s pondering queue, each hall’s Main and Junior queues and each scientist’s personal queue. Choose **Queue all halls** to add a project to compatible Main queues. The usual immediate commands still switch research. Use **Up**, **Down** and **Remove** to edit the waiting order. A later tier must follow its predecessor. While paused, the panel previews your orders and applies them on resume.
 
-If nothing qualifies, the building explains what is missing and checks again every five game seconds. Look for automatic starts in **Menu → Chronicle**. Use **Pause projects** or **Pause pondering** to keep a building on hold until you resume or issue a new selection. Prayer still generates mana. Pausing or hiding the game freezes the simulation clock.
+A blocked order keeps its place. Check the warning in the panel for missing staff or supplies. Queuing a paid project authorizes spending processed crystals from the Temple or Storehouses when it starts. Halls share the fee and progress for each tier. Only an active installation requests material deliveries. Completing a shared project clears that exact tier from every queue.
+
+After **15 game seconds** without work (3.75 real seconds at 4×), seated scientists and worshippers start the cheapest eligible project. This also works when you first staff a building or reload an idle world. Ties follow curriculum order. When nobody can advance a selected project, idle staff take temporary work and switch back as soon as they qualify. These background choices never spend crystals and yield to your queued orders.
+
+If nothing qualifies, the building explains what is missing and checks again every five game seconds. Look for automatic starts in **Menu → Chronicle**. Matching notices within one real second update a single count at every game speed. Expand a grouped Chronicle entry to see its individual events. Use **Pause projects** or **Pause pondering** to keep a building on hold until you resume or issue a new selection. Prayer still generates mana. Pausing or hiding the game freezes the simulation clock.
 
 ### Temple teachings and the Faith School
 
@@ -79,7 +89,7 @@ Open **Temple → Ponder upgrades**. Divine Reservoir is available immediately u
 
 These blessings cost 243, 729 and 1,944 pondering points. Each takes effect immediately. Divine Reservoir increases capacity without refilling mana. Divine Scholar adds one more seat per school.
 
-**For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 15 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
+**For individual classes, ponder each tier first, then enroll each faith dot.** Each tier costs 162, 405 or 972 pondering points and takes 7.5 seconds in class before speed bonuses. Automatic enrollment prioritizes essential role levels, then the lowest available class tier, starting with Devotion and Contemplation.
 
 | Class | I | II | III |
 | --- | ---: | ---: | ---: |
@@ -104,7 +114,7 @@ Faith dots study energy and sleep at a **Faith School**. Ponder each tier at the
 | Energy reserves | 7½ minutes | 10 minutes |
 | Efficient sleep | 45 seconds | 30 seconds |
 
-After completing both second tiers, a dot can study **Infinite energy** and will never need sleep again. Each tier and Infinite energy take 15 seconds before school upgrades.
+After completing both second tiers, a dot can study **Infinite energy** and will never need sleep again. Each tier and Infinite energy take 7.5 seconds before school upgrades.
 
 ### Ascension
 
@@ -129,13 +139,13 @@ Train level III and IV dots. Research ice, then each shard color. Survey the dep
 
 Pondering continues even at full mana. A qualified worshipper leads advanced projects and junior worshippers can help. Crystal spells cost three crystals to learn, or six for advanced spells. Casting consumes mana and matching crystals from the temple and storehouses wherever God is.
 
-**One-Way Gate** uses only mana. Place the entrance and exit on clear ground near known locations. Dots use the shortcut automatically when faster. God flies normally. Each pair costs one mana per second and goes dormant when mana runs out.
+**One-Way Gate** uses only mana. Place the entrance and exit on clear ground near known locations. Dots use the shortcut automatically when faster. God flies normally. Each pair costs one mana per second. Gates go dormant when mana runs out or when upkeep would spend the eight mana reserved for an otherwise ready auto-spawn.
 
 ### Military education
 
 Specialize a Science Hall in military science and research **Military construction**. Build a Military Station, convert workers into recruits, then research **Military School** (486 points). The school costs 12 iron and 6 copper, needs a level II builder and starts with one seat. Research **Military classrooms** and **Accelerated instruction** at a Military Science Hall and install them locally to expand to two then four base seats and shorten classes by 30% then 60%. Divine Scholar adds one seat.
 
-Each doctrine unlocks a 30-second promotion and the next tier of 15-second specialist lessons. You can learn every course. Automatic enrollment favors promotions, then damage and health to qualify for the next promotion. It leaves the last available soldier on duty unless you explicitly bump them.
+Each doctrine unlocks a 15-second promotion and the next tier of 7.5-second specialist lessons. You can learn every course. Automatic enrollment favors promotions, then damage and health to qualify for the next promotion. It leaves the last available soldier on duty unless you explicitly bump them.
 
 | Level | Base health | Base damage | Requirements |
 | --- | ---: | ---: | --- |
@@ -205,11 +215,11 @@ Combat begins when the party assembles. Soldiers attack escorts first. Higher gu
 
 Drag to pan, pinch or scroll to zoom. Select a unit and tap open space to move. Tap **×** beside the selected item or press Escape on the map to deselect it. Current orders continue. Right-click a deposit or construction site for a quick order. On touchscreens, tap a position and confirm. G finds God, H returns home, B opens construction, S opens the spellbook, Space pauses and Escape closes or cancels. The clock shows queued orders and speed controls.
 
-God finishes your direct orders before resuming automatic work. Your build, upgrade, research, pondering and resource orders influence automatic tasks for one minute of game time. God helps with recent projects first, then work needed for Ascension. Check God’s panel to see why a task was chosen. You still decide which buildings to place, projects to pursue and gift to claim.
+God finishes your direct orders before resuming automatic work. Your build, upgrade, research, pondering and resource orders influence automatic tasks for one minute of game time. God helps with recent projects first, then work needed for Ascension. When priority jobs are covered, God helps with routine work too. Auto saves eight mana for a birth only once auto-spawn is enabled, a bed and enough unreserved iron are available, and the cooldown and other checks allow spawning. To bank mana for a spell, choose **Stop**. Check God’s panel to see why a task was chosen. You still decide which buildings to place, projects to pursue and gift to claim.
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -225,13 +235,15 @@ npm run dev
 With Vite running on the default port, run the desktop and touch browser checks in a second terminal.
 
 ```sh
-npx playwright install chromium
+npx playwright install chromium webkit
 node tests/browser.mjs
+WEBKIT=1 node tests/browser.mjs
+node tests/buildSelection.mjs
 ```
 
 Set `CHROMIUM` for an existing Chromium executable or `URL` for a different server. Production output is the static `dist/` directory.
 
-The simulation advances at 20 ticks per second. Building and production values live in `src/data.ts`. Research branches and prerequisites live in `src/curriculum.ts`. The opening test plays three seeds using player commands, targeting the first copper ingot in 6½–9 minutes and Ascension in 28–42 minutes with two scientists. It continues the first-light world through all four Age II processing chains and a guardian victory. To export playable checkpoints into an existing directory, run the following command.
+The simulation advances at 20 ticks per second. Building and production values live in `src/data.ts`. Research branches and prerequisites live in `src/curriculum.ts`. The opening test plays three seeds using player commands, targeting the first copper ingot in 6½–9 minutes and Ascension in 23–36 minutes with two scientists. It continues the first-light world through all four Age II processing chains and a guardian victory. To export playable checkpoints into an existing directory, run the following command.
 
 ```sh
 VOTIVE_EXPORT=/tmp TIMINGS=1 npx vitest run tests/opening.test.ts --reporter verbose

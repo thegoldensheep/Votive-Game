@@ -83,7 +83,9 @@ function lockIfClear(w: World, b: Entity) {
   const number = b.name.match(/\d+$/)?.[0] ?? '01'
   b.name = goods[b.dedicated].replace(/\b\w/g, (letter) => letter.toUpperCase()) + ' Storehouse ' + number
   b.status = 'Dedicated'
-  log(w, b.name + ' dedicated permanently', b.id)
+  log(w, b.name + ' dedicated permanently', b.id, 'info', {
+    subjects: 'Storehouses', action: 'dedicated to', detail: goods[b.dedicated],
+  })
 }
 
 export function cmdProduction(w: World, action: string, p: any): string | undefined {
@@ -145,7 +147,9 @@ export function tickProduction(w: World, buildings: Entity[]) {
     b.batch = 0
     if (b.order && --b.order.count === 0) {
       delete b.order
-      log(w, 'Transmutation complete at ' + b.name, b.id)
+      log(w, 'Transmutation complete at ' + b.name + ' · ' + goods[output], b.id, 'info', {
+        subjects: 'Iron Processors', action: 'completed transmutation ·', detail: goods[output],
+      })
     }
   }
 }

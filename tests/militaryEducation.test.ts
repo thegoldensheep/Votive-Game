@@ -51,7 +51,7 @@ it('requires doctrine, two distinct qualifying courses and role levels, with exa
     expect(d.post).toBe(station.id)
     expect(d.hp).toBe(maxHealth(d) - 10)
   }
-  for (const [rank, duration] of [15, 10.5, 6].entries()) {
+  for (const [rank, duration] of [7.5, 5.25, 3].entries()) {
     academy.improvements = { tuition: rank, seats: rank }
     expect(slots(w, academy)).toBe(2 ** rank)
     f.levels.doctrine = rank + 1
@@ -160,7 +160,7 @@ it('keeps the last soldier stationed even beside Faith staff and protects paused
   const copy = decodeSnapshot(encodeSnapshot(w)).world
   const student = copy.entities[d.id]
   student.seated = true
-  step(copy, 30 * 20 - 30)
+  step(copy, 15 * 20 - 30)
   expect(student).toMatchObject({ level: 2, post: station.id, seat: 0 })
 })
 
@@ -232,7 +232,7 @@ it.each(fieldCourses)('teaches %s individually after the relevant Temple unlock 
   expect(assign(dot('military'), academy, course)).toBeTruthy()
   expect(assign(d, chapel, course)).toBe('')
   d.seated = true
-  step(w, 299)
+  step(w, 149)
   expect(d.fieldSpells).toBeUndefined()
   step(w)
   expect(d.fieldSpells).toEqual([course])

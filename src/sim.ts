@@ -1,11 +1,12 @@
-import { dist, live, log, spawn, type World } from './model'
-import { buildings, cooldowns, serviceRadius, spawnIron, spawnMana } from './data'
+import { log, spawn, type World } from './model'
+import { buildings, spawnIron, spawnMana } from './data'
 import { leaveEncounter } from './encounters'
 import { nextHome, tickEnergy } from './energy'
+import { deleteBuilding, restoreDisplaced } from './displacement'
 import { populate, discover } from './regions'
-import { activeSite, needs, reserved } from './construction'
-import { cmdEconomy, tickEconomy, spendStock, stored, population } from './economy'
-import { ascend, offering, savingOffering } from './ascension'
+import { population, spawnStatus } from './spawning'
+import { cmdEconomy, tickEconomy, spendStock } from './economy'
+import { ascend } from './ascension'
 import { cmdOutpost, tickOutposts } from './outpost'
 import { cmdFaithPrompt } from './faithPrompt'
 import { recordFocus } from './focus'
@@ -26,7 +27,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 3,
+    revision: 4,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -81,57 +82,7 @@ export function createWorld(o: Options = {}): World {
   return w
 }
 
-export { population }
-
-// Both manual and automatic spawning use this precise stock and cooldown calculation.
-export function spawnStatus(w: World) {
-  const f = w.factions.p,
-    g = w.entities[f.god],
-    home = w.entities[f.temple]
-  const { dots, beds } = population(w)
-  const near = dist(g, home) <= serviceRadius
-  const cargo = g.inv.Fe ?? 0
-  const iron = cargo + (near ? stored(w, 'Fe') : 0)
-  const mana = f.charge + (!dots && near ? f.kindling : 0)
-  const duration = cooldowns[f.levels.spawn || 0]
-  const remaining = f.lastSpawn === null ? 0 : Math.max(0, duration * 20 - (w.tick - f.lastSpawn))
-  const blocked = []
-  if (g.task?.kind === 'rekindle') blocked.push('Returning to temple')
-  if (dots >= beds) blocked.push('Build a house for more beds')
-  if (iron < spawnIron)
-    blocked.push(
-      'Need ' + (spawnIron - iron) + ' more iron ingots' + (near ? '' : ' or return to temple range'),
-    )
-  if (mana < spawnMana) blocked.push('Need ' + Math.ceil(spawnMana - mana) + ' more mana')
-  if (remaining) blocked.push('Ready in ' + Math.ceil(remaining / 20) + 's')
-  // Hold construction stock for workers, but never stop the player from
-  // explicitly spending it, or prevent the first worker from spawning.
-  const hasWorker = dots > 0 && live(w, 'p').some((e) => e.kind === 'dot' && e.dotType === 'worker')
-  const site = g.task?.kind === 'assist' && g.task.target && w.entities[g.task.target]
-  const inTransit = hasWorker && site && activeSite(site) ? Math.min(cargo, needs(site, 'Fe')) : 0
-  const autoCargo = cargo - inTransit
-  const construction = near && hasWorker ? reserved(w, 'Fe') : inTransit
-  // Ascension spends settlement stock. Carried ingots that aren't already
-  // promised to a site can still fund a birth without touching the offering.
-  const reserve = near && savingOffering(w) ? offering.Fe : 0
-  const protectedIron = construction + reserve
-  let autoBlocked = ''
-  if (iron >= spawnIron && iron - protectedIron < spawnIron && autoCargo < spawnIron)
-    autoBlocked = iron - construction < spawnIron ? 'Iron reserved for construction' : 'Iron reserved for Ascension'
-  return {
-    autoBlocked,
-    autoCargo,
-    protectedIron,
-    blocked: blocked.join(' · '),
-    duration,
-    remaining,
-    iron,
-    near,
-    cargo,
-    beds,
-    dots,
-  }
-}
+export { population, spawnStatus }
 
 function birth(w: World, automatic = false): string {
   const f = w.factions.p,
@@ -156,7 +107,7 @@ function birth(w: World, automatic = false): string {
     r: 4,
     history: ['Spawned by God'],
   })
-  log(w, dot.name + ' spawned', dot.id, 'birth')
+  log(w, dot.name + ' spawned', dot.id, 'birth', { subjects: 'workers', action: 'spawned' })
   return ''
 }
 
@@ -164,6 +115,7 @@ function birth(w: World, automatic = false): string {
 export function command(w: World, type: string, p: Record<string, any> = {}, faction = 'p'): string {
   if (faction !== 'p' || !p || typeof p !== 'object') return 'Invalid order'
   const f = w.factions.p
+  if (type === 'deleteBuilding') return deleteBuilding(w, p.target, p.confirm)
   if (type === 'birth' || type === 'autoSpawn') {
     if ((p.target !== undefined && p.target !== f.god) || (p.actor !== undefined && p.actor !== f.god))
       return 'Only the god can spawn dots'
@@ -172,7 +124,12 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     f.autoSpawn = p.enabled
     return ''
   }
-  if (type === 'ascend') return ascend(w, p.gift, p.confirm)
+  if (type === 'ascend') {
+    const error = ascend(w, p.gift, p.confirm)
+    // Divine Scholar opens school seats even between two orders issued on pause.
+    if (!error && f.gift === 'scholar') restoreDisplaced(w)
+    return error
+  }
   if (type === 'rename') {
     const e = w.entities[p.target]
     const name = typeof p.name === 'string' && p.name.trim()
@@ -190,7 +147,10 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     cmdDivine(w, f, type, p) ??
     cmdEconomy(w, f, type, p) ??
     'Unknown order'
-  if (!error) recordFocus(w, type, p)
+  if (!error) {
+    recordFocus(w, type, p)
+    if (type === 'release' || type === 'assign' || type === 'faithPrompt') restoreDisplaced(w)
+  }
   return error
 }
 
@@ -202,6 +162,7 @@ export function step(w: World, ticks = 1) {
     tickDivine(w)
     tickEconomy(w)
     tickEnergy(w, leaveEncounter)
+    restoreDisplaced(w)
     if (w.tick % 5 === 0) discover(w)
     if (w.factions.p.autoSpawn) birth(w, true)
   }

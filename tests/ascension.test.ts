@@ -45,3 +45,21 @@ it.each(['gates', 'scholar', 'alchemy'])(
     expect(restored.entities[plant.id].improvements?.speed).toBe(1)
   },
 )
+
+it('gives a displaced student the new Scholar seat before the next paused order', () => {
+  const w = createWorld()
+  const f = w.factions.p
+  Object.assign(f.levels, { copper: 1, speed: 1, industrial: 1, mastery: 1, rite: 1 })
+  w.entities[f.temple].inv = { Fe: 20, Cu: 10 }
+  const base = { x: 60, y: 30, owner: 'p', home: f.temple }
+  spawn(w, { ...base, kind: 'building', type: 'copperPlant', improvements: { speed: 1 } })
+  const school = spawn(w, { ...base, kind: 'building', type: 'workerSchool' })
+  const student = () => spawn(w, { ...base, kind: 'dot', training: { course: 'level', progress: 12 } })
+  Object.assign(student(), { post: school.id, seat: 0 })
+  const waiting = student()
+  f.displaced = { homes: [], jobs: [], classes: [waiting.id] }
+  expect(command(w, 'ascend', { gift: 'scholar', confirm: true })).toBe('')
+  expect(waiting.post).toBe(school.id)
+  expect(waiting.training?.progress).toBe(12)
+  expect(command(w, 'assign', { target: school.id, actor: student().id })).toMatch(/No open seat/)
+})

@@ -68,7 +68,7 @@
   margin: 2px 0 0;
 }
 .blueprint.locked { background: transparent; color: var(--muted) }
-.blueprint[aria-pressed='true'] {
+#app .blueprint[aria-pressed='true'] {
   background: color-mix(in srgb, var(--tone) 12%, var(--ink));
   box-shadow: inset 3px 0 var(--tone);
   border-color: var(--tone);

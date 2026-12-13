@@ -3,6 +3,7 @@ export type Raw = 'O' | 'C' | 'I' | 'R' | 'X' | 'Z' | 'N'
 export type Good = Raw | 'Fe' | 'Cu' | 'Ice' | 'Orange' | 'Purple' | 'Lime'
 export type Gift = 'gates' | 'scholar' | 'alchemy'
 export type Cost = Partial<Record<Good, number>>
+export type UpgradeOrder = { key: string; tier: number }
 export type DotType = 'worker' | 'faith' | 'military' | 'scientist'
 export type Kind = 'god' | 'dot' | 'building' | 'resource' | 'landmark'
 export interface Point {
@@ -49,11 +50,17 @@ export interface Encounter {
 export interface Training {
   course: string
   reason?: string
+  reserved?: boolean // Replacement post claimed while this student is in class.
   progress: number
   post?: ID
   seat?: number
   override?: string
   task?: Task
+}
+
+export interface QueuedProject {
+  id: string
+  tier: number
 }
 
 export interface Entity extends Point {
@@ -103,6 +110,8 @@ export interface Entity extends Point {
   branch?: 'industrial' | 'military'
   project?: string
   fallback?: string
+  projectQueue?: QueuedProject[]
+  juniorQueue?: QueuedProject[]
   override?: string
 
   // Building inventory, production and upgrades
@@ -112,6 +121,7 @@ export interface Entity extends Point {
   batch?: number
   order?: { good: Good; count: number }
   upgrade?: string
+  upgradeQueue?: UpgradeOrder[]
   materials?: Cost
   upgrading?: boolean
   upgraded?: boolean
@@ -158,6 +168,11 @@ export interface Faction {
   kindling: number
   autoSpawn: boolean
   schoolQueue?: ID[]
+  displaced?: {
+    homes: ID[]
+    jobs: { dot: ID; branch?: Entity['branch']; override?: string }[]
+    classes: ID[]
+  }
   faithPromptDone?: boolean
   focus?: { key: string; tick: number }[]
   lastSpawn: number | null
@@ -173,15 +188,29 @@ export interface Faction {
   ponder: string
   progress: Record<string, number>
 }
+export interface EventSummary {
+  subjects: string
+  action: string
+  detail?: string
+}
+export interface HistoryEvent {
+  id: ID
+  tick: number
+  text: string
+  target?: ID
+  kind: string
+  summary?: EventSummary
+  group?: ID
+}
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3
+  revision?: 1 | 2 | 3 | 4
   seed: string
   tick: number
   serial: number
   entities: Record<ID, Entity>
   factions: Record<ID, Faction>
-  events: { id: string; tick: number; text: string; target?: ID; kind: string }[]
+  events: HistoryEvent[]
 }
 export const player = 'p'
 export const dist = (a: Point, b: Point) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2)
@@ -226,8 +255,24 @@ export function live(w: World, owner?: ID) {
   for (const e of all) if (!e.dead && (owner === undefined || e.owner === owner)) result.push(e)
   return result
 }
-export function log(w: World, text: string, target?: ID, kind = 'info') {
-  w.events.unshift({ id: uid(w), tick: w.tick, text, target, kind })
+// Persist group membership, never a machine-specific clock. A loaded world
+// starts a fresh window and each original event keeps its own link and time.
+const opened = new WeakMap<HistoryEvent, number>()
+export function log(w: World, text: string, target?: ID, kind = 'info', summary?: EventSummary) {
+  const event: HistoryEvent = { id: uid(w), tick: w.tick, text, target, kind, summary }
+  const now = performance.now()
+  if (kind !== 'alert' && kind !== 'age') {
+    const match = w.events.find((e) =>
+      now - (opened.get(e) ?? -Infinity) < 1000 &&
+      (summary
+        ? e.summary?.subjects === summary.subjects && e.summary.action === summary.action &&
+          e.summary.detail === summary.detail
+        : !e.summary && e.kind === kind && e.text === text),
+    )
+    if (match) event.group = match.group ?? match.id
+    opened.set(event, match ? opened.get(match)! : now)
+  }
+  w.events.unshift(event)
   if (w.events.length > 200) w.events.pop()
 }
 export function move(e: Entity, p: Point, speed = 55, range = 0) {

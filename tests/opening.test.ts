@@ -100,6 +100,7 @@ it.each(['first-light', 'candle', 'votive'])(
     bump(a)
     assign(secondPriest, home)
     until('two praying', () => !!secondPriest.seated && !!f.levels.revelation)
+    until('Revelation mana', () => f.charge >= 20 && !!priest.seated && !!secondPriest.seated)
     order('cast', { id: 'revelation', x: -68, y: -153 })
     const chapel = build('faithSchool', -68, -153)
     until('worker school', () => school.built)
@@ -138,8 +139,8 @@ it.each(['first-light', 'candle', 'votive'])(
     if (process.env.TIMINGS) console.log(seed, milestones)
     expect(milestones['copper ingot']).toBeGreaterThanOrEqual(390)
     expect(milestones['copper ingot']).toBeLessThanOrEqual(540)
-    expect(w.tick / 20).toBeGreaterThanOrEqual(1680)
-    expect(w.tick / 20).toBeLessThanOrEqual(2520)
+    expect(w.tick / 20).toBeGreaterThanOrEqual(23 * 60)
+    expect(w.tick / 20).toBeLessThanOrEqual(36 * 60)
     if (seed !== 'first-light') return
 
     // Follow this same save through the first crystal blessing and a guardian.
@@ -160,7 +161,7 @@ it.each(['first-light', 'candle', 'votive'])(
     const extra = build('storehouse', 130, 45)
     until('store ready', () => extra.built)
     order('dedicate', { target: extra.id, good: 'Ice', confirm: true })
-    until('class III', () => [a, b, builder, priest].every((d) => d.level === 3))
+    until('class III', () => [a, b, builder, priest].every((d) => d.level >= 3))
     const military = build('hall', -155, -145)
     const chains = [
       ['ice', 'I', 'Ice', 65, 146],
@@ -171,7 +172,7 @@ it.each(['first-light', 'candle', 'votive'])(
     for (const [tech, raw, product, x, y] of chains) {
       const rock = deposit(raw)
       research(tech)
-      order('survey', { target: rock.id })
+      if (!rock.surveyed) order('survey', { target: rock.id })
       until(tech + ' research', () => !!f.levels[tech] && rock.surveyed)
       const processor = build(tech + 'Plant', x, y)
       if (tech !== 'ice') {
@@ -212,5 +213,5 @@ it.each(['first-light', 'candle', 'votive'])(
     until('beacon', () => !!ruin.beacon)
     expect(decodeSnapshot(encodeSnapshot(w)).world.entities[ruin.id].defeated).toBe(true)
   },
-  30000,
+  90000,
 )

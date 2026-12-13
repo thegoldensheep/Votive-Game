@@ -72,7 +72,7 @@ export function cmdEncounter(w: World, action: string, p: Record<string, any>): 
       d.inBattle = true
       d.status = 'Marching to the ruin'
     }
-    log(w, 'Guardian challenge begun', ruin.id)
+    log(w, 'Guardian challenge begun', ruin.id, 'alert')
     return ''
   }
   if (action === 'retreat') {
@@ -128,16 +128,16 @@ function finish(w: World, won: boolean) {
   delete f.encounter
   if (!won) {
     ruin.hp = guardianHP(w, ruin)
-    log(w, 'Challenge ended · the guardian returns to rest', ruin.id)
+    log(w, 'Challenge ended · the guardian returns to rest', ruin.id, 'alert')
     return
   }
   ruin.defeated = true
   ruin.beacon = true
   reveal(w, ruin, 450)
-  log(w, 'Guardian defeated · scouting beacon lit', ruin.id)
+  log(w, 'Guardian defeated · scouting beacon lit', ruin.id, 'alert')
   f.loot = { Orange: reward, Purple: reward, Lime: reward }
   deliverLoot(w)
-  log(w, 'Victory · ' + reward + ' crystals of each color' + (f.loot ? ' · awaiting free storage' : ''), ruin.id)
+  log(w, 'Victory · ' + reward + ' crystals of each color' + (f.loot ? ' · awaiting free storage' : ''), ruin.id, 'alert')
 }
 
 export function engaged(w: World, ruin: Entity) {

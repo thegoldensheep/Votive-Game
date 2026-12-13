@@ -78,3 +78,47 @@
   color: inherit;
   vertical-align: middle;
 }
+
+.dock .upgrade-warning {
+  margin-block: .6rem;
+  border: 1px solid var(--gold);
+  border-left-width: .28rem;
+  border-radius: .55rem;
+  padding: .65rem .8rem;
+  background: rgb(255 178 80 / 9%);
+  color: var(--gold);
+  font-weight: 600;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.upgrade-queue {
+  margin: .4rem 0;
+  padding-left: 1.6rem;
+}
+.upgrade-queue > li {
+  border-top: 1px solid var(--rule);
+  padding-block: .45rem;
+  overflow-wrap: anywhere;
+}
+.upgrade-queue > li::marker {
+  color: var(--tone);
+  font-weight: 700;
+}
+.dock .upgrade-queue .row {
+  margin-block: .45rem 0;
+}
+.dock .upgrade-queue button {
+  padding-inline: .65rem;
+}
+.project-group li > .row {
+  margin-bottom: 0;
+}
+.project-group .project-lock {
+  color: var(--gold);
+  font-weight: 600;
+}
+.project-group .project-queued {
+  margin-top: .5rem;
+  color: var(--tone);
+  font-weight: 600;
+}

@@ -85,10 +85,10 @@ it('shows military doctrine requirements, learned skills and Faith spell costs i
   expect(info).toContain('Military research')
   const lessons = () => inspectorPanel(w, 'courses', academy.id, soldier.id)!
   expect(lessons()).toContain('Complete two different military courses at tier I')
-  expect(lessons()).toContain('Enroll · 10.5s')
+  expect(lessons()).toContain('Enroll · 5.25s')
   soldier.militaryRanks = { masteryArms: 1, sweep: 1 }
   expect(lessons()).toContain('Advance to level III · Veteran')
-  expect(lessons()).toContain('Enroll · 21s')
+  expect(lessons()).toContain('Enroll · 10.5s')
   expect(inspect(w, soldier, god)).toContain('Weapon Mastery I · +1 attack damage')
   const spells = inspectorPanel(w, 'courses', school.id, holy.id)!
   for (const name of Object.values(militaryNames)) {
