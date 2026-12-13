@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
+import { loadGame } from './loadGame.mjs'
 
 const engine = process.env.WEBKIT ? webkit : chromium
 const browser = await engine.launch({ executablePath: process.env.WEBKIT ? undefined : process.env.CHROMIUM })
@@ -24,7 +25,7 @@ async function run(width, height, touch) {
     return JSON.parse(await readFile(await (await download).path(), 'utf8'))
   }
   try {
-    await page.goto(process.env.URL || 'http://localhost:5173')
+    await loadGame(page)
     await press('New Universe')
     await press('Begin universe')
     await press('Pause')

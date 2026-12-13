@@ -151,6 +151,7 @@ async function play(width, height, phone) {
     hall.branch = 'industrial'
     f.work.blueprint = 'exchange'
     f.work.completed = 3
+    f.work.lineTrial = true
     world.entities[f.god].task = { kind: 'hold', manual: true }
     world.entities[f.god].status = 'Holding position'
     f.charge = 100
@@ -333,6 +334,9 @@ async function play(width, height, phone) {
     delete dot.post
     delete dot.seat
     f.charge = 0
+    f.autoSpawn = true
+    f.lastSpawn = null
+    world.entities[f.god].inv = { Fe: 2 }
     f.faithPromptDone = false
     world.entities.chapel = {
       ...temple,

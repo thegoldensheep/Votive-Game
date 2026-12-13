@@ -1,6 +1,8 @@
 // Exercise real saved positions, without injecting campaign state into the running game.
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import { chromium, webkit } from 'playwright'
+import { loadGame } from './loadGame.mjs'
 
 const engine = process.env.WEBKIT ? webkit : chromium
 const browser = await engine.launch({ executablePath: process.env.WEBKIT ? undefined : process.env.CHROMIUM })
@@ -14,7 +16,7 @@ async function run(name, width, height) {
   const capture = (tag) =>
     process.env.CAPTURES && page.screenshot({ path: process.env.CAPTURES + '/' + tag + width + '.png' })
   try {
-    await page.goto(process.env.URL || 'http://localhost:5173')
+    await loadGame(page)
     await press('Saved Worlds')
     if (name === 'Victory') {
       const picker = page.waitForEvent('filechooser')
@@ -37,9 +39,21 @@ async function run(name, width, height) {
         await press('The Great Passage')
         await page.getByText('The eight returning stars', { exact: false }).first().waitFor()
         assert.equal(await page.getByRole('button', { name: 'The Eternal Forge' }).count(), 0)
+        await press('Pause')
+        const controls = page.locator('select[data-a="pressOperator"]')
+        assert.equal(await controls.count(), 6)
+        const first = controls.first()
+        const candidate = await first.locator('option').nth(1).getAttribute('value')
+        await first.selectOption(candidate)
+        assert.equal(await first.inputValue(), candidate)
+        await first.selectOption('')
+        await press('Play')
         await press('Save checkpoint')
         await press('Network')
-        await page.getByText('Supply lines · 25 active', {exact:true}).waitFor()
+        const chapter = JSON.parse(await readFile(new URL('../scenarios/Votive-Convergence.json', import.meta.url), 'utf8'))
+        const count = chapter.world.factions.p.network.routes.length
+        assert.ok(count >= 20)
+        await page.getByText('Supply lines · ' + count + ' active', {exact:true}).waitFor()
         await capture('lines')
         await press('Branches')
         await page.locator('[data-panel="branches"] .work-grid').first().waitFor()
