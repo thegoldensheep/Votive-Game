@@ -1,10 +1,11 @@
 import { bonus } from './growth'
 import { pilgrimSpeed } from './faith'
+import { speeds } from './data'
+import { effectiveTide } from './tides'
 import { dist, move, type Entity, type Faction, type Gate, type Point, type World } from './model'
 
 export function interference(f: Faction, tick: number) {
-  const t = f.work?.tide
-  return t?.kind === 'Interference' && !t.warded && t.start <= tick && tick < t.end ? 1 : 0
+  return effectiveTide(f, tick)?.kind === 'Interference' ? 1 : 0
 }
 export function gateUpkeep(f: Faction, reserve: number, extra = 0) {
   // As with prayer, use fortieths to avoid drifting across a one-mana threshold.
@@ -41,21 +42,49 @@ function walkingRoute(w: World, u: Point, destination: Point, range = 0) {
   return { distance, best }
 }
 
-const travelBonus = (d: Entity) =>
+const travelBonus = (w: World, d: Entity) =>
+  (d.kind === 'dot' && d.owner === 'p' && d.dotType === 'worker' ? speeds[w.factions.p.levels.movement ?? 0] : 1) *
   (d.career === 'ranger' ? 1.25 : 1) * bonus(d, 'movement') * pilgrimSpeed(d) * (1 + (d.militaryRanks?.march ?? 0) / 5)
 const walkSpeed = 55
 const fleetfoot = 1.4
 
-export function walkingSeconds(w: World, u: Entity, destination: Point) {
-  const { distance } = walkingRoute(w, u, destination)
-  const boosted = Math.max(0, ((u.fleetUntil ?? 0) - w.tick) / 20)
-  const speed = walkSpeed * travelBonus(u)
+function legSeconds(w: World, u: Entity, distance: number, base: number, start: number) {
+  const boosted = Math.max(0, ((u.fleetUntil ?? 0) - start) / 20)
+  const speed = base * travelBonus(w, u)
   const fast = Math.min(boosted, distance / (speed * fleetfoot))
   return fast + Math.max(0, distance / speed - fast * fleetfoot)
 }
 
+export function walkingSeconds(w: World, u: Entity, destination: Point, base = walkSpeed, range = 0, start = w.tick) {
+  const { distance } = walkingRoute(w, u, destination, range)
+  return legSeconds(w, u, distance, base, start)
+}
+
+// A jump uses the rest of its tick, even from directly atop the entrance.
+// Carry the actual contact point forward when estimating a second leg.
+export function walkingArrival(w: World, d: Entity, to: Entity, base = walkSpeed, elapsed = 0) {
+  const range = to.r + d.r
+  let from: Point = d
+  let ticks = 0
+  const duration = (distance: number) =>
+    Math.ceil(legSeconds(w, d, distance, base, w.tick + elapsed + ticks) * 20 - 1e-9)
+  for (let hop = 0; hop < 2 && w.factions.p.gates?.length; hop++) {
+    const { best } = walkingRoute(w, from, to, range)
+    if (!best) break
+    ticks += Math.max(1, duration(dist(from, best.entrance)))
+    from = best.exit
+  }
+  const distance = dist(from, to)
+  if (distance <= range + 0.0001) return { ticks, x: from.x, y: from.y }
+  return {
+    ticks: ticks + duration(distance - range),
+    x: to.x + (from.x - to.x) * range / distance,
+    y: to.y + (from.y - to.y) * range / distance,
+  }
+}
+
 function speedBonus(w: World, d: Entity) {
-  return travelBonus(d) * (d.fleetUntil && d.fleetUntil >= w.tick ? fleetfoot : 1)
+  return travelBonus(w, d) * (d.fleetUntil && d.fleetUntil >= w.tick ? fleetfoot : 1)
 }
 
 export function travelUnit(w: World, u: Entity, destination: Point, speed = walkSpeed, range = 0) {

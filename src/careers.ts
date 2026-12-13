@@ -1,7 +1,7 @@
 import { dist, live, log, type DotType, type Entity, type Faction, type World } from './model'
 import { maxEnergy, unavailable, useEnergy } from './energy'
-import { travelUnit } from './gates'
-import { schools } from './data'
+import { travelUnit, walkingSeconds } from './gates'
+import { divineWork, schools } from './data'
 import { btn, esc, icon } from './ui'
 
 type CareerDef = { role: DotType; name: string; effect: string; lessons?: readonly string[] }
@@ -50,12 +50,12 @@ export const careers = {
   inventor: {
     role: 'scientist',
     name: 'Engineer',
-    effect: 'Release from the Hall to assist a nearby installation. Builders there work 50% faster.',
+    effect: 'Release from the Hall to assist the staffed upgrade where travel and advice save the most time. Builders there work 50% faster.',
   },
   analyst: {
     role: 'scientist',
     name: 'Analyst',
-    effect: 'Improves contract efficiency while at a hall. +1 research/s on repeat ranks.',
+    effect: 'Cuts contract service times by 20% while seated at a hall. +1 research/s on repeat ranks.',
   },
   sentinel: {
     role: 'military',
@@ -104,10 +104,9 @@ export function careerLessonIssue(d: Entity, course: string) {
   return path.lessons?.includes(course) ? '' : 'Locked by ' + path.name
 }
 
-function restIssue(w: World, d: Entity) {
+function restIssue(d: Entity) {
   if (d.restPath || d.infinite || d.training?.course === 'infinite') return 'Rest path already chosen'
   if (d.energyRank !== 2 || d.sleepRank !== 2) return 'Complete Energy reserves II and Efficient sleep II'
-  if (d.dotType === 'faith' && !w.factions.p.levels.faithInfinite) return 'Ponder Advanced Rest at the Temple'
   return ''
 }
 
@@ -116,7 +115,7 @@ function peers(w: World, d: Entity) {
 }
 
 export function validCareer(w: World, d: Entity): boolean {
-  if ([d.career, d.restPath, d.shiftMate, d.craftStreak].every((field) => field === undefined)) return true
+  if ([d.career, d.restPath, d.shiftMate, d.craftStreak, d.advicePin].every((field) => field === undefined)) return true
   if ((w.revision ?? 0) < 6 || d.kind !== 'dot' || d.owner !== 'p') return false
   if (
     d.career !== undefined &&
@@ -141,6 +140,9 @@ export function validCareer(w: World, d: Entity): boolean {
     (d.restPath !== 'shift' || typeof d.shiftMate !== 'string' || !peers(w, d).some((p) => p.id === d.shiftMate))
   )
     return false
+  if (d.advicePin !== undefined && (d.career !== 'inventor' ||
+      typeof d.advicePin !== 'string' || !installation(w.entities[d.advicePin]) ||
+      live(w, 'p').some((other) => other !== d && other.advicePin === d.advicePin))) return false
   if (d.craftStreak !== undefined) {
     const s = d.craftStreak
     if (
@@ -160,9 +162,18 @@ export function validCareer(w: World, d: Entity): boolean {
 }
 
 export function cmdCareer(w: World, action: string, p: Record<string, unknown>): string | undefined {
-  if (action !== 'career' && action !== 'shiftMate') return
+  if (action !== 'career' && action !== 'shiftMate' && action !== 'pinAdvice') return
   const d = typeof p.actor === 'string' ? w.entities[p.actor] : undefined
   if (!d || d.kind !== 'dot' || d.dead || d.owner !== 'p') return 'Choose one of your dots'
+  if (action === 'pinAdvice') {
+    if (d.career !== 'inventor') return 'Choose a scientist Engineer'
+    if (p.target === '') delete d.advicePin
+    else if (typeof p.target === 'string' && installation(w.entities[p.target])) {
+      if (live(w, 'p').some((peer) => peer !== d && peer.advicePin === p.target)) return 'Another Engineer is pinned here'
+      d.advicePin = p.target
+    } else return 'Choose an upgrade in progress'
+    return ''
+  }
   if (action === 'shiftMate') {
     if (d.restPath !== 'shift') return 'Choose Shift Training first'
     if (p.target === '') delete d.shiftMate
@@ -184,11 +195,11 @@ export function cmdCareer(w: World, action: string, p: Record<string, unknown>):
     d.career = path
     name = careers[path].name
   } else if (Object.hasOwn(restPaths, p.path)) {
-    const issue = restIssue(w, d)
+    const issue = restIssue(d)
     if (issue) return issue
-    const spent = maxEnergy(d) - (d.energy ?? maxEnergy(d))
+    const spent = maxEnergy(d, w) - (d.energy ?? maxEnergy(d, w))
     d.restPath = p.path as RestPath
-    d.energy = maxEnergy(d) - spent
+    d.energy = maxEnergy(d, w) - spent
     name = restPaths[d.restPath].name
   } else return 'Choose a valid path'
   d.history.push('Chose ' + name)
@@ -246,8 +257,14 @@ export function careerPanel(w: World, d: Entity) {
     ? '<h3>Rest path</h3>' + chosen(rest) + relief
     : d.infinite || d.training?.course === 'infinite' || d.sleepRank !== 2 || d.energyRank !== 2
       ? ''
-      : '<h3>Rest paths</h3>' + (restIssue(w, d) || choices(restPaths))
-  return '<section><h3>Specialization</h3>' + specialty + energy + '</section>'
+      : '<h3>Rest paths</h3>' + (restIssue(d) || choices(restPaths))
+  const advice = d.career === 'inventor' ? '<h3>Installation advice</h3>' +
+    '<small>Pin an upgrade to wait for its crew and supplies. Waiting costs no energy. Only one Engineer helps each crew.</small><div class="row">' +
+    btn('Automatic', 'pinAdvice', { actor: d.id, target: '' }, '', !d.advicePin) +
+    live(w, 'p').filter(installation).map((site) =>
+      btn((d.advicePin === site.id ? 'Pinned · ' : 'Pin · ') + site.name + ' (' + Math.round(site.x) + ', ' + Math.round(site.y) + ')',
+        'pinAdvice', { actor: d.id, target: site.id }, '', d.advicePin === site.id)).join('') + '</div>' : ''
+  return '<section><h3>Specialization</h3>' + specialty + advice + energy + '</section>'
 }
 
 export const cargoBonus = (d: Entity) => (d.career === 'porter' ? 4 : 0)
@@ -256,13 +273,15 @@ export function scienceBonus(d: Entity, id: string, f: Faction) {
 }
 
 export function recordConstruction(w: World, d: Entity, site: Entity) {
+  const advisor = advising(w, site)
+  if (advisor && d.kind === 'dot') useEnergy(advisor)
   if (d.career !== 'artisan') return
   const s = d.craftStreak
   if (s && s.site === site.id && s.last === w.tick - 1) s.last = w.tick
   else d.craftStreak = { site: site.id, since: w.tick, last: w.tick }
 }
 
-export function workerRate(w: World, d: Entity, course: 'mining' | 'craft') {
+export function workerRate(w: World, d: Entity, course: 'mining' | 'craft', withAdvice = true) {
   const site = d.task?.target && w.entities[d.task.target]
   if (!site) return 1
   if (course === 'mining') {
@@ -281,13 +300,7 @@ export function workerRate(w: World, d: Entity, course: 'mining' | 'craft') {
         : s?.site === site.id && s.last === w.tick && w.tick - s.since >= 100
           ? 1.5
           : 1
-  if (
-    site.upgrading &&
-    live(w, 'p').some(
-      (e) => e.career === 'inventor' && !e.post && !e.assignment && !unavailable(e) && dist(e, site) <= site.r + 12,
-    )
-  )
-    rate *= 1.5
+  if (withAdvice && advising(w, site)) rate *= 1.5
   return rate
 }
 
@@ -337,17 +350,58 @@ export function understudies(w: World, own: Entity[]) {
   return cover
 }
 
+const installation = (site: Entity) => site?.kind === 'building' && site.owner === 'p' &&
+  !site.dead && site.built && !!site.upgrading && !!site.upgrade
+const released = (d: Entity) => d.career === 'inventor' && !d.post && !d.assignment && !unavailable(d)
+const advisers = new WeakMap<Entity, { dot: Entity; tick: number }>()
+
+function advising(w: World, site: Entity) {
+  const choice = advisers.get(site)
+  if (site.upgrading && choice?.tick === w.tick && released(choice.dot) &&
+    (!choice.dot.advicePin || choice.dot.advicePin === site.id) &&
+    dist(choice.dot, site) <= site.r + 12.0001) return choice.dot
+}
+
+export function dispatchAdvice(w: World, own: Entity[], quote: (site: Entity) =>
+  { count: number; rate: number; divine: boolean; workLeft: number }) {
+  const available = own.filter(released)
+  if (!available.length) return
+  // Project from unassisted rates to avoid oscillating between two jobs.
+  const jobs = own.filter(installation).map((site) => {
+    advisers.delete(site)
+    const { count, rate, divine, workLeft } = quote(site)
+    const extra = (rate - (divine ? divineWork.constructionRate : 0)) / 2
+    return { site, count, rate, extra, workLeft }
+  })
+  for (const d of available.sort((a, b) => Number(!!b.advicePin) - Number(!!a.advicePin))) {
+    let best = 0, target: Entity | undefined
+    for (const { site, count, rate, extra, workLeft } of jobs) {
+      if (!count || advisers.has(site) || (d.advicePin && d.advicePin !== site.id)) continue
+      const travel = walkingSeconds(w, d, site, 55, site.r + 12)
+      const remaining = workLeft - rate * travel
+      const shift = d.infinite ? Infinity : (d.energy ?? maxEnergy(d, w)) / 20 - travel
+      const saved = Math.min(shift, remaining / (rate + extra)) * extra / rate
+      if (saved > best) {
+        best = saved
+        target = site
+      }
+    }
+    if (!target) {
+      d.status = d.advicePin ? 'Waiting for a supplied crew at ' + w.entities[d.advicePin].name : 'Available for installation'
+      continue
+    }
+    advisers.set(target, { dot: d, tick: w.tick })
+    if (dist(d, target) > target.r + 12.0001) {
+      travelUnit(w, d, target, 55, target.r + 12)
+      useEnergy(d)
+    }
+    d.status = (advising(w, target) ? 'Advising ' : 'Going to ') + target.name
+  }
+}
+
 export function tickCareers(w: World) {
   const own = live(w, 'p')
   for (const d of own) {
-    if (d.career === 'inventor' && !d.post && !d.assignment && !unavailable(d)) {
-      const site = own.filter((e) => e.upgrading).sort((a, b) => dist(a, d) - dist(b, d))[0]
-      if (site) {
-        d.status = 'Advising ' + site.name
-        travelUnit(w, d, site, 55, site.r + 12)
-        useEnergy(d)
-      } else d.status = 'Available for installation'
-    }
     if (d.restPath !== 'shift' || d.rest !== -1 || d.assignment || d.mission) continue
     if (d.dotType === 'military' && d.post && d.deployed && w.entities[d.post]?.unitOrder?.kind === 'patrol') {
       // Transfer the standing patrol post. An active expedition has a fixed roster.

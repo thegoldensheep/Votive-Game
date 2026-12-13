@@ -1,10 +1,14 @@
+import { supplied } from './frontier'
+import { restCoverage } from './energy'
+import { outboundLimit } from './network'
+import { prospect } from './regions'
 import { shipmentClaims } from './logistics'
-import { type World, type Entity, type Good, live, dist } from './model'
+import { type World, type Entity, type Good, type Raw, live, dist } from './model'
 import { buildings, colors, goods, processors, products, numerals as ranks } from './data'
 import { improvementTech, needs, upgradeName, upgradeQuote } from './construction'
 import { science } from './curriculum'
 import { availableWorker, canMine, buildIssue, schoolCapacity, type PlannedSite, constructionCrew, upgrades, siteStock, siteCost, siteTime, siteLevel, stored } from './economy'
-import { storageCapacity, recipe, productionSlowed, inputLimit, outputLimit, substituteIron } from './production'
+import { storageCapacity, recipe, smeltingRate, productionSlowed, inputLimit, outputLimit, substituteIron } from './production'
 import './buildMenu.css'
 import { action, attr, btn, esc, focus, go, icon, nav } from './ui'
 import {
@@ -123,7 +127,7 @@ export function improvements(w: World, e: Entity, confirmKey?: string) {
       if (blocked === 'Fully upgraded')
         return `<div class="card"><h4>${icon('Check')}${esc(name)}</h4><small>Fully upgraded</small></div>`
       const effect = key === 'storage' && (e.fit || e.dedicated)
-        ? 'Increase this Storehouse to ' + storageCapacity({ ...e, improvements: { storage: tier } }) + ' items.'
+        ? 'Increase this Storehouse to ' + storageCapacity({ ...e, improvements: { storage: tier } }) + ' items. Add one outbound line.'
         : typeof subject.description === 'string' ? subject.description : subject.description(tier)
       const controls = blocked
         ? `<small>${esc(blocked)}</small>${blocked.startsWith('Research ') ? researchLink(e.type, key) : ''}`
@@ -161,7 +165,8 @@ export function processor(w: World, e: Entity, actor: Entity) {
   const f = w.factions.p
   const fast = (e.hasteUntil ?? 0) > w.tick
   const slowed = productionSlowed(w, e, r.output)
-  const seconds = r.seconds * (slowed ? 2 : 1) / (fast ? 2 : 1)
+  const rate = smeltingRate(w, e)
+  const seconds = r.seconds * (slowed ? 2 : 1) / (fast ? 2 : 1) / rate
   const incoming = shipmentClaims(w, live(w, 'p')).incoming(e, r.input)
   const amount = e.inv[r.input] || 0
   const finished = e.inv[r.output] || 0
@@ -181,7 +186,7 @@ export function processor(w: World, e: Entity, actor: Entity) {
   return `<div class="catalog"><div class="inspect-grid"><section>
     <h3>${status}</h3><strong>${manifest({ [r.input]: r.ratio })} → 1 ${goods[r.output].toLowerCase()}</strong>
     ${meter(e.batch || 0, 1)}
-    <small>${Math.floor((e.batch || 0) * 100)}% · ${seconds}s per batch${fast ? ' · Forge Haste' : ''}${slowed ? ' · Black Tide' : ''}</small>
+    <small>${Math.floor((e.batch || 0) * 100)}% · ${seconds}s per batch${rate > 1 ? ' · Mastery +25%' : ''}${fast ? ' · Forge Haste' : ''}${slowed ? ' · Black Tide' : ''}</small>
     ${order ? `<p>${order.count} conversions left. Normal processing paused.</p>${btn('Cancel conversions', 'cancelTransmute', { target: e.id })}` : ''}
     </section><section><h3>Plant inventory</h3>
     <p>${goods[r.input]} · ${amount}/${inputLimit} in${incoming ? ' · ' + incoming + ' incoming' : ''}</p>
@@ -215,8 +220,13 @@ export function storehouse(w: World, e: Entity, actor: Entity) {
   return `<div class="inspect-grid"><section>
     <h3>${locked ? goods[locked] : pending ? 'Transferring' : 'Any resource'} · ${cargo(e)}/${limit}</h3>
     ${meter(cargo(e), limit)}
-    <p>${manifest(e.inv)}</p></section>
-    <section><h3>Designation</h3>${
+    <p>${manifest(e.inv)}</p>
+    <small>Outbound lines · ${outboundLimit(w, e)} at once</small>
+    ${e.fit === 'waystation' && supplied(w, e) ? '<small>Rest service · ' + (restCoverage(w).loads.get(e.id) ?? 0) + '/12</small>' : ''}</section>
+    <section><h3>${e.frontier ? 'Frontier supply' : 'Designation'}</h3>${
+      e.frontier ? (supplied(w, e) ? '<small class="good">Active · ' + Math.ceil((e.frontier.until! - w.tick) / 20) + 's left</small>'
+        : '<small class="warn">Service suspended · deliver iron</small>') +
+        '<p>Uses 1 free iron every 120s. Local stock only. Set up supply lines to move goods.</p>' :
       e.fit === 'waystation' || e.upgrade === 'waystation' ? '<p>Waystations keep mixed supplies.</p>' : pending
         ? `<p>Moving ${cargo(e) - (e.inv[pending] || 0)} other items before dedicating to ${goods[pending].toLowerCase()}.</p><small>Workers need space in another storehouse or the temple.</small>`
         : locked
@@ -360,12 +370,15 @@ export function stock(w: World) {
         const sources = all
           .filter((e) => e.kind === 'resource' && e.type === code && e.seen)
           .sort((a, b) => dist(a, home) - dist(b, home))
+        const lead = !sources.length && prospect(w, code as Raw)
         const plants = all.filter(
           (e) => e.owner === 'p' && e.kind === 'building' && processors[e.type] === code,
         )
         return `<div class="card stock-pair">
         ${code === 'N' ? '<h4>Black nanite</h4><p>Cannot be mined</p>' : line(code) + line(products[code]!)}
         ${plants.length ? `<div class="row">${plants.map(details).join('')}</div>` : ''}
+        ${lead ? btn('Explore for ' + goods[code] + ' with God', 'move',
+          { actor: god.id, x: Math.round(lead.x / 2), y: Math.round(lead.y / 2) }) : ''}
         <details><summary>Deposits · ${sources.filter((e) => e.surveyed).length}/${sources.length} surveyed</summary>
           ${sources.map((e) => `<div class="between">${nav((e.surveyed ? 'Surveyed' : 'Unsurveyed') + ' · ' + Math.round(dist(e, home)) + ' away', 'inspect', e.id)}${focus('Locate', e.id)}</div>`).join('')}
         </details></div>`

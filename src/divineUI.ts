@@ -1,6 +1,7 @@
 import { formations, nextWave, ruinRank, ruinStats, wounded } from './encounters'
+import { expeditionForecast } from './expeditionForecast'
 import { energyFraction, unavailable } from './energy'
-import { manaCap } from './faith'
+import { activePrayer, manaCap } from './faith'
 import { canCast, redirectSpent, spells, spellTerms } from './divine'
 import { goods, numerals, processors } from './data'
 import { dotName, fieldNames, maxHealth, soldierSeats, soldierStats, stationOf } from './military'
@@ -122,6 +123,7 @@ export function spellbook(w: World) {
         return `<div class="card spell ${ready ? 'learned' : ''}"><h4>${icon(spellGlyph[id])}${esc(s.name)}</h4>
         <small>${mana} mana${cost} · ${cooldown}s cooldown</small>
         <p>${esc(s.description)}</p>
+        ${id === 'revelation' ? '<small>Active worshippers · ' + activePrayer(w).length + ' of 2 needed to consecrate a site</small>' : ''}
         ${id === 'revelation' && f.consecration ? btn('Place Faith School', 'aim', { type: 'faithSchool' }) : ''}
         ${issue ? '<small>' + esc(issue) + '</small>' : castButton(w, id, target)}</div>`
       })
@@ -138,8 +140,23 @@ export function ruinSummary(w: World, ruin: Entity) {
   const rank = ruinRank(w, ruin)
   const { name, reward, hp } = ruinStats(w, ruin)
   return `<strong>${numerals[rank - 1]} · ${name}</strong>
-    <small>${hp} HP · ${rank - 1} escort${rank === 2 ? '' : 's'} · ${reward} crystals of each color</small>
-    <small>Recommended level ${numerals[rank - 1]}${rank === 4 ? ' with spell support' : ''}</small>`
+    <small>${hp} HP · ${rank - 1} escort${rank === 2 ? '' : 's'} · ${reward} crystals of each color</small>`
+}
+
+function challengeEstimate(w: World, ruin: Entity, station: Entity, formation: Formation) {
+  const estimate = expeditionForecast(w, ruin, station, formation)
+  if (!estimate) return ''
+  const { outcome, remainingHP, losses, seconds, arrivalEnergy, firstLoss, exhausted } = estimate
+  if (outcome === 'uncertain') return '<small>Journey or battle exceeds the three-minute forecast.</small>'
+  const win = outcome === 'victory'
+  const issue = exhausted ? 'Soldiers run out of energy. Rest before setting out.' :
+    losses ? 'First frontline loss after ' + firstLoss + 's in combat. Bring healing or more soldiers.' :
+    'The frontline holds.'
+  const arrival = Number.isFinite(arrivalEnergy) ? ' · At least ' + arrivalEnergy + 's of energy on arrival' : ''
+  return `<section class="card"><strong class="${win ? 'good' : 'warn'}">
+    ${win ? 'Likely victory' : 'Likely retreat'} in ${seconds}s · ${losses} soldier${losses === 1 ? '' : 's'} withdrawn</strong>
+    <small>${win ? '' : Math.ceil(remainingHP) + ' guardian HP left. '}${issue}</small>
+    <small>Current gates and field magic, without God spells${arrival}</small></section>`
 }
 
 // Keep only a station ID, so membership can change while the panel is open.
@@ -165,7 +182,7 @@ function fieldLoadout(w: World, d: Entity) {
 function combatant(w: World, d: Entity, controls: string, label: string) {
   return `<div class="expedition-unit">
     <strong>${icon(d.dotType === 'faith' ? 'Triangle' : 'Square', 15)}${esc(dotName(w, d))} · ${numerals[d.level - 1]}</strong>
-    <small>${esc(d.status)} · ${d.infinite ? 'Infinite energy' : Math.ceil(100 * energyFraction(d)) + '% energy'}</small>
+    <small>${esc(d.status)} · ${d.infinite ? 'Infinite energy' : Math.ceil(100 * energyFraction(d, w)) + '% energy'}</small>
     ${vitals(d)}${d.dotType === 'faith' ? fieldLoadout(w, d) : stats(w, d)}
     ${label}${controls}</div>`
 }
@@ -247,7 +264,6 @@ export function challengePanel(w: World, ruin: Entity, party: string[], chosen?:
   const cards = members.map((d, i) =>
     combatant(w, d, '', i === 0 ? '<small class="good">Front · Takes direct hits</small>' : ''),
   ).join('')
-  const low = members.some((d) => d.dotType === 'military' && d.level < ruinRank(w, ruin))
   return `${head}<h3>Formation</h3>
     <div class="formations">${formations.map((key) =>
       `<button ${attr('formation', { formation: key })} aria-pressed="${formation === key}">
@@ -255,8 +271,8 @@ export function challengePanel(w: World, ruin: Entity, party: string[], chosen?:
     <h3>Choose your expedition</h3>
     <small>Choose one station. All available soldiers and attached Faith dots march together in seat order.</small>
     ${choices || '<p>Build a military station and assign a soldier.</p>' + go('Home', 'Buildings', 'buildings')}
-    ${cards ? '<h3>Marching order</h3><div class="expedition-grid">' + cards + '</div>' : ''}
-    ${low ? '<p class="warn">Some soldiers are below the recommended level. Bring magic or train them before departure.</p>' : ''}`
+    ${cards ? challengeEstimate(w, ruin, w.entities[party[0]], formation) +
+      '<h3>Marching order</h3><div class="expedition-grid">' + cards + '</div>' : ''}`
 }
 
 export function aimTarget(w: World, aim: Aim, selected: Entity[]) {

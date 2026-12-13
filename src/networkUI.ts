@@ -1,8 +1,10 @@
 import './network.css'
+import { routeTrialHint } from './ascension'
 import { districtStores, districts, sites } from './campaign'
 import { colors, goods } from './data'
 import { live, type Entity, type Good, type World } from './model'
 import {
+  outboundLimit,
   acceptsStock,
   effectivePriority,
   hub,
@@ -71,6 +73,11 @@ export function editNetwork(w: World, p: { field: string; value: number | string
   }
 }
 
+function trialHint(w: World, from: Entity, to?: Entity) {
+  const hint = routeTrialHint(w, from, to)
+  return hint ? '<small>' + hint + '</small>' : ''
+}
+
 function routeCard(w: World, r: Route) {
   const from = w.entities[r.source],
     to = w.entities[r.target]
@@ -83,7 +90,7 @@ function routeCard(w: World, r: Route) {
     <div class="net-row"><strong>${material(r.good)}</strong><b>${n} / ${r.supply}</b></div>
     <div class="net-path">${focus(location(w, from), from.id)}${icon('ArrowRight', 16)}${focus(location(w, to), to.id)}</div>
     <progress aria-label="Destination stock" value="${Math.min(r.supply, n)}" max="${r.supply}"></progress>
-    <small>${esc(routeStatus(w, r))}</small>${overflow}
+    <small>${esc(routeStatus(w, r))}</small>${trialHint(w, from, to)}${overflow}
     <div class="net-grid">${priorityInput(r)}<label>Supply<input type="number" inputmode="numeric" min="1" max="9999" value="${r.supply}" ${attr('networkChange', { id, field: 'supply' })}></label></div>
     ${r.priority !== effectivePriority(w, r) ? '<small>Vault limits priority to Normal.</small>' : ''}
     <div class="net-row">${btn(r.suspended ? 'Resume' : 'Suspend', 'networkChange', { id, suspended: !r.suspended })}${btn('Remove', 'networkRemove', { id })}</div>
@@ -138,7 +145,7 @@ export function networkPanel(w: World, actual = w) {
     <div class="net-setup"><div class="net-column">
       ${select('From', 'source', hubs)}
       <label>Material<select ${attr('networkEdit', { field: 'good' })}>${choices.map((good) => option(good, goods[good], g)).join('')}</select></label>
-      <small>${material(g)} · ${routeStock(w, from, g)} free of ${from.inv[g] ?? 0}${storageCapacity(from) ? ' · ' + total(from.inv) + '/' + storageCapacity(from) + ' stored' : ''}</small>
+      <small>${material(g)} · ${routeStock(w, from, g)} free of ${from.inv[g] ?? 0}${storageCapacity(from) ? ' · ' + total(from.inv) + '/' + storageCapacity(from) + ' stored · ' + outboundLimit(w, from) + ' outbound' : ''}</small>
       ${
         storageCapacity(from)
           ? `<div class="net-row">${quantity('Keep', d, 'keep')}${btn('Set keep', 'networkKeep', { target: from.id, good: g, count: d.keep })}</div>
@@ -148,6 +155,7 @@ export function networkPanel(w: World, actual = w) {
     </div>
     <div class="net-column">
       ${select('To', 'target', to)}
+      ${trialHint(w, from, w.entities[d.target])}
       <div class="net-grid">${quantity('Supply', d, 'supply')}${priorityInput(d)}</div>
       ${logisticsHall(w) ? select('Overflow when supplied', 'overflow', overflow) : '<small>A Logistics Hall unlocks overflow to a second destination.</small>'}
       ${

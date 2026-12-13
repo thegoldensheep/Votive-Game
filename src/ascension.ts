@@ -1,4 +1,4 @@
-import { live, log, type Gift, type World, type Entity } from './model'
+import { dist, live, log, type Gift, type World, type Entity } from './model'
 import { stored, spendStock, substituteIron } from './production'
 
 export const gifts = {
@@ -21,8 +21,52 @@ export const trialsRequired = 3
 export const upgradedCopper = (b: Entity) =>
   b.type === 'copperPlant' && b.built && Object.values(b.improvements ?? {}).some((rank) => rank > 0)
 
+// Retain only the last three useful receipts per source and destination.
+// Distinct targets prevent repeatedly rebuilding a single route for credit.
+const windowTicks = 120 * 20
+const minimumDistance = 120
+const receipts = (w: World, ticks: number[]) => ticks.filter((t) => t >= w.tick - windowTicks).length
+
+export function routeTrialHint(w: World, from: Entity, to?: Entity) {
+  const { age, work } = w.factions.p
+  if (!to || age !== 1 || work?.lineTrial || work?.legacyMastery) return ''
+  const length = Math.floor(dist(from, to))
+  const line = work?.deliveries?.find((r) => r.source === from.id && r.target === to.id)
+  const hint = length < minimumDistance ? 'needs ' + minimumDistance + ' units for Ascension' :
+    'Ascension · ' + receipts(w, line?.ticks ?? []) + '/3 deliveries in 120s'
+  return length + ' units · ' + hint
+}
+
+function lineProgress(w: World) {
+  const best = new Map<string, number>()
+  for (const line of w.factions.p.work?.deliveries ?? []) {
+    const count = receipts(w, line.ticks)
+    best.set(line.target, Math.max(count, best.get(line.target) ?? 0))
+  }
+  return [...best.values()].sort((a, b) => b - a)
+}
+
+export function recordTrialDelivery(w: World, from: Entity, to: Entity) {
+  const f = w.factions.p
+  const a = f.work
+  if (f.age !== 1 || !a || a.lineTrial || a.legacyMastery || dist(from, to) < minimumDistance) return
+  a.deliveries = (a.deliveries ?? []).filter((line) => line.ticks.some((t) => t >= w.tick - windowTicks))
+  let line = a.deliveries.find((r) => r.source === from.id && r.target === to.id)
+  if (!line) {
+    line = { source: from.id, target: to.id, ticks: [] }
+    a.deliveries.push(line)
+  }
+  line.ticks = [...line.ticks.slice(-2), w.tick]
+  if (lineProgress(w)[1] === 3) {
+    a.lineTrial = true
+    delete a.deliveries
+    log(w, 'Ascension trial · Two distant supply lines sustained', to.id, 'age')
+  }
+}
+
 function trials(w: World) {
-  const { levels, work } = w.factions.p
+  const { work } = w.factions.p
+  const [first = 0, second = 0] = lineProgress(w)
   const own = live(w, 'p')
   const plant = own.find((b) => b.type === 'copperPlant' && b.built)
   const hall = own.find((b) => b.type === 'hall' && b.built && b.branch === 'industrial')
@@ -51,17 +95,22 @@ function trials(w: World) {
       panel: 'work', link: 'Great Work',
     },
     {
-      name: 'Research Mastery of Metallurgy',
-      done: !!levels.mastery,
-      guide: 'Specialize a hall in industry and research Processing speed.',
-      panel: 'research', id: hall?.id, link: 'Science',
+      name: work?.legacyMastery ? 'Mastery of Metallurgy · previous trial' :
+        'Sustain two distant supply lines' + (work?.lineTrial ? '' : ' · ' + first + '/3 and ' + second + '/3'),
+      done: !!(work?.lineTrial || work?.legacyMastery),
+      guide: 'In 120 seconds, make three deliveries on each of two supply lines at least 120 units long, to different destinations.',
+      panel: 'network', link: 'Network',
     },
   ]
 }
 
+export function enoughTrials(w: World) {
+  return trials(w).filter((t) => t.done).length >= trialsRequired
+}
+
 export function savingOffering(w: World) {
   const { age, levels } = w.factions.p
-  return age === 1 && !!levels.rite && trials(w).filter((t) => t.done).length >= trialsRequired
+  return age === 1 && !!levels.rite && enoughTrials(w)
 }
 
 export function milestones(w: World) {
@@ -98,6 +147,7 @@ export function ascend(w: World, gift: Gift, confirm: boolean) {
   const unmet = required.find((m) => !m.done)
   if (unmet) return unmet.name
   if (!spendStock(w, offering)) return 'Gather the offering first'
+  if (f.work) delete f.work.deliveries
   f.gift = gift
   f.age = 2
   const text = 'Age II · Awakening · ' + gifts[gift].name

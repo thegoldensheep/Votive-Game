@@ -1,3 +1,5 @@
+import { localStock } from './frontier'
+import { effectiveTide } from './tides'
 import { goods, processors, products, storageSizes } from './data'
 import { dist, live, log, recordMilestone, type Cost, type Entity, type Good, type World } from './model'
 
@@ -44,11 +46,19 @@ export function available(b: Entity, g: Good, excludePlants = false) {
   return Math.max(0, collectible(b, g, excludePlants) - (pledged.get(b)?.[g] ?? 0))
 }
 
+// Only a named haul or a supply line can withdraw from a frontier base.
+export const haulable = (b: Entity, g: Good) => b.frontier && operational(b) ? localStock(b, g) : available(b, g)
+
 export function collectible(b: Entity, g: Good, excludePlants = false) {
-  if (!operational(b)) return 0
+  if (!operational(b) || b.frontier) return 0
   if (storageCapacity(b)) return Math.max(0, (b.inv[g] ?? 0) - (b.keep?.[g] ?? 0))
   if (!excludePlants && isPlant(b) && g !== processors[b.type] && g !== recipe(b).input) return b.inv[g] ?? 0
   return 0
+}
+
+// Relay service consumes one lot at a time, but every unpaid lot is committed.
+export function outstandingCost(order: { cost: Cost; lots?: number }, good: Good) {
+  return (order.cost[good] ?? 0) * (order.lots ?? 1)
 }
 
 // First Offering and timed contracts get first claim on free stock. Manual Keep
@@ -65,14 +75,15 @@ export function refreshPledges(w: World) {
   const inv = w.entities[a.sites[order.site].id].inv,
     courier = w.entities[order.crew[0]]
   const holders: Entity[] = []
+  const own = live(w, 'p')
   for (const g of contents(order.cost)) {
-    let needed = order.cost[g]! - (inv[g] ?? 0) - (courier.inv[g] ?? 0)
-    for (const d of live(w, 'p')) {
+    let needed = outstandingCost(order, g) - (inv[g] ?? 0) - (courier.inv[g] ?? 0)
+    for (const d of own) {
       const t = d.task
       if (t?.district && t.target === a.sites[order.site].id && !t.source && t.good === g)
         needed -= Math.min(t.quantity!, d.inv[g] ?? 0)
     }
-    for (const b of live(w, 'p')) {
+    for (const b of own) {
       if (needed <= 0) break
       const n = Math.min(collectible(b, g), needed)
       if (!n) continue
@@ -142,6 +153,7 @@ export function cmdProduction(w: World, action: string, p: any): string | undefi
   const f = w.factions.p
   if (!b || !operational(b)) return 'Choose a completed building'
   if (action === 'dedicate') {
+    if (b.frontier) return 'Frontier bases need mixed storage for their iron supply'
     if (b.fit === 'waystation' || b.upgrade === 'waystation') return 'Waystations keep mixed supplies'
     if (b.type !== 'storehouse' || b.dedicated || b.pending) return 'Choose an unrestricted storehouse'
     if (typeof p.good !== 'string' || !Object.hasOwn(goods, p.good) || p.good === 'N')
@@ -183,12 +195,16 @@ export function cmdProduction(w: World, action: string, p: any): string | undefi
 
 export function productionSlowed(w: World, b: Entity, output: Good) {
   const work = w.factions.p.work
-  const tide = work?.tide
-  if (!work || !tide || tide.warded || w.tick < tide.start || w.tick >= tide.end) return false
+  const tide = effectiveTide(w.factions.p, w.tick)
+  if (!work || !tide) return false
   if (tide.kind === 'Resonance') return ['Purple', 'Orange', 'Lime'].includes(output)
   if (tide.kind !== 'Thermal surge' || b.type === 'ironPlant') return false
   const district = w.entities[work.sites[tide.site].id]
   return !!district && dist(b, district) <= 250
+}
+
+export function smeltingRate(w: World, b: Entity) {
+  return w.factions.p.levels.mastery && !b.order && (b.type === 'ironPlant' || b.type === 'copperPlant') ? 1.25 : 1
 }
 
 export function tickProduction(w: World, buildings: Entity[]) {
@@ -207,7 +223,7 @@ export function tickProduction(w: World, buildings: Entity[]) {
     if (status) continue
     const slowed = productionSlowed(w, b, output)
     if (slowed && !b.upgrading) b.status = 'Black Tide · half speed'
-    const speed = ((b.hasteUntil ?? 0) >= w.tick ? 2 : 1) * (slowed ? 0.5 : 1)
+    const speed = smeltingRate(w, b) * ((b.hasteUntil ?? 0) >= w.tick ? 2 : 1) * (slowed ? 0.5 : 1)
     b.batch = (b.batch ?? 0) + speed / (20 * seconds)
     if (b.batch < 1 - 1e-9) continue
     b.inv[input]! -= ratio

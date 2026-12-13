@@ -5,7 +5,7 @@ import { science } from './curriculum'
 import { canEnroll, nextCourse, openSeat, queueRole, release, send, staff } from './education'
 import { vacantBeds } from './energy'
 import { invalidate, live, log, type Entity, type Faction, type World } from './model'
-import { contents, operational, room, storageCapacity } from './production'
+import { contents, operational, refreshPledges, room, storageCapacity } from './production'
 import { accepts, trimScientistQueue } from './projectQueue'
 import { releaseWing } from './outpost'
 
@@ -21,7 +21,7 @@ export function deletionPlan(w: World, b?: Entity) {
     return { stock, issue: 'Recall this unit and wait for everyone to return before deleting the station.' }
 
   const restricted = (e: Entity) => Number(!!(e.dedicated || e.pending))
-  const stores = own.filter((e) => e !== b && operational(e) && storageCapacity(e))
+  const stores = own.filter((e) => e !== b && !e.frontier && operational(e) && storageCapacity(e))
     .sort((a, b) => restricted(b) - restricted(a))
   for (const inv of [b.inv, b.materials ?? {}]) {
     for (const g of contents(inv)) {
@@ -130,6 +130,7 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
       if (!d.dead) q.homes.push(d.id)
     }
     if (d.craftStreak?.site === b.id) delete d.craftStreak
+    if (d.advicePin === b.id) delete d.advicePin
     if (d.task?.source === b.id || d.task?.target === b.id) {
       delete d.task
       if (d.rest === undefined) d.status = 'Idle'
@@ -164,6 +165,7 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
   disconnectHub(w, b.id)
   delete w.entities[b.id]
   invalidate(w)
+  refreshPledges(w)
   for (const event of w.events) if (event.target === b.id) delete event.target
   if (f.focus) f.focus = f.focus.filter((e) => e.key !== 'site:' + b.id)
   restoreDisplaced(w)

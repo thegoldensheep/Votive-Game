@@ -1,12 +1,14 @@
 import { capacity } from './economy'
 import { validGrowth } from './growth'
-import {initWork,validWork} from './campaign'
-import {validNetwork} from './network'
+import { initWork, migrateCampaign9, migrateCombat9, validWork } from './campaign'
+import { migrateTrade9 } from './trade'
+import { migrateLogistics9, validNetwork } from './network'
 import {validFitting} from './fittings'
 import {validCareer} from './careers'
 import { dist, type Entity, type World, type Cost, type Point, type Task } from './model'
 import { assignmentIssue } from './assignmentRules'
 import { matchesWorkerTask } from './assignmentPlanner'
+import { validFrontier } from './frontier'
 import { buildings, goods, divineWork, products, processors, schools, serviceRadius, studyCost } from './data'
 import { faithTeaching, isFaithCourse, manaCap } from './faith'
 import { isScientistCourse, notesCap } from './university'
@@ -19,7 +21,7 @@ import { validFocusKey } from './focus'
 import { options, upgradeLimit, siteCost, siteStock, siteTime, validUpgradeQueue } from './construction'
 import { formations, guardianHP, ruinRank, ruinStats } from './battle'
 import { isFieldCourse, fieldUnlock, fieldCosts, isMilitaryCourse, maxHealth, stationOf } from './military'
-import { pouchCapacity } from './outpost'
+import { pouchCapacity, returningCrystals } from './outpost'
 import { accepts, price, validProjectQueues } from './projectQueue'
 import { spells } from './divine'
 import { refreshPledges, storageCapacity, inputLimit, outputLimit } from './production'
@@ -74,6 +76,11 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
     'job owner',
   )
   requireValid(optionalFlag(task.manual) && optionalFlag(task.returning), 'job options')
+  if (task.blockedMana !== undefined)
+    requireValid(e.kind === 'god' && task.kind !== 'hold' && task.kind !== 'rekindle' &&
+      [divineWork.transfer, divineWork.flightPerSecond / 20, divineWork.constructionPerSecond / 20,
+        divineWork.survey / divineWork.surveySeconds / 20, divineWork.miningPerUnit * divineWork.miningRate / 20]
+        .includes(task.blockedMana), 'blocked mana payment')
   if (task.reason !== undefined)
     requireValid(e.kind === 'god' && string(task.reason) && task.reason.length <= 150, 'automatic task reason')
   if (task.resumeAt !== undefined)
@@ -176,7 +183,7 @@ function checkAssignment(w: World, d: Entity) {
     (d.post ? action.post === d.post : action.missing && !w.entities[action.post])),
     'specialist assignment')
   if (a.arriving) requireValid(d.post && !d.seated && !d.gathering, 'assignment arrival')
-  if (d.gathering)
+  if (d.gathering && !returningCrystals(d))
     requireValid(a.actions.some((action) => action.kind === 'resupply' && !action.missing &&
       action.source === d.gathering && (!active || active === action)), 'assignment resupply')
 }
@@ -275,6 +282,14 @@ function checkBuilding(e: Entity) {
   }
 }
 
+// Coverage, home and blessings can all change during sleep. Keep the original
+// upper bound for the six starters, allowing for unserved beds beyond them.
+function sleepBound(w: World, e: Entity) {
+  const starter = Object.values(w.entities).filter(d => d.kind === 'dot' && d.owner === 'p')
+    .sort((a, b) => a.born - b.born).slice(0, buildings.temple.beds).includes(e)
+  return sleepTicks(e, undefined, !starter && (w.revision ?? 0) >= 9)
+}
+
 function checkEnergy(w: World, e: Entity) {
   if (e.kind !== 'dot' || w.revision === undefined) {
     requireValid(
@@ -289,14 +304,14 @@ function checkEnergy(w: World, e: Entity) {
       (!e.infinite || (e.energyRank === 2 && e.sleepRank === 2)),
     'energy training',
   )
-  requireValid(e.energy === undefined || (natural(e.energy) && e.energy <= maxEnergy(e)), 'energy')
+  requireValid(e.energy === undefined || (natural(e.energy) && e.energy <= maxEnergy(e, w)), 'energy')
   if (e.rest !== undefined) {
     requireValid(
       !e.infinite &&
         e.energy === 0 &&
         !e.seated &&
         !e.inBattle &&
-        (e.rest === -1 || (natural(e.rest) && e.rest > 0 && e.rest <= sleepTicks(e))),
+        (e.rest === -1 || (natural(e.rest) && e.rest > 0 && e.rest <= sleepBound(w, e))),
       'rest timer',
     )
   } else requireValid(e.energy !== 0 || e.infinite, 'exhausted dot')
@@ -317,6 +332,8 @@ const crystalSupply = (inv: Cost, cap = Number.MAX_SAFE_INTEGER) =>
 
 function checkMilitary(w: World, e: Entity) {
   const f = w.factions.p
+  if (e.crucibleCredit !== undefined)
+    requireValid(e.type === 'N' && natural(e.crucibleCredit) && e.crucibleCredit <= 45, 'guardian credit')
   const soldier = e.kind === 'dot' && e.dotType === 'military'
   const priest = e.kind === 'dot' && e.dotType === 'faith'
   const station = stationOf(w, e)
@@ -342,6 +359,9 @@ function checkMilitary(w: World, e: Entity) {
       'field lessons')
   if (e.fieldMode !== undefined)
     requireValid(priest && ['balanced', 'attack', 'support'].includes(e.fieldMode), 'field priority')
+  if (e.pouchMode !== undefined)
+    requireValid(priest && record(e.pouchMode) && Object.entries(e.pouchMode).every(([g, mode]) =>
+      (g === 'Purple' || g === 'Lime') && (mode === 'preload' || mode === 'return')), 'pouch setting')
   if (e.pouch !== undefined)
     requireValid((station || (priest && f.displaced?.jobs.some((j) => j.dot === e.id))) &&
       crystalSupply(e.pouch, pouchCapacity(w)), 'crystal pouch')
@@ -429,6 +449,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
     requireValid((w.revision ?? 0) >= 7 && (e.kind === 'building' || e.kind === 'landmark' || e.type === 'N') &&
       record(e.waitingSince) && Object.entries(e.waitingSince).every(([g,t]) => item(g) && natural(t) && t <= w.tick),
       'supply wait')
+  requireValid(validFrontier(w, e), 'frontier base')
   checkMilitary(w, e)
   checkUniversity(w, e)
   if (e.kind === 'resource') {
@@ -723,7 +744,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 8)), 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 9)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -899,6 +920,16 @@ function checkWorld(w: World) {
   // A missing growth record represents zero ranks and balances, even on first load.
   if (w.revision === 6) w.revision = 7
   if (w.revision === 7) w.revision = 8
+  if (w.revision === 8) {
+    // Validate legacy references before releasing obsolete missions or repairing routes.
+    requireValid(validWork(w), 'Great Work')
+    requireValid(validNetwork(w, false), 'network')
+    migrateTrade9(w)
+    migrateCampaign9(w)
+    migrateCombat9(w)
+    migrateLogistics9(w)
+    w.revision = 9
+  }
   requireValid(validWork(w),'Great Work')
   requireValid(validNetwork(w),'network')
   refreshPledges(w)

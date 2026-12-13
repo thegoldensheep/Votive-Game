@@ -108,6 +108,18 @@
   accent-color: var(--tone);
   width: 100%;
 }
+.work-card .operator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  margin: 9px 0;
+  font-size: 0.86rem;
+}
+.work-card .operator select {
+  width: 100%;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
 .bill {
   display: flex;
   flex-wrap: wrap;

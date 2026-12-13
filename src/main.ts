@@ -14,7 +14,7 @@ import { unitStation } from './units'
 import { canCast } from './divine'
 import { processors } from './data'
 import { placement, plannedSites } from './economy'
-import { planLabel } from './upgradePreview'
+import { planLabel, previewUpgrades } from './upgradePreview'
 import { adjacentBlueprint } from './industryPanels'
 import { captureProjectScroll } from './projectPanels'
 import { eventGroups, visibleNotices, type VisibleNotice, type Notice } from './notices'
@@ -304,10 +304,12 @@ function action(type: string, p: any = {}) {
     if (
       [
         'birth', 'work','fit','career','shiftMate','networkKeep','networkRoute','networkChange','networkRemove',
+        'pinAdvice',
         'assign',
         'setAssignment',
         'clearAssignment',
         'fieldMode',
+        'pouchMode',
         'crystalReserve',
         'schoolAuto',
         'schoolQueue',
@@ -362,9 +364,10 @@ function commit() {
     if (action('patrol', { actor: a.params.actor, ...a.pos })) s.aim = undefined
   } else {
     const { type, multiple } = a.params
-    const issue = placement(w, type, a.pos, plannedSites(s.v.plans))
+    const build = { type, ...a.pos, ...(a.params.beacon ? { beacon: a.params.beacon, fit: a.params.fit } : {}) }
+    const issue = placement(w, type, build, plannedSites(s.v.plans))
     if (issue) return notify(issue)
-    if (!action('build', { type, ...a.pos })) return
+    if (!action('build', build)) return
     if (!multiple || type === 'faithSchool') s.aim = undefined
     else a.placed = true
     update()
@@ -397,7 +400,7 @@ function fitAssignment() {
 }
 
 function editAssignment(a: string, p: any) {
-  const editor = s.assignment!, w = s.w!
+  const editor = s.assignment!, w = s.speed ? s.w! : previewUpgrades(s.w!, s.v.plans)
   const { actor, area } = editor, d = w.entities[actor]
   switch (a) {
     case 'zoom':
@@ -482,17 +485,27 @@ async function handle(a: string, p: any = {}) {
     case 'career':
       if(confirm('Choose this specialization permanently? The other paths in this group will be locked.')) action(a,{...p,confirm:true})
       break
+    case 'pressOperator': {
+      if (v.castPicks?.cycle !== p.cycle || v.castPicks?.batch !== p.batch)
+        v.castPicks = { cycle: p.cycle, batch: p.batch, workers: {} }
+      const crew = v.castPicks!.workers
+      const site = p.site as keyof typeof crew
+      if (p.value) crew[site] = p.value
+      else delete crew[site]
+      break
+    }
     case 'work':
       if(p.op!=='doctrine'||confirm('Choose this final doctrine permanently? The other two will be locked for this world.')) action(a,p)
       break
     case 'assignment':
     case 'viewAssignment': {
       if (!w || s.readOnly) return
-      const d = w.entities[p.actor]
+      const planned = s.speed ? w : previewUpgrades(w, v.plans)
+      const d = planned.entities[p.actor]
       if (!d || d.kind !== 'dot' || d.dead || d.owner !== 'p') return
       const view = a === 'viewAssignment'
       if (view && !d.assignment) return
-      const issue = !view && assignmentAvailability(w, d)
+      const issue = !view && assignmentAvailability(planned, d)
       if (issue) return notify(issue)
       clearPreview()
       s.aim = undefined
@@ -707,6 +720,7 @@ async function handle(a: string, p: any = {}) {
       if (!w || s.readOnly) return
       if (v.panel === 'build' && !p.spell) p.type = v.blueprint ?? 'house'
       panel()
+      if (p.beacon) focusAt(w.entities[p.beacon])
       s.aim = { params: p, pos: { x: v.camera.x, y: v.camera.y } }
       aimAt(s.aim.pos)
       canvas.focus({ preventScroll: true })

@@ -2,6 +2,7 @@ import { understudies } from './careers'
 import type { DotType, Entity, World } from './model'
 import { numerals, schools } from './data'
 import { faith, science } from './curriculum'
+import { activePrayer } from './faith'
 import { upgradedCopper } from './ascension'
 import { activeSite, ready, siteLevel } from './construction'
 import { walkingSeconds } from './gates'
@@ -72,7 +73,9 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   // A worker committed to a circle cannot cover a general vacancy while a
   // different worker studies.
   const workers = role === 'worker' ? team.filter((d) => !d.post && !d.assignment) : []
-  const praying = role === 'faith' ? team.filter((d) => d.post === f.temple && d.seated) : []
+  const praying = role === 'faith' ? activePrayer(w, own) : []
+  const temple = w.entities[f.temple]
+  const lesson = role === 'faith' && !temple.autoPaused && !f.ponder ? temple.projectQueue?.[0] : undefined
   const contributors = new Map<string, number>()
   const incoming = new Set<string>()
   if (role === 'scientist') {
@@ -148,8 +151,8 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
         const level = science[target].levels[f.levels[target] ?? 0]
         return promotion(dot, target, level, hall.fallback === target && hall.project !== target)
       }
-      if (course === 'level' && awakening && !f.levels.mastery)
-        return { priority: 2, reason: 'Prepare for Mastery of Metallurgy' }
+      if (course === 'level' && awakening)
+        return { priority: 2, reason: 'Prepare a level II scientist for Ascension' }
     }
     if (role === 'scientist' && !energy) {
       const elective = scientistElective(w, dot, team, project)
@@ -159,9 +162,15 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
     if (role === 'faith' && dot.post === f.temple) {
       const last = praying.length <= 1
       if (last && f.charge < 25) return
-      const needed = f.ponder ? faith[f.ponder].levels[f.levels[f.ponder] ?? 0] : 0
+      // Admissions run before project queues. Protect a ready leader or promote
+      // the best candidate when leadership is the only missing requirement.
+      let needed = f.ponder ? faith[f.ponder].levels[f.levels[f.ponder] ?? 0] : 0
+      if (lesson && lesson.tier === (f.levels[lesson.id] ?? 0) + 1) {
+        const level = faith[lesson.id].levels[lesson.tier - 1]
+        if (!projectBlocker(w, laneFor(w, temple), lesson, [{ ...dot, level }])) needed = level
+      }
       if (needed && dot.level >= needed && !praying.some((d) => d !== dot && d.level >= needed)) return
-      if (course === 'level' && needed > best && dot.level === best)
+      if (course === 'level' && needed > best && dot.level === best && !praying.some((d) => d.level >= needed))
         return { priority: 0, reason: 'Level ' + numerals[needed - 1] + ' needed to lead prayer' }
       if (course === 'level' && awakening && !f.levels.rite)
         return { priority: 2, reason: 'Prepare for the Rite of Awakening' }

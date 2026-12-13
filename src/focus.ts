@@ -81,7 +81,7 @@ function relatedStudy(id: string, b: Entity) {
   if (b.type === 'hall') return !b.upgrade || b.upgrade === id || b.upgrade === science[id].branch
   if (b.type === 'university') return id === 'university' || science[id].branch === 'university' || science[id].levels[0] > 1
   if (b.type === 'workerSchool') return ['education', 'craft', 'mining', 'hauling'].includes(id)
-  if (isPlant(b)) return miningTech[recipe(b).input] === id || (b.type === 'copperPlant' && id === 'mastery')
+  if (isPlant(b)) return miningTech[recipe(b).input] === id || (['ironPlant', 'copperPlant'].includes(b.type) && id === 'mastery')
   return false
 }
 
@@ -135,7 +135,7 @@ export function godPriorities(w: World, sites: Entity[], plants: Entity[], start
   const construction: Goal[] = sites.map((b) => {
     const age = f.age === 1 && !saving && (
       (['copperPlant', 'workerSchool'].includes(b.type) && !copper) ||
-      (['hall', 'university'].includes(b.type) && !f.levels.mastery) ||
+      (['hall', 'university'].includes(b.type) && !live(w, 'p').some((d) => d.dotType === 'scientist' && d.level >= 2)) ||
       (b.type === 'faithSchool' && !f.levels.rite)
     )
     const score = focus(b, contents(siteCost(b)))

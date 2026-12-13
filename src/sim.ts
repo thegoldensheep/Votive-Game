@@ -33,7 +33,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 8,
+    revision: 9,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -123,12 +123,16 @@ function birth(w: World, automatic = false): string {
 // Orders are rechecked against the current world, including orders issued while paused.
 export function command(w: World, type: string, p: Record<string, any> = {}, faction = 'p'): string {
   if (faction !== 'p' || !p || typeof p !== 'object') return 'Invalid order'
+  const issue = applyOrder(w, type, p)
+  // A second command may run in the same tick (including a paused preview).
+  // Every successful mutation must publish its new inventory and cargo claims.
+  if (!issue) refreshPledges(w)
+  return issue
+}
+
+function applyOrder(w: World, type: string, p: Record<string, any>): string {
   const f = w.factions.p
-  if (type === 'work') {
-    const issue = cmdWork(w, p)
-    if (!issue) refreshPledges(w)
-    return issue
-  }
+  if (type === 'work') return cmdWork(w, p)
   if (typeof p.actor === 'string' && w.entities[p.actor]?.mission && type !== 'rename')
     return 'Finish or recall this district order first'
   if (
@@ -174,7 +178,6 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     cmdEconomy(w, f, type, p) ??
     'Unknown order'
   if (!error) {
-    if (type === 'networkKeep') refreshPledges(w)
     if (type === 'cast' && f.work?.cycle) f.work.cycle.usedGod = true
     recordFocus(w, type, p)
     if (type === 'release' || type === 'assign' || type === 'faithPrompt') restoreDisplaced(w)

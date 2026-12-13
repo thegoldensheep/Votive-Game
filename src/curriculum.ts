@@ -111,7 +111,7 @@ export const science: Record<string, Subject> = {
   lime: extraction('lime', 3, ['ice']),
   speed: industrial('Processing speed', (i) => i === 2 ? 'Unlock Overdrive. A fitted plant uses 4 raw units every 4 seconds.' : 'Upgrade processing cycles to 6 seconds.'),
   mastery: {
-    ...industrial('Mastery of Metallurgy', 'Complete the industrial milestone for Awakening.', 1),
+    ...industrial('Mastery of Metallurgy', 'Smelt iron and copper ore 25% faster at every processor. Transmutations are unchanged.', 1),
     requires: ['speed'],
     costs: [studyCost(540)],
   },
@@ -129,7 +129,7 @@ export const science: Record<string, Subject> = {
   houses: industrial('Larger houses', 'Choose twelve beds in a Tenement or six beds with shorter sleep in a Retreat.', 1),
   storage: industrial(
     'Storehouse capacity',
-    (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated.' + (i === 1 ? ' Unlock Vault, Exchange Depot and Waystation.' : ''),
+    (i) => 'Upgrade a Storehouse to ' + storageSizes[i] + ' items, or ' + storageSizes[i] * 1.5 + ' when dedicated. Run ' + (i + 1) + ' outbound lines at once.' + (i === 1 ? ' Unlock Vault, Exchange Depot and Waystation.' : ''),
     3,
   ),
   ...Object.fromEntries(scientistCourses.map((id) => [id, {
@@ -216,7 +216,7 @@ function spell(level: number, crystal?: Good): Subject {
 function teaching(name: string, effect: (rank: number) => string, energy = false): Subject {
   return {
     name,
-    description: (rank) => 'Teach at the Faith School · ' + effect(rank) + '.',
+    description: (rank) => (energy ? 'All Faith dots · ' : 'Teach at the Faith School · ') + effect(rank) + '.',
     branch: 'faith',
     requires: ['revelation'],
     costs: (energy ? [120, 300] : [120, 300, 720]).map(studyCost),
@@ -245,11 +245,11 @@ export const faith: Record<string, Subject> = {
     requires: ['revelation'],
   },
   ...Object.fromEntries(faithCourses.map((id) => [id, teaching(faithNames[id], (i) => faithEffect(id, i))])),
-  faithEnergy: teaching('Energy Reserves', (i) => [450, 600][i - 1] + 's of activity', true),
-  faithSleep: teaching('Efficient Sleep', (i) => [45, 30][i - 1] + 's of sleep', true),
+  faithEnergy: teaching('Energy Reserves', (i) => '+' + i * 5 + '% maximum energy', true),
+  faithSleep: teaching('Efficient Sleep', (i) => i * 5 + '% shorter sleep', true),
   faithInfinite: {
     name: 'Advanced Rest',
-    description: 'Choose a permanent rest path on each faith dot after completing both energy classes.',
+    description: 'All Faith dots travel 10% faster when returning to rest.',
     branch: 'faith',
     requires: ['revelation'],
     costs: [studyCost(1440)],

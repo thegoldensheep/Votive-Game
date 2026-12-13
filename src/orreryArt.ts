@@ -150,7 +150,8 @@ export function returningStar(f: Faction, e: Entity, x: number, y: number, r: nu
 export function tideMark(w: World, z: number, at: (p: Point) => Point, t: number) {
   const work = w.factions.p.work,
     tide = work?.tide
-  if (!work || !tide || tide.warded || w.tick >= tide.end || w.tick < tide.start - 1800) return
+  if (!work || !tide || tide.warded || w.tick >= tide.end || w.tick < tide.start - 1800 ||
+      w.tick < (tide.suppressedUntil ?? 0)) return
   const e = w.entities[work.sites[tide.site].id]
   if (!e?.seen) return
   const { x, y } = at(e)

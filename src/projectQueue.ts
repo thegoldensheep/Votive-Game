@@ -1,8 +1,9 @@
-import { live, type Entity, type Faction, type QueuedProject, type World } from './model'
+import { live, type Entity, type Faction, type Good, type QueuedProject, type World } from './model'
+import { activePrayer } from './faith'
 import { faith, science, type Subject, type Branch } from './curriculum'
 import { goods, numerals } from './data'
 import { stored } from './production'
-import { spells } from './divine'
+import { spells } from './spells'
 import { dotName } from './military'
 
 export function subject(id: string) {
@@ -277,4 +278,47 @@ export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff:
     (dot.assignment ? followsHall(dot) && !assignedTier(w, dot) : !busy(dot.override, dot)) &&
     !(lane.junior && busy(lane.post.project, dot)))) return ''
   return 'Free a level ' + rank + ' scientist from ' + (lane.junior ? 'main or individual work' : 'individual work')
+}
+
+// Recheck readiness as each lane starts. An individual order can occupy
+// the last available scientist before the hall's main or junior order.
+export function* readyQueues(w: World, post: Entity, staff: Entity[]) {
+  const lanes = staff.filter((d) => !d.assignment && d.projectQueue?.length).map((d) => laneFor(w, post, d))
+  if (post.projectQueue?.length) lanes.push(laneFor(w, post))
+  if (post.juniorQueue?.length) lanes.push(laneFor(w, post, undefined, true))
+  for (const lane of lanes) {
+    const item = lane.queue[0]
+    if (lane.active || !item || projectBlocker(w, lane, item, staff, false)) continue
+    const { id, tier } = item
+    if (tier !== (w.factions.p.levels[id] ?? 0) + 1) continue
+    const level = subject(id)!.levels[tier - 1]
+    yield { lane, id, tier, level, fee: price(w, id, level) }
+  }
+}
+
+export type Budget = Map<Good, { required: number; held: number; free: number }>
+
+// Reservations are derived, so changing staff, removing an order or pausing
+// the last eligible hall releases a fee immediately. A tier is paid only once.
+export function crystalBudget(w: World, own = live(w, 'p')): Budget {
+  const budget: Budget = new Map()
+  if (!own.some((e) => e.projectQueue?.length || e.juniorQueue?.length)) return budget
+  const counted = new Set<string>()
+  for (const post of own) {
+    if (post.autoPaused || (post.id !== w.factions.p.temple && !isHall(post))) continue
+    const staff = post.id === w.factions.p.temple ? activePrayer(w, own) :
+      own.filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
+    for (const { id, fee } of readyQueues(w, post, staff)) {
+      if (!fee || counted.has(id)) continue
+      counted.add(id)
+      const good = fee.crystal
+      const entry = budget.get(good) ?? { required: 0, held: 0, free: stored(w, good, true) }
+      const held = Math.min(fee.count, entry.free)
+      entry.required += fee.count
+      entry.held += held
+      entry.free -= held
+      budget.set(good, entry)
+    }
+  }
+  return budget
 }

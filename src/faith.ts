@@ -1,4 +1,5 @@
 import { faithRates, numerals, ponderRates } from './data'
+import { understudies } from './careers'
 import { live, type Entity, type Faction, type FaithCourse, type World } from './model'
 
 export const faithNames: Record<FaithCourse, string> = {
@@ -57,10 +58,18 @@ export function schoolReduction(w: World | undefined, b: Entity) {
   return Math.max(local, blessed)
 }
 
+// Relief acts in its covered seat, but energy and AP still belong to the real dot.
+export function activePrayer(w: World, own = live(w, 'p'), relief = understudies(w, own)) {
+  const temple = w.factions.p.temple
+  return (relief.length ? own.concat(relief) : own).filter((d) =>
+    d.kind === 'dot' && d.owner === 'p' && d.dotType === 'faith' && d.seated && d.post === temple &&
+    !d.mission && !d.conversion && d.rest === undefined)
+}
+
 export function prayerDiscounts(w: World) {
   let mana = 0, cooldown = 0
-  for (const d of live(w, 'p')) {
-    if (d.dotType !== 'faith' || !d.seated || d.post !== w.factions.p.temple || d.career === 'pilgrimage' || d.mission) continue
+  for (const d of activePrayer(w)) {
+    if (d.career === 'pilgrimage') continue
     const weight = d.career === 'revelation' ? 10 : 0
     mana = Math.max(mana, (d.faithRanks?.intercession ?? 0) * 10 + weight)
     cooldown = Math.max(cooldown, (d.faithRanks?.rhythm ?? 0) * 10 + weight)

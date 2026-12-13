@@ -6,6 +6,7 @@ import { accepts, prerequisite, price, requirement } from './projectQueue'
 import { activeSite, options, siteCost, siteLevel, upgradeLimit } from './construction'
 import { available, isPlant, operational, recipe, storageCapacity } from './production'
 import { canMine } from './economy'
+import { circularHaul } from './network'
 
 const id = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-z0-9_,.:-]{1,128}$/i.test(v) && !(v in Object.prototype)
@@ -46,18 +47,6 @@ function shape(a: AssignmentAction, stored: boolean) {
   return true
 }
 
-// A cycle can contain more than two storehouses. Follow only this good's
-// directed edges, since a processor can legitimately return a different good.
-function cycles(area: AssignmentArea, a: Extract<AssignmentAction, { kind: 'haul' }>) {
-  const reached = new Set([a.target])
-  for (const start of reached) {
-    if (start === a.source) return true
-    for (const leg of area.actions)
-      if (leg.kind === 'haul' && leg.source === start && leg.good === a.good) reached.add(leg.target)
-  }
-  return false
-}
-
 function sourceIssue(b: Entity, good: Good, stored: boolean) {
   if (storageCapacity(b)) {
     if (stored || !b.dedicated || b.dedicated === good) return ''
@@ -96,6 +85,7 @@ function postIssue(w: World, d: Entity, a: Extract<AssignmentAction, { post: str
   if (a.kind === 'resupply') {
     if (a.good !== 'Purple' && a.good !== 'Lime') return 'Choose Purple or Lime crystals'
     const source = w.entities[a.source]
+    if (source?.frontier) return 'Route frontier stock to local storage first'
     if (source && post && dist(source, post) > serviceRadius) return 'Outside station range'
     if (source) return sourceIssue(source, a.good, stored)
   }
@@ -144,7 +134,7 @@ export function actionIssue(w: World, d: Entity, area: AssignmentArea, a: Assign
   if ('post' in a) return postIssue(w, d, a, stored)
   if (d.dotType !== 'worker') return 'Only workers can perform this action'
   if (a.kind === 'haul') {
-    if (cycles(area, a)) return 'Avoid circular delivery routes'
+    if (circularHaul(w, d, area.actions, a, stored)) return 'Avoid circular delivery routes across assignments, supply lines and overflow'
     const source = w.entities[a.source]
     const issue = source && sourceIssue(source, a.good, stored)
     if (issue) return issue

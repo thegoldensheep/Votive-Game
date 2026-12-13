@@ -1,24 +1,33 @@
+import { suppliers, supplierIds, supplierBlocker } from './trade'
 import './work.css'
-import { type World, live, type Cost, type Entity } from './model'
+import { canBrace, crucibleFight, crucibleForecast, untilPulse } from './crucible'
+import { maxHealth } from './military'
+import { type World, dist, live, type Cost, type Entity } from './model'
 import { action, attr, btn, esc, focus, icon, nav } from './ui'
 import { contents, total, collectible } from './production'
-import { walkingSeconds } from './gates'
+import { assemblyRate, castCrew, patrolForecast, pressForecast } from './dispatch'
+import { walkingArrival } from './gates'
+import { maxEnergy } from './energy'
+import type { View } from './display'
 import { careers } from './careers'
 import { fittings, fittingOptions } from './fittingRules'
 import { capacity } from './economy'
 import { colors, goods } from './data'
 import {
+  siteChangeIssue,
   countParts,
   castingOptions,
   destination,
   districts,
   doctrines,
   forecastCost,
+  interventionAllowed,
   need,
   offers,
   priceTag,
   readyCrew,
   returnSpeed,
+  scoutable,
   sites,
   sourceFor,
   strain,
@@ -41,6 +50,7 @@ const names = {
   offer: 'First Offering',
   survey: 'Civilian survey',
   contract: 'Delivery',
+  supplier: 'Supplier agreement',
   peace: 'Restoration',
   expedition: 'Expedition',
   ward: 'Defensive patrol',
@@ -59,8 +69,12 @@ function next(w: World) {
   const a = w.factions.p.work!,
     t = a.tide
   if (a.wonAt) return 'Great Work complete'
+  const incoming = a.jobs.find(canBrace)
+  if (incoming) return 'Brace · ' + eta(untilPulse(incoming))
   if (a.quiet) return 'Review the Black Tide'
   if (a.cycle) return 'Assembly · ' + eta(a.cycle.start + 2400 - w.tick)
+  if (t?.suppressedUntil && !t.warded && t.suppressedUntil > w.tick)
+    return t.kind + ' suppressed · ' + eta(t.suppressedUntil - w.tick)
   if (t && !t.warded && t.start - w.tick <= 1800)
     return t.kind + ' · ' + (w.tick < t.start ? 'in ' + eta(t.start - w.tick) : eta(t.end - w.tick) + ' left')
   const j = a.jobs.find((j) => j.deadline) ?? a.jobs[0]
@@ -149,21 +163,41 @@ function tideCard(w: World, a: GreatWork) {
       '</section>'
     )
   if (!t) return ''
+  const early = w.tick < t.start
+  const patrol = patrolForecast(w, t.site, t.end)
+  const muted = (t.suppressedUntil ?? 0) > w.tick
   const status = t.warded
     ? 'Protected'
-    : w.tick < t.start
+    : muted ? 'Suppressed for ' + eta(t.suppressedUntil! - w.tick)
+    : early
       ? 'in ' + time(t.start - w.tick)
       : eta(t.end - w.tick) + ' remaining'
+  const ward = t.suppressedUntil ? '' : order(
+    (early ? 'Ward entire tide' : 'Suppress once for ' + eta(Math.min(t.end - w.tick, 300))) +
+    ' · 2 Ice + 2 copper', 'ward', { forecast: t.start, early })
   return `<section class="tide"><details id="tide"><summary>Black Tide · ${labels[t.site]} · ${t.kind} · ${status}</summary>
-    <p>${effects[t.kind]} Lasts 60s. No building damage.</p>
-    ${t.warded ? '' : order('Ward · 2 Ice + 2 copper', 'ward') + order('Send 2 soldiers · 25s', 'ward', { path: 'expedition' })}
+    <p>${effects[t.kind]} Lasts 60s. ${early ? 'After onset, a ward buys just 15s once.' : t.suppressedUntil ? 'Late ward used.' : ''}</p>
+    ${t.warded ? '' : ward + order('Send 2 soldiers' + (patrol.ticks ? ' · ~' + eta(patrol.ticks) : ''), 'ward',
+      { path: 'expedition', forecast: t.start }, !!patrol.error) +
+      (patrol.error ? '<small>' + patrol.error + '</small>' : '')}
     </details></section>`
 }
 function relief(w: World, task: Mission | Part) {
+  if ('stage' in task) {
+    if (task.stage !== 'press' && task.stage !== 'supply') return ''
+    const crew = readyCrew(w)
+    const d = w.entities[task.crew[0]]
+    const label = d.rest !== undefined ? 'Operator resting' : 'Change operator'
+    if (!crew.length) return '<small>' + label + ' · No relief available</small>'
+    return '<details id="relief-' + task.site + '"><summary>' + label + '</summary>' +
+      '<small>Cargo stays with its carrier. Replacements leave their current work.</small>' +
+      crew.map((cover) => order('Send ' + cover.name + (cover.career === 'engineer' ? ' · Engineer' : ''),
+        'relieve', { actor: d.id, site: task.site, replacement: cover.id })).join('') + '</details>'
+  }
   const d = task.crew
     .map((id) => w.entities[id])
     .find((d) => d.dotType === 'worker' && (d.rest !== undefined || (d.energy ?? 6000) < 1200))
-  if (!d || ('stage' in task && task.stage === 'return')) return ''
+  if (!d) return ''
   const cover = readyCrew(w)[0]
   if (!cover) return '<small class="warn">No relief available. Free a rested worker.</small>'
   const text = cover.task?.target ? w.entities[cover.task.target]?.name : cover.status
@@ -177,6 +211,27 @@ function relief(w: World, task: Mission | Part) {
     order('Send ' + cover.name, 'relieve', { actor: d.id, site: task.site, replacement: cover.id })
   )
 }
+function guardianPreview(w: World, site: Entity) {
+  const estimate = crucibleForecast(w, site, readyCrew(w, true).slice(0, 4))
+  const rules = '<small>Guardian · 720 HP. All four take 20 damage every 8s before armor. Brace in the last 2s to reduce a pulse by 75% at the cost of 1s of attacks.</small>'
+  if (!estimate) return rules
+  const { seconds, pulses, minimumHP, exhausted, retreatAt } = estimate
+  const warning = exhausted ? 'Rest first · exhaustion forces retreat' :
+    minimumHP <= 0 ? 'Brace or train to survive' : 'Lowest remaining HP · ' + Math.ceil(minimumHP)
+  const risk = minimumHP <= 0 ? 'Retreat at ' + retreatAt + 's without bracing' : pulses + ' pulses'
+  return rules + `<small>${seconds}s of attacks needed · ${risk}</small>
+    <small class="${exhausted || minimumHP <= 0 ? 'warn' : 'good'}">${warning}</small>`
+}
+
+function guardianStatus(w: World, j: Mission) {
+  if (!crucibleFight(j)) return ''
+  if (j.legacyCrucible) return '<small>Classic guardian · strikes every 160 damage</small>'
+  const hp = j.crew.map(id => w.entities[id]).map(d => Math.ceil(d.hp ?? maxHealth(d)))
+  return `<small>Guardian · ${Math.ceil(j.duration - j.progress)} HP · Squad HP ${hp.join(' / ')}</small>
+    <strong class="${canBrace(j) ? 'warn' : ''}">${j.attackTicks ? 'Pulse in ' + eta(untilPulse(j)) : 'First pulse 8s after arrival'}${j.braced ? ' · Braced' : ''}</strong>
+    ${canBrace(j) ? order('Brace · 75% less damage', 'brace', { site: j.site }, false, 'primary') : ''}`
+}
+
 function mission(w: World, j: Mission) {
   const b = destination(w, j.site)
   const missing = need(b.inv, j.cost)
@@ -194,14 +249,17 @@ function mission(w: World, j: Mission) {
     !total(d.inv) &&
     !lacking &&
     d.rest === undefined
-  const seconds = oneTrip
-    ? walkingSeconds(w, d, source) + walkingSeconds(w, { ...d, x: source.x, y: source.y }, b)
-    : undefined
-  const etaText = seconds !== undefined ? ' · ~' + Math.ceil(seconds) + 's travel' : ''
+  const pickup = oneTrip && source ? walkingArrival(w, d, source) : undefined
+  const journey = pickup
+    ? pickup.ticks + walkingArrival(w, { ...d, x: pickup.x, y: pickup.y }, b, 55, pickup.ticks).ticks
+    : (!g || total(d.inv)) && d.rest === undefined ? walkingArrival(w, d, b).ticks : undefined
+  const etaText = journey ? ' · ~' + eta(journey) + ' travel' : ''
   return `<section class="work-card" id="running-${j.site}"><h4>${labels[j.site]} · ${names[j.kind]} ${j.deadline ? eta(j.deadline - w.tick) : ''}</h4>
-    ${j.lots ? '<small>' + j.lots + ' lots remaining · 15s each</small>' : ''}
+    ${j.supplier ? '<small>Deliver to secure ' + suppliers[j.supplier].name + ' · ' + suppliers[j.supplier].good + '</small>' : ''}
+    ${j.lots ? '<small>' + j.lots + ' lots remaining · ' + eta(j.duration) + ' each</small>' : ''}
     ${materials(j.cost, b.inv)}${j.duration ? '<progress value="' + j.progress + '" max="' + j.duration + '"></progress>' : ''}
     <small>${esc(d.status)}${etaText}</small>
+    ${guardianStatus(w, j)}
     ${lacking ? '<small class="warn">Short of unreserved ' + goods[lacking] + '. Check production or release a reserve.</small>' : ''}
     ${relief(w, j)}
     <div class="row">${j.crew.map((id) => focus(w.entities[id].name, id)).join('')}${source ? focus(source.name, source.id) : ''}${order('Recall', 'cancel', { site: j.site })}</div>
@@ -224,6 +282,23 @@ function first(w: World, a: GreatWork) {
     <section class="work-card"><h4>Sanctuary</h4><small>Seat two worshippers and ponder Revelation for a Faith School.</small>${nav('Temple', 'inspect', w.factions.p.temple)}</section>
     <section class="work-card"><h4>Academy</h4><small>Save 12 iron for a Science Hall. Pair two scientists to discover copper.</small>${nav('Science', 'research')}</section></div>`
 }
+function chooseDistrict(w: World, s: Site, current: Entity) {
+  const f = w.factions.p, home = w.entities[f.temple]
+  if (f.work!.sites[s].committed) return '<small>Location committed · ' + Math.round(dist(home, current)) + ' away</small>'
+  const choices = live(w).filter(e => e.seen && e.type === districts[s].type)
+    .sort((a, b) => dist(a, home) - dist(b, home))
+  const route = (b: Entity) => Math.round(dist(home, b)) + ' away' +
+    (b.beacon ? ' · secured' : b.type === 'ruin' ? ' · guardian' : '') +
+    (f.work?.tide?.site === s && !f.work.tide.warded ? ' · ' + f.work.tide.kind : '')
+  return '<details><summary>Location · ' + route(current) + '</summary>' +
+    '<small>Explore beyond the Temple for more sites. Starting restoration or an expedition locks this location.</small>' +
+    choices.map(b => {
+      const issue = siteChangeIssue(w, s, b)
+      return '<div class="row">' + focus(route(b), b.id) +
+        (b === current ? '<small>Selected</small>' : order('Choose site', 'site', {site: s, target: b.id}, !!issue) +
+          (issue ? '<small>' + issue + '</small>' : '')) + '</div>'
+    }).join('') + '</details>'
+}
 function district(w: World, s: Site) {
   const a = w.factions.p.work!,
     def = districts[s],
@@ -237,35 +312,57 @@ function district(w: World, s: Site) {
       : order(
           s === 'reliquary' ? 'Claim beacon' : s === 'exchange' ? 'Escort · 2 soldiers' : 'Secure · 4 soldiers',
           'found',
-          { site: s, path: 'expedition' },
+          { site: s, path: 'expedition', target: b.id },
           !!busy,
         )
   return `<section class="work-card district" style="--hue:${hues[s]}">
     <div class="between"><h4>${open ? icon('Check') : icon('CircleDot')} ${labels[s]}</h4>${focus('Locate', b.id)}</div>
     <small>${open ? def.component + (a.sites[s].cold ? ' · Reheat' : a.synced ? ' · ' + countParts(a, s) + ' installed' : '') : '90s · worker + seated scientist'}</small>
+    ${open ? '' : chooseDistrict(w, s, b)}
     ${materials(cost, b.inv)}
-    ${a.synced && !a.wonAt && !a.scouted && !a.jobs.some((j) => j.kind === 'scout') ? '<small>Expedition · 2 soldiers for 35s. Double return speed here on the next trip and ignore crosswinds.</small>' + order('Scout return route', 'scout', { site: s }, !!busy) : ''}
-    ${a.scouted === s && !a.wonAt ? '<small>Route charted · next return at double speed, safe from crosswinds.</small>' : ''}
-    ${!open && s === 'crucible' ? '<small>Guardian · 720 health. Strikes every 160 damage.</small>' : ''}
-    ${open ? order('Stage materials', 'stage', { site: s }, !!busy || !total(need(b.inv, cost))) : order('Restore', 'found', { site: s, path: 'peace' }, !!busy) + expedition}
+    ${scoutable(a, s) && !a.scouted && !a.jobs.some((j) => j.kind === 'scout') ? '<small>Expedition · 2 soldiers for 35s. Double return speed here on the next trip and ignore crosswinds.</small>' + order('Scout return route', 'scout', { site: s }, !!busy) : ''}
+    ${a.scouted === s && !a.wonAt ? '<small>Route charted · next return at double speed, safe from crosswinds.</small>' + order('Discard chart', 'discardChart', { site: s }) : ''}
+    ${!open && s === 'crucible' && !busy ? guardianPreview(w, b) : ''}
+    ${open ? order('Stage materials', 'stage', { site: s }, !!busy || !total(need(b.inv, cost))) : order('Restore', 'found', { site: s, path: 'peace', target: b.id }, !!busy) + expedition}
   </section>`
 }
+function supplierPanel(w: World, a: GreatWork) {
+  if (w.factions.p.age !== 2) return ''
+  if (!a.sites.exchange.open && !a.suppliers?.astral)
+    return '<small>Restore the Exchange to import Pure Ice and earn permanent crystal suppliers.</small>'
+  const busy = a.jobs.some((j) => j.site === 'exchange') || a.cycle?.parts.some((p) => p.site === 'exchange')
+  return `<h3>Suppliers · ${a.exchangeContracts ?? 0} Exchange contracts fulfilled</h3>
+    <small>Import Pure Ice through Bridge repairs. Deliver an agreement once to add a supplier’s contracts to the rotation.</small>
+    <div class="work-grid">${supplierIds.map((key) => {
+      const partner = suppliers[key]
+      const blocked = supplierBlocker(a, key)
+      const heading = '<h4>' + partner.name + ' · ' + goods[partner.good] + '</h4>'
+      if (a.suppliers?.[key]) return '<section class="work-card">' + heading + '<small>Supplying</small></section>'
+      const active = a.jobs.some((j) => j.supplier === key)
+      return `<section class="work-card">${heading}
+        <small>${blocked || (active ? 'Delivery underway' : busy ? 'Exchange occupied' : 'One courier · no deadline')}</small>
+        ${materials(partner.cost, destination(w, 'exchange').inv)}
+        ${order('Secure ' + partner.name, 'supplier', { supplier: key }, !!blocked || !!busy)}</section>`
+    }).join('')}</div>`
+}
+
 function contractsPanel(w: World, a: GreatWork) {
   if (a.jobs.some((j) => j.kind === 'contract')) return ''
-  return `<h3>External orders · ${a.completed} complete</h3><small>Choose one before offers change in ${eta(a.expires - w.tick)}. Free stock is pledged on acceptance. Take a shorter deadline to earn a star. On a miss, deliveries remain on site.</small>
+  return `<h3>External orders · ${a.completed} complete</h3><small>Choose one before offers change in ${eta(a.expires - w.tick)}. Free stock is pledged on acceptance. Take a shorter deadline to earn a star. Deliveries stay on site. A recall keeps the original deadline.</small>
     <div class="work-grid">${offers(w)
       .map((o, i) => {
-        const args = { index: i, ticket: a.offerIndex }
+        const args = { index: i, ticket: a.offerIndex, quote: o.quote }
         const service =
           o.service === 'repair'
-            ? '45s repair · prevent the next strained press. One charge maximum.'
+            ? o.serviceSeconds + 's repair · prevent the next strained press. One charge maximum.'
             : o.service === 'relay'
-              ? 'Three lots of the listed materials, each serviced for 15s.'
+              ? 'Three lots · 12 iron total · ' + o.serviceSeconds + 's per lot.'
               : o.service === 'reserve'
                 ? 'Keep 6 free iron at home during delivery.'
                 : ''
         return `<section class="work-card"><h4>${o.name}</h4>${service ? '<p>' + service + '</p>' : ''}<small>${labels[o.site]} · Receive ${priceTag(o.reward)}</small>${materials(o.cost, destination(w, o.site).inv)}
-        ${order('Send · ' + o.seconds + 's', 'contract', args)}${order('Vow · ' + o.seconds * 0.6 + 's', 'contract', { ...args, vow: true })}</section>`
+        ${order('Send · ' + eta(o.deadline - w.tick), 'contract', args, o.deadline <= w.tick)}
+        ${order('Vow · ' + eta(o.vowDeadline - w.tick), 'contract', { ...args, vow: true }, o.vowDeadline <= w.tick)}</section>`
       })
       .join(
         '',
@@ -276,29 +373,59 @@ function partCard(w: World, p: Part) {
     c = a.cycle!,
     s = p.site
   const d = w.entities[p.crew[0]]
-  const home = w.entities[w.factions.p.temple]
-  const seconds =
-    d && d.rest === undefined && (p.stage === 'press' || p.stage === 'return')
-      ? (p.stage === 'press' ? (p.duration - p.progress) / (d.career === 'engineer' ? 25 : 20) : 0) +
-        walkingSeconds(w, d, home) * (55 / returnSpeed(a, s))
-      : undefined
+  const forecast = d && d.rest === undefined ? pressForecast(w, d, s, p) : undefined
+  const primary = c.parts.filter((part) => part.stage === 'assembly').sort((x, y) => y.progress - x.progress)[0]
   const remaining =
-    p.stage === 'press' ? eta(p.duration - p.progress) : p.stage === 'assembly' ? eta(600 - p.progress) : ''
+    p.stage === 'press' && forecast ? eta(forecast.pressing) :
+      p.stage === 'assembly' ? eta((600 - p.progress) / (primary === p ? assemblyRate(w) : 1)) : ''
   return `<section class="work-card"><h4>${districts[s].component}</h4>
     <small>${labels[s]} · ${p.stage} ${remaining}</small>
     ${relief(w, p)}
     ${returnSpeed(a, s) < 55 && p.stage !== 'assembly' && p.stage !== 'installed' ? '<small class="warn">Crosswind · slower return</small>' : ''}
     ${d ? focus(d.name, d.id) + '<small>' + esc(d.status) + '</small>' : ''}
-    ${seconds === undefined ? '' : '<small>Estimated arrival · ' + Math.ceil((w.tick - c.start) / 20 + seconds) + 's into cycle</small>'}
+    ${!forecast || forecast.shortage ? '' : '<small>Estimated arrival · ' + eta(w.tick - c.start + forecast.arrival) +
+      ' into cycle' + (forecast.resting ? ' · includes rest' : '') + '</small>'}
+    ${p.swift && c.intervention !== s && a.scouted !== s && p.stage === 'return' ? '<small>Rested courier · +50% speed</small>' : ''}
+    ${a.doctrine === 'forge' && p.stage === 'press' && (destination(w, s).inv.Ice ?? 0) >= 2 ? '<small>Spare Ice · +20% press speed</small>' : ''}
     ${p.stage === 'supply' ? materials(p.cost, destination(w, s).inv) : ''}
     ${p.stage === 'assembly' || p.stage === 'press' ? '<progress value="' + p.progress + '" max="' + (p.stage === 'press' ? p.duration : 600) + '"></progress>' : ''}
-    ${!c.intervention && a.doctrine && p.stage !== 'installed' ? order(doctrines[a.doctrine][0], 'intervene', { site: s }) : ''}</section>`
+    ${a.doctrine && interventionAllowed(a, p) ? order(doctrines[a.doctrine][0], 'intervene', { site: s, cycle: a.cycleIndex }) : ''}</section>`
 }
-function cyclePanel(w: World, a: GreatWork) {
+function crewControls(w: World, a: GreatWork, pair: Site[], choices: View['castPicks']) {
+  const batch = pair.join('-')
+  const crew = choices?.batch === batch && choices.cycle === a.cycleIndex ? choices.workers : {}
+  const free = readyCrew(w)
+  const plan = castCrew(w, pair, crew)
+  const controls = pair.map((site, i) => {
+    const projection = plan?.workers[i]
+    const pick = crew[site]
+    const auto = !pick && projection ? 'Auto · ' + esc(projection.dot.name) : 'Auto'
+    const missing = pick && !free.some((d) => d.id === pick)
+    const options = free.map((d) => {
+      const role = d.career ? ' · ' + careers[d.career].name : ''
+      const energy = d.infinite ? '∞' : eta(d.energy ?? maxEnergy(d, w))
+      return `<option value="${esc(d.id)}" ${d.id === pick ? 'selected' : ''}>${esc(d.name)}${role} · ${energy}</option>`
+    }).join('')
+    const info = !projection ? '' : projection.shortage ? 'Waiting for supplies' :
+      'Return ~' + eta(projection.arrival) + (projection.resting ? ' · rest expected' : '') +
+      (projection.dot.career === 'engineer' ? ' · Engineer' : '') +
+      (projection.speed === 82.5 ? ' · rested' : '')
+    return `<label class="operator">${labels[site]} operator
+      <select ${attr('pressOperator', { site, batch, cycle: a.cycleIndex })}>
+      <option value="">${auto}</option>${missing ? '<option selected disabled>Worker unavailable</option>' : ''}${options}
+      </select><small>${info}</small></label>`
+  }).join('')
+  const summary = !plan ? '<small class="warn">Choose a different free worker for each press.</small>' :
+    plan.workers.some((p) => p.shortage) ? '' :
+      '<small class="' + (plan.finish > 2400 ? 'warn' : '') + '">Estimated finish · ' +
+        eta(plan.finish) + ' assuming no crosswind</small>'
+  return { html: controls + summary, crew, disabled: !plan }
+}
+function cyclePanel(w: World, a: GreatWork, choices: View['castPicks']) {
   if (a.wonAt || openSites(a) < 3) return ''
   const c = a.cycle
   if (a.synced && !a.doctrine)
-    return `<h3>Choose one permanent doctrine</h3><p>Each offers one intervention per cycle. The other two will close for this world.</p><div class="work-grid">${Object.entries(
+    return `<h3>Choose one permanent doctrine</h3><p>Each gives an ongoing advantage and one intervention per cycle. The other two will close for this world.</p><div class="work-grid">${Object.entries(
       doctrines,
     )
       .map(
@@ -313,8 +440,8 @@ function cyclePanel(w: World, a: GreatWork) {
   const slow = c?.strain ?? strain(a)
   const title = a.synced ? 'The eight returning stars' : 'Synchronization test'
   const intro = `<h3>${title} ${c ? ' · ' + eta(c.start + 2400 - w.tick) : ''}</h3>
-    <p>${a.synced ? 'Install eight parts, at least two of each kind.' : 'Return both test pieces in one cycle to enter Convergence.'} Stage supplies first. Each press needs one free worker. The Temple installs one part every 30s.</p>
-    <small>${!c && a.pressPass ? 'Beacon ready · skip the next strained press.' : labels[slow] + ' runs at 55s, others at 40s.'} ${(c?.parts.length ?? castingOptions(a)[0]?.length) === 1 ? 'One remaining press. Return by 90s.' : 'Aim to return by 60s and 90s.'} At 60s one unfinished delivery faces a crosswind. Reheat a late part for 1 Ice.</small>
+    <p>${a.synced ? 'Install eight parts, at least two of each kind.' : 'Both test pieces must pass together. On failure, reheat each paid test piece for 1 Ice.'} Stage supplies first. Each press needs one free worker. Primary assembly takes ${eta(600 / assemblyRate(w))}.</p>
+    <small>${!c && a.pressPass ? 'Beacon ready · skip the next strained press.' : labels[slow] + ' runs at 55s, others at 40s before bonuses.'} At 60s one unfinished delivery faces a crosswind. ${a.synced ? 'Reheat a late part for 1 Ice.' : ''}</small>
     ${a.doctrine ? '<small>' + doctrines[a.doctrine][0] + ' · ' + doctrines[a.doctrine][1] + '</small>' : ''}`
   if (c) return intro + '<div class="work-grid">' + c.parts.map((p) => partCard(w, p)).join('') + '</div>'
   return (
@@ -322,7 +449,9 @@ function cyclePanel(w: World, a: GreatWork) {
     `<div class="work-grid">${castingOptions(a)
       .map((pair) => {
         const ready = pair.filter((s) => !total(need(destination(w, s).inv, forecastCost(w, s)))).length
-        const busy = a.jobs.some((j) => pair.includes(j.site))
+        const controls = crewControls(w, a, pair, choices)
+        const busy = controls.disabled || a.jobs.some((j) => pair.includes(j.site))
+        const args = { sites: pair, crew: controls.crew }
         return (
           '<section class="work-card"><h4>' +
           pair.map((s) => labels[s]).join(' + ') +
@@ -331,15 +460,16 @@ function cyclePanel(w: World, a: GreatWork) {
           '/' +
           pair.length +
           ' supplied · 120s</small>' +
-          order('Start cycle', 'cycle', { sites: pair }, busy, 'primary') +
-          order('Vow · no divine aid', 'cycle', { sites: pair, vow: true }, busy) +
+          controls.html +
+          order('Start cycle', 'cycle', args, busy, 'primary') +
+          order('Vow · no divine aid', 'cycle', { ...args, vow: true }, busy) +
           '</section>'
         )
       })
       .join('')}</div>`
   )
 }
-export function workPanel(w: World, overlay: boolean) {
+export function workPanel(w: World, overlay: boolean, choices?: View['castPicks']) {
   const a = w.factions.p.work!
   const subtitle = a.wonAt
     ? 'Completed in ' + time(a.wonAt) + ' · ' + a.cycleIndex + ' cycles'
@@ -360,11 +490,11 @@ export function workPanel(w: World, overlay: boolean) {
     ${
       !a.blueprint
         ? first(w, a)
-        : cyclePanel(w, a) +
+        : cyclePanel(w, a, choices) +
           (w.factions.p.age === 2
             ? '<h3>Districts</h3><div class="work-grid">' + sites.map((s) => district(w, s)).join('') + '</div>'
             : '<p>Complete three trials and the Rite to establish districts in Awakening.</p>') +
-          contractsPanel(w, a)
+          contractsPanel(w, a) + supplierPanel(w, a)
     }
     <div class="row">${btn('Save checkpoint', 'checkpoint')}${nav('Saved Worlds', 'saves')}<small>Retry a checkpoint in a separate world.</small></div>`
   )

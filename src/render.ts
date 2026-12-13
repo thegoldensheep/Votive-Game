@@ -1,3 +1,4 @@
+import { outpostRange } from './frontier'
 import {
   c,
   W,
@@ -32,7 +33,7 @@ import { Entity, Good, Raw, Point, World, dist, live } from './model'
 import type { Session } from './display'
 import { buildings, spawnIron, divineWork, colors, serviceRadius, processors, schools, numerals } from './data'
 import { placement, plannedSites, siteTime } from './economy'
-import { canCast, consecrationRadius, spellRadius } from './divine'
+import { canCast, canConsecrate, consecrationRadius, spellRadius } from './divine'
 import { spellParams } from './divineUI'
 import { conversionTicks } from './energy'
 import { trainingFraction } from './education'
@@ -809,11 +810,7 @@ function renderMap(s: Session, t: number, alpha: number) {
         arc(x, y, radius, col + 'cc', 1.5)
         fill(x, y, radius, col + '14')
         star(x, y, 10, col)
-        if (
-          id === 'revelation' &&
-          dist(aim.pos, home) <= serviceRadius &&
-          live(w, 'p').filter((d) => d.dotType === 'faith' && d.post === home.id && d.seated).length >= 2
-        ) {
+        if (id === 'revelation' && canConsecrate(w, aim.pos)) {
           arc(x, y, consecrationRadius * z, col, 1)
           label(x, y + consecrationRadius * z + 16, 'FAITH SCHOOL SITE', col)
         }
@@ -823,7 +820,12 @@ function renderMap(s: Session, t: number, alpha: number) {
       if (actor) dashed(at(w.entities[actor.post ?? ''] ?? actor), { x, y }, f.color)
       outline(x, y, 12, gold)
     } else if (buildings[type] && !aim.placed) {
-      const invalid = placement(w, type, aim.pos, planned)
+      const invalid = placement(w, type, { ...aim.pos, ...aim.params }, planned)
+      const beacon = aim.params.beacon && w.entities[aim.params.beacon]
+      if (beacon) {
+        const position = at(beacon)
+        arc(position.x, position.y, outpostRange * z, f.color)
+      }
       structure(x, y, buildings[type].r * z, type, invalid ? danger : f.color, false)
     }
     if (aim.finger) line(x, y, aim.finger.x, aim.finger.y, ivory)

@@ -1,108 +1,22 @@
-import { manaCap, prayerDiscounts } from './faith'
+import { activePrayer, manaCap, prayerDiscounts } from './faith'
 import { goods, serviceRadius } from './data'
 import { cmdEncounter, damageGuardian, engaged, wounded, tickEncounters } from './encounters'
 import { heal } from './battle'
 import { gateUpkeep, interference } from './gates'
 import { birthReserve } from './spawning'
-import { dist, live, log, type Faction, type Good, type Point, type World } from './model'
+import { dist, live, log, type Faction, type Point, type World } from './model'
+import { spells } from './spells'
 import { isPlant, operational, spendStock, stored } from './production'
 import { reveal } from './regions'
 
 export { travelUnit } from './gates'
-
-interface Spell {
-  name: string
-  description: string
-  aim: 'point' | 'gate' | 'plant' | 'deposit' | 'guardian' | 'soldier'
-  mana: number
-  cooldown: number
-  crystal?: Good
-  count?: number
-}
+export { spells } from './spells'
 
 export const consecrationRadius = 50
-export const spellRadius: Record<string, number> = { revelation: 240, fleetfoot: 130, circle: 100 }
-export const spells: Record<string, Spell> = {
-  revelation: {
-    name: 'Revelation',
-    aim: 'point',
-    mana: 20,
-    cooldown: 45,
-    description:
-      'Reveal a 240-radius area within 680 of God. With two dots praying, aim at open ground inside temple range to mark a Faith School site.',
-  },
-  gate: {
-    name: 'One-Way Gate',
-    aim: 'gate',
-    mana: 60,
-    cooldown: 90,
-    description:
-      'Link two known places at least 50 apart. Dots take the shortcut when faster. Each pair drains 1 mana/s and sleeps when empty.',
-  },
-  fleetfoot: {
-    name: 'Fleetfoot',
-    aim: 'point',
-    mana: 25,
-    crystal: 'Lime',
-    count: 1,
-    cooldown: 60,
-    description: 'Nearby dots move 40% faster for 30 seconds.',
-  },
-  haste: {
-    name: 'Forge Haste',
-    aim: 'plant',
-    mana: 35,
-    crystal: 'Orange',
-    count: 1,
-    cooldown: 90,
-    description: 'Double one processor’s speed for 30 seconds.',
-  },
-  renewal: {
-    name: 'Earth’s Renewal',
-    aim: 'deposit',
-    mana: 45,
-    crystal: 'Orange',
-    count: 2,
-    cooldown: 180,
-    description: 'Restore up to a quarter of a deposit’s capacity.',
-  },
-  bolt: {
-    name: 'Divine Bolt',
-    aim: 'guardian',
-    mana: 20,
-    crystal: 'Purple',
-    count: 1,
-    cooldown: 8,
-    description: 'Deal 35 damage to a guardian engaged by your soldiers.',
-  },
-  burst: {
-    name: 'Radiant Burst',
-    aim: 'guardian',
-    mana: 45,
-    crystal: 'Purple',
-    count: 3,
-    cooldown: 30,
-    description: 'Deal 90 damage to a guardian engaged by your soldiers.',
-  },
-  mend: {
-    name: 'Mending Light',
-    aim: 'soldier',
-    mana: 20,
-    crystal: 'Lime',
-    count: 1,
-    cooldown: 12,
-    description: 'Restore 40 health to one military dot.',
-  },
-  circle: {
-    name: 'Circle of Renewal',
-    aim: 'point',
-    mana: 40,
-    crystal: 'Lime',
-    count: 2,
-    cooldown: 45,
-    description: 'Restore 25 health to all nearby military dots.',
-  },
+export function canConsecrate(w: World, point: Point) {
+  return dist(w.entities[w.factions.p.temple], point) <= serviceRadius && activePrayer(w).length >= 2
 }
+export const spellRadius: Record<string, number> = { revelation: 240, fleetfoot: 130, circle: 100 }
 
 const validPoint = (p: any): p is Point =>
   Number.isFinite(p?.x) && Number.isFinite(p?.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
@@ -216,10 +130,7 @@ function cast(w: World, f: Faction, p: Record<string, any>) {
   switch (id) {
     case 'revelation':
       reveal(w, point, spellRadius.revelation)
-      if (
-        dist(w.entities[f.temple], point) <= serviceRadius &&
-        live(w, 'p').filter((d) => d.dotType === 'faith' && d.seated && d.post === f.temple).length >= 2
-      ) {
+      if (canConsecrate(w, point)) {
         f.consecration = point
         message += ' · Faith School site consecrated'
       }

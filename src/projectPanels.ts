@@ -6,9 +6,9 @@ import { goods, numerals as ranks } from './data'
 import {
   accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject, switchedQueue,
 } from './projectQueue'
-import { faithCourses } from './faith'
+import { activePrayer, faithCourses } from './faith'
 import { dotName, fieldCourses, fieldNames, fieldUnlock } from './military'
-import { autoProjectBlocker, canSplit, projects, teamPreview, type Project } from './progression'
+import { autoProjectBlocker, canSplit, crystalBudget, projects, teamPreview, type Project } from './progression'
 import { action, attr, btn, esc, go, icon, type Icon } from './ui'
 import { details, dotDetails, meter, roster } from './inspectorParts'
 import { queueControl, researchOutput } from './trainingPanels'
@@ -94,9 +94,11 @@ function automation(w: World, post: Entity | undefined, list: Project[]) {
         ? 'Available Ascension research takes priority over more electives. '
         : 'The first elective matches the current team. '
       : ''
-    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting a project'} in ${seconds}s. ${priority}Free and paid-up projects come first. Otherwise, staff spend stored crystals on the cheapest project they can afford.</small>`
+    status = `<small>${blocker ? esc(blocker) + ' Checking again' : 'Auto-starting a project'} in ${seconds}s. ${priority}Free and paid-up projects come first. Otherwise, staff spend unreserved crystals on the cheapest project they can afford.</small>`
   }
-  return `${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
+  const savings = [...crystalBudget(w)].map(([good, entry]) =>
+    `<small>${esc(goods[good])}s · ${entry.held}/${entry.required} reserved for queued projects · ${entry.free} spendable by idle staff</small>`).join('')
+  return `${savings}${status}<div class="row">${action(paused ? 'Play' : 'Pause', label, 'projectAuto', { target: post.id, enabled: paused })}</div>`
 }
 
 type Lane = ReturnType<typeof laneFor>
@@ -111,7 +113,7 @@ function warning(text: string) {
 function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
   if (!post) return warning('Research blocked · Build a Science Hall')
   if (post.autoPaused) return ''
-  const staff = roster(w).filter((dot) => dot.post === post.id)
+  const staff = post.type === 'temple' ? activePrayer(w) : roster(w).filter((dot) => dot.post === post.id)
   const prayer = post.type === 'temple'
   const lanes = [laneFor(w, post)]
   if (!prayer) lanes.push(laneFor(w, post, undefined, true), ...staff.filter((d) => !d.assignment).map((d) => laneFor(w, post, d)))
@@ -140,7 +142,7 @@ function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
 }
 
 function projectQueue(w: World, lane: Lane, list: Project[]) {
-  const staff = roster(w).filter((dot) => dot.post === lane.post.id)
+  const staff = lane.post.type === 'temple' ? activePrayer(w) : roster(w).filter((dot) => dot.post === lane.post.id)
   const rows = lane.queue.map((item, index) => {
     const { id, tier } = item
     const edit = (label: string, edit: string) =>

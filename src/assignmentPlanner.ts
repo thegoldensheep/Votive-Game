@@ -2,7 +2,7 @@ import { activeSite, needs, ready, siteLevel } from './construction'
 import { goods } from './data'
 import { walkingSeconds } from './gates'
 import { dist, live, type AssignmentAction, type DotAssignment, type Entity, type Good, type Task, type World } from './model'
-import { available, contents, isPlant, operational, outputLimit, recipe, room, total } from './production'
+import { haulable, contents, isPlant, operational, outputLimit, recipe, room, total } from './production'
 
 type WorkerAction = Extract<AssignmentAction, { kind: 'mine' | 'deliver' | 'haul' | 'build' }>
 type Delivery = Extract<WorkerAction, { kind: 'deliver' | 'haul' }>
@@ -154,14 +154,16 @@ export function planAssignment(
     // source. The same task owns both legs until the chosen delivery succeeds.
     const source = w.entities[a.source]
     if (!free || d.inv[g] || (!a.site && backedUp(b))) return
-    if (!available(source, g) || claims.booked(source, g)) {
+    if (!haulable(source, g) || claims.booked(source, g)) {
       waiting ||= 'Waiting for ' + goods[g] + ' from ' + source.name
       return
     }
     const clearing = isPlant(source) && recipe(source).output === g
     const rank = clearing && backedUp(source) ? 0 : clearing ? Math.min(priority, 3) : priority
     task.source = source.id
-    offer(index, task, rank, walkingSeconds(w, d, source) + walkingSeconds(w, source, b))
+    const pickup = walkingSeconds(w, d, source)
+    offer(index, task, rank, pickup +
+      walkingSeconds(w, { ...d, x: source.x, y: source.y }, b, 55, 0, w.tick + pickup * 20))
   })
   if (best) {
     area.activeActionId = area.actions[best.index].id

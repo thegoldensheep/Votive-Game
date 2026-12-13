@@ -1,19 +1,55 @@
+import { supplied } from './frontier'
 import { buildings } from './data'
 import { travelUnit } from './gates'
 import { bonus, cycleDue, spendAP } from './growth'
 import { maxHealth } from './military'
-import { dist, live, type Entity, type World } from './model'
+import { dist, live, type Entity, type Point, type World } from './model'
 
 export const conversionTicks = 15 * 20
 export const energySeconds = [300, 450, 600]
 export const sleepSeconds = [60, 45, 30]
-export const maxEnergy = (d: Entity) => Math.round(
-  (d.restPath === 'endurance' ? 900 : energySeconds[d.energyRank ?? 0]) * 20 * bonus(d, 'energy'))
-export const sleepTicks = (d: Entity, w?: World) => Math.round(
+function blessing(d: Entity, w: World | undefined, id: string) {
+  return d.dotType === 'faith' ? w?.factions.p.levels[id] ?? 0 : 0
+}
+export const maxEnergy = (d: Entity, w?: World) => Math.round(
+  (d.restPath === 'endurance' ? 900 : energySeconds[d.energyRank ?? 0]) * 20 * bonus(d, 'energy') *
+  (1 + 0.05 * blessing(d, w, 'faithEnergy')))
+// Allocate coverage at rest start. Residents already sleeping finish the time
+// they were quoted, even if their home changes or a service goes offline.
+export const restRange = 150
+export const restSlots = 12
+export const isRestStop = (w: World, b: Entity) => b.built && b.fit === 'waystation' && supplied(w, b)
+
+export function restCoverage(w: World) {
+  const own = live(w, 'p')
+  const dots = own.filter(d => d.kind === 'dot').sort((a, b) => a.born - b.born)
+  const covered = new Set(dots.slice(0, buildings.temple.beds).map(d => d.id))
+  const facilities = own.filter(b => (b.built && b.fit === 'retreat') || isRestStop(w, b))
+  const pairs = facilities.flatMap(b => dots.filter(d => !d.infinite && !covered.has(d.id))
+    .map(d => ({ b, d, distance: dist(b, w.entities[d.home]) })).filter(p => p.distance <= restRange))
+  pairs.sort((a, b) => a.distance - b.distance || a.d.id.localeCompare(b.d.id) || a.b.id.localeCompare(b.b.id))
+  const loads = new Map<string, number>()
+  for (const { b, d } of pairs) {
+    const used = loads.get(b.id) ?? 0
+    if (covered.has(d.id) || used >= restSlots) continue
+    covered.add(d.id)
+    loads.set(b.id, used + 1)
+  }
+  return { covered, loads, facilities }
+}
+
+export function spareService(w: World, point: Point) {
+  const { facilities, loads } = restCoverage(w)
+  return facilities.reduce((n, b) => n + (dist(b, point) <= restRange ? restSlots - (loads.get(b.id) ?? 0) : 0), 0)
+}
+
+export const sleepTicks = (d: Entity, w?: World, delayed = w && !restCoverage(w).covered.has(d.id)) => Math.round(
   (d.restPath === 'restoration' ? 15 : sleepSeconds[d.sleepRank ?? 0]) *
-  (w?.entities[d.home]?.fit === 'retreat' ? 10 : 20) * bonus(d, 'sleep'))
+  (w?.entities[d.home]?.fit === 'retreat' ? 10 : 20) * bonus(d, 'sleep') *
+  (1 - 0.05 * blessing(d, w, 'faithSleep')) *
+  (delayed ? 1.25 : 1))
 export const unavailable = (d: Entity) => d.rest !== undefined || !!d.conversion || !!d.mission
-export const energyFraction = (d: Entity) => d.infinite ? 1 : (d.energy ?? maxEnergy(d)) / maxEnergy(d)
+export const energyFraction = (d: Entity, w?: World) => d.infinite ? 1 : (d.energy ?? maxEnergy(d, w)) / maxEnergy(d, w)
 
 function residences(own: Entity[]) {
   return own
@@ -60,6 +96,12 @@ function grow(d: Entity) {
   if (d.hp !== undefined) d.hp += maxHealth(d) - hp
 }
 
+export function restDestination(w: World, dot: Entity, from: Point = dot,
+    stops = live(w, 'p').filter(e => isRestStop(w, e))) {
+  return stops.reduce((near, e) =>
+    dist(e, from) - e.r < dist(near, from) - near.r ? e : near, w.entities[dot.home])
+}
+
 export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => void) {
   const own = live(w, 'p')
   let stops: Entity[] | undefined
@@ -70,9 +112,10 @@ export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => vo
       continue
     }
     if (d.rest === -1) {
-      stops ??= own.filter((e) => e.built && e.fit === 'waystation')
-      const home = stops.reduce((near, e) => dist(e, d) - e.r < dist(near, d) - near.r ? e : near, w.entities[d.home])
-      if (travelUnit(w, d, home, 55, home.r + d.r)) {
+      stops ??= own.filter((e) => isRestStop(w, e))
+      const home = restDestination(w, d, d, stops)
+      const speed = 55 * (1 + 0.1 * blessing(d, w, 'faithInfinite'))
+      if (travelUnit(w, d, home, speed, home.r + d.r)) {
         d.rest = sleepTicks(d, w)
         d.status = 'Sleeping'
       }
@@ -80,13 +123,13 @@ export function tickEnergy(w: World, leaveEncounter: (w: World, d: Entity) => vo
       if (--d.rest > 0) continue
       delete d.rest
       grow(d)
-      d.energy = maxEnergy(d)
+      d.energy = maxEnergy(d, w)
       if (d.returningHome) d.status = 'Returning to recover'
       else if (d.patrol) d.status = 'Patrolling'
       else if (d.post) d.status = 'Returning to post'
       else d.status = d.task?.kind === 'hold' ? 'Holding position' : 'Rested'
     } else if (active.delete(d)) {
-      d.energy = (d.energy ?? maxEnergy(d)) - 1
+      d.energy = (d.energy ?? maxEnergy(d, w)) - 1
       if (d.energy > 0) continue
       if (d.inBattle) leaveEncounter(w, d)
       d.seated = false

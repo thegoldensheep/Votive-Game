@@ -1,3 +1,4 @@
+import { outpostQuote } from './frontier'
 import { science } from './curriculum'
 import { buildings, numerals, schools, upgradeCost, upgradeTime } from './data'
 import { live, type Cost, type Entity, type Good, type UpgradeOrder, type World } from './model'
@@ -232,9 +233,10 @@ export function finishUpgrade(b: Entity) {
 export const activeSite = (b: Entity) =>
   b.kind === 'building' && b.owner === 'p' && !b.dead && (!b.built || b.upgrading)
 
-export const siteCost = (b: Entity): Cost => (b.upgrade ? upgradeQuote(b, b.upgrade).cost : buildings[b.type].cost)
-export const siteLevel = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).level : buildings[b.type].level)
-export const siteTime = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).time : buildings[b.type].time)
+const constructionQuote = (b: Entity) => b.frontier ? outpostQuote : buildings[b.type]
+export const siteCost = (b: Entity): Cost => (b.upgrade ? upgradeQuote(b, b.upgrade).cost : constructionQuote(b).cost)
+export const siteLevel = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).level : constructionQuote(b).level)
+export const siteTime = (b: Entity) => (b.upgrade ? upgradeQuote(b, b.upgrade).time : constructionQuote(b).time)
 export const siteStock = (b: Entity) => (b.upgrading ? b.materials! : b.inv)
 export const needs = (b: Entity, g: Good) => Math.max(0, (siteCost(b)[g] ?? 0) - (siteStock(b)[g] ?? 0))
 export const ready = (b: Entity) => contents(siteCost(b)).every((g) => !needs(b, g))

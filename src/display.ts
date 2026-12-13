@@ -5,6 +5,7 @@ import { assignmentPanel, type AssignmentEditor } from './assignmentUI'
 import { dotName } from './military'
 import { eventGroups } from './notices'
 import { unitCounts, unitRoster, unitStatus } from './units'
+import { spareService } from './energy'
 import { energyMeter } from './inspectorParts'
 import { output } from './trainingPanels'
 import { agePanel, goalsButton } from './ages'
@@ -21,7 +22,7 @@ import { recipe, stored } from './production'
 import { availableWorker, canRekindle, placement, plannedSites, capacity } from './economy'
 import { manaCap } from './faith'
 import { manaFlow, projects } from './progression'
-import { faithCandidate } from './faithPrompt'
+import { faithCandidate, prayerNeed } from './faithPrompt'
 import {
   inspect,
   inspectorTitles,
@@ -139,6 +140,7 @@ export interface View {
   expanded?: boolean
   picks?: string[]
   party?: string[]
+  castPicks?: { cycle: number; batch: string; workers: import('./dispatch').CrewPicks }
   formation?: Formation
   candidate?: string
   blueprint?: string
@@ -157,7 +159,7 @@ export interface Session {
   speed: number
   assignment?: AssignmentEditor
   aim?: {
-    params: { type: string; redirect?: number; spell?: string; actor?: string; multiple?: boolean }
+    params: { type: string; redirect?: number; spell?: string; actor?: string; multiple?: boolean; beacon?: string; fit?: 'waystation' | 'depot' }
     pos: Point
     placed?: boolean
     from?: Point
@@ -170,7 +172,7 @@ const guide = `<h3>Age I · First Light</h3>
 <p>You start with an <strong>Iron Processor</strong> blueprint near the temple. God automatically surveys the iron deposit, mines eight ore, builds the processor and returns to mining to supply it.</p>
 <p>The starting processor includes Processing speed I and Extraction efficiency I. It turns three ore into one ingot every six seconds. <strong>Auto-spawn</strong> starts on. Your first dot costs two iron ingots and eight mana. Workers mine surveyed deposits, supply plants and deliver finished goods.</p>
 <h3>Build a community</h3>
-<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If you run out of mana without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
+<p>Assign a worker to prayer at the temple. This permanent change turns a circle into a triangle. Worshippers restore mana while they ponder blessings together. If low mana blocks work or auto-spawn without a worshipper, you’ll get a one-time offer to assign an available dot.</p>
 <p>Build houses to add beds and storehouses to expand beyond the temple’s 40 units. Dedicating a storehouse to a single item permanently raises its capacity by 50%. Research Storehouse capacity at an Industrial Science Hall, then upgrade each building to hold up to 480 items or 720 when dedicated. Ore and ingots are separate items.</p>
 <p>Each completed Science Hall allows one Scientist University. Every two workers allow one Worker Training School. Plans count immediately. Existing schools stay if your limit drops.</p>
 <p>Choose <strong>Delete Building</strong> to cancel a site or remove a building. Make room for its stock and unused supplies first. Spent materials are lost. Displaced dots get the next matching beds, jobs and classrooms. Residents can sleep at the Temple while waiting.</p>
@@ -182,18 +184,22 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Select objects inside the circle to add up to ten actions. For an iron route, select a surveyed iron deposit, add mining, choose a processor for the ore, then add a delivery from that processor to a storehouse. The dot chooses which job to do next. If nothing is ready, it waits and keeps its cargo.</p>
 <p>Specialists work at one compatible post. Station orders still apply to the whole unit. Assigned dots skip school and keep their class progress. Choose <strong>Edit</strong> to change their duties or <strong>Clear</strong> to restore normal work and school eligibility. Converting a worker deletes its assignment.</p>
 <h3>Work and rest</h3>
-<p>New specialists train for 15 seconds at their posts. Each school level takes 15 seconds and other classes take 7.5 seconds before discounts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
+<p>New specialists train for 15 seconds at their posts. Each school level takes 15 seconds and other classes take 7.5 seconds before discounts. After five minutes of activity, dots return home or to a nearby Waystation. The first six sleep for one minute. Later arrivals need a Retreat or supplied Waystation within 150 units of home to avoid 25% longer sleep. Each facility serves twelve residents. Training and sleep use no energy.</p>
 <p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks and select an advanced rest specialization.</p>
 <h3>Scientist University</h3>
 <p>After Copper extraction, research University charter. Open <strong>Research → Scientist University</strong> at a standard or Industrial Science Hall. Research each elective once, then train each scientist at the University. Level I scientists can learn all four and use them at any hall.</p>
 <p>Choose <strong>Together</strong> to focus on Main. Peer Review adds 40% when both study the same project. Choose <strong>Split</strong> and pick a Junior project for Cross-Discipline’s 50% bonus on different studies. Individual orders come first. Independent Study adds 35% when a scientist works alone.</p>
 <p>Lab Notes saves 10% of a graduate’s work when a study finishes, up to 30 points for their next project. Install Lecture Halls for more seats and Accelerated Instruction for shorter classes at each University.</p>
 <h3>Temple teachings</h3>
-<p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Ponder each teaching, then enroll individual faith dots to learn it.</p>
+<p>Ponder Divine Reservoir to store more mana. After Revelation, ponder Sacred Halls and Sacred Instruction to expand every Faith School and speed up classes. Energy and sleep classes are available directly. Temple rest blessings benefit every Faith dot.</p>
 <p>Queue up to three upgrades behind each active installation, Temple teaching, Main, Junior or individual research project. Queue higher tiers in order. A blocked item holds its place until the requirements shown in the panel are met. Paid projects spend stored crystals once per tier when they start.</p>
-<p>After 15 game seconds without work, staff choose a project. In Age I, halls with University charter favor a first class that suits their team and then available Ascension research. Otherwise, staff choose the cheapest eligible free or previously paid project. If none qualifies, they spend available crystals from the Temple and Storehouses on the cheapest project they can afford. This includes temporary work while your choice is stalled. Set a Keep amount to protect crystals or pause projects at the hall or Temple.</p>
+<p>After 15 game seconds without work, staff choose a project. In Age I, halls with University charter favor a first class that suits their team and then available Ascension research. Otherwise, staff choose the cheapest eligible free or previously paid project. If none qualifies, they spend available crystals from the Temple and Storehouses on the cheapest project they can afford. This includes temporary work while your choice is stalled. Automation keeps partial fees for eligible queued projects. You can also set a Keep amount or pause projects at the hall or Temple.</p>
 <h3>The Great Work</h3>
 <p>At three dots, choose between offering four iron and sending two workers to survey the ruin. Follow the orbit symbol or open Menu → The Great Work. Complete three of four trials, ponder the Rite and offer 20 iron and 10 copper to ascend. Every gift is permanent.</p>
+<p>Three useful deliveries on each of two supply lines within 120 seconds earn the logistics trial. Choose different destinations at least 120 units from their sources. Complete this with the training and delivery trials to ascend without Industry.</p>
+<p>Contracts rotate every three minutes or on fulfillment. Recall keeps the deadline. Restore the Exchange for Ice, then fulfill contracts and deliver commitments for Orange and Lime. Open the Reliquary and secure both suppliers to trade for Purple.</p>
+<p>Survey for richer deposits outside the starting area. Choose a discovered district location before restoring it. A secured beacon can host a Waystation or Depot. Deliver one iron every two minutes to maintain its benefit.</p>
+<p>A ward before a Black Tide protects for its full duration. A late ward buys 15 seconds. Check the estimated finish before committing a patrol or launching a cast. Select a worker for each press, or let the recommended crew operate it.</p>
 <p>In Awakening connect the three landmarks through construction or expeditions. Stage the named components at each district, then test two together. In Convergence choose a final doctrine. Install eight components with at least two of each kind. Reheat a missed component with one Ice. After victory, resume your world to keep building.</p>
 <p>Set stock targets in Supply network. Your free workers run the lines. In Specializations, choose permanent local paths for workers at level II and specialists at III. You can mix branches across buildings or dots.</p>
 <h3>Prepare for Ascension</h3>
@@ -204,7 +210,7 @@ const guide = `<h3>Age I · First Light</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
 <p>Select a military station, then tap open ground to move its unit. Recall brings everyone back. A station holds four soldiers. Each garrison upgrade adds room for two more, up to eight.</p>
 <p>Find ruins under Focus. Farther ruins have stronger guardians and escorts. Choose one station and a formation. The first available soldier in seat order takes direct hits. Injured dots recover at the temple.</p>
-<p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two Faith dots automatically join the unit. Their crystals power automatic spells. God can still cast from the spellbook.</p>
+<p>Install a Military Faith Outpost at a station and teach field spells at a Faith School. Up to two Faith dots automatically join the unit. They collect only crystals their spells can use. Preload a color or return surplus in the station panel. God can still cast from the spellbook.</p>
 <h3>Navigate</h3>
 <p>Matching messages within one real second share a count. Open Menu → Chronicle and expand a group to see each event.</p>
 <p>Drag to pan. Pinch or scroll to zoom. Tap a unit to control it, then tap open space to move. Right-click a deposit or construction site to give an order.</p>
@@ -263,7 +269,7 @@ function content(s: Session): string {
     home = w.entities[f.temple]
   switch (v.panel) {
     case 'work':
-      return workPanel(w,!!v.networkOverlay)
+      return workPanel(w,!!v.networkOverlay,v.castPicks)
     case 'network':
       return workTabs('network',!!v.networkOverlay)+networkPanel(w,s.w)
     case 'branches':
@@ -283,7 +289,7 @@ function content(s: Session): string {
             (b) => `<div class="between">
           <div>${b.defeated ? '<strong>Scouting beacon</strong>' : ruinSummary(w, b)}
           <small>${Math.round(dist(b, home))} away · ${Math.round(b.x)}, ${Math.round(b.y)}</small></div>
-          <div class="row">${b.defeated ? '' : nav(f.encounter?.ruin === b.id ? 'View battle' : 'Plan a challenge', 'challenge', b.id)}
+          <div class="row">${b.defeated ? nav('Frontier base', 'inspect', b.id) : nav(f.encounter?.ruin === b.id ? 'View battle' : 'Plan a challenge', 'challenge', b.id)}
           ${focus('Locate', b.id)}</div></div>`,
           )
           .join('') || '<p>Explore to find ruins.</p>'
@@ -291,6 +297,7 @@ function content(s: Session): string {
     case 'challenge':
       return challengePanel(w, e, v.party || [], v.formation)
     case 'inspect':
+      if (!e) return '<p>Building scheduled for removal.</p>'
       return inspect(w, e, w.entities[v.actor] ?? w.entities[f.god])
     case 'assign':
     case 'convert':
@@ -417,7 +424,7 @@ function prayerOffer(w: World, v: View) {
   const convert = dot.dotType === 'worker'
   return `<section class="faith-prompt glass" id="prayer-${esc(dot.id)}" aria-labelledby="prayer-title">
     <div role="status">
-      <h3 id="prayer-title">${icon('Droplet', 17)}God is out of mana</h3>
+      <h3 id="prayer-title">${icon('Droplet', 17)}${esc(prayerNeed(w))}</h3>
       Send <strong>${esc(dot.name)}</strong> to pray and restore mana.
       ${convert ? '<small>This permanently converts the worker to Faith I and clears worker training and trade specialization. Energy upgrades carry over. Training takes 15s at the temple.</small>' : ''}
     </div>
@@ -437,7 +444,7 @@ function unitControls(w: World, unit: Entity | undefined, spawn: ReturnType<type
   const subject = (name: string, vitals: string, activity: string) =>
     `<button class="subject${unit.type === 'station' ? ' squad' : ''}" ${inspect}>${icon(glyph(unit), 21)}<span>
       <strong>${esc(name)}</strong><small class="vitals">${esc(vitals)}</small>
-      <small class="activity">${esc(activity)}</small>${unit.kind === 'dot' ? energyMeter(unit) : ''}</span></button>${deselect}`
+      <small class="activity">${esc(activity)}</small>${unit.kind === 'dot' ? energyMeter(unit, w) : ''}</span></button>${deselect}`
   if (unit.type === 'station') {
     const members = unitRoster(w, unit)
     const deployed = unit.unitOrder || members.some((d) => d.patrol)
@@ -467,9 +474,12 @@ function hud(s: Session) {
   if (aim) {
     if (aim.params.type === 'spell' || aim.params.type === 'patrol') return aimPanel(w, aim)
     const { type, multiple } = aim.params
-    const issue = aim.placed ? 'Choose the next site' : placement(w, type, aim.pos, plannedSites(v.plans))
-    return `<div class="aim glass"><strong>${buildings[type].name}${multiple ? ' · Place Multiple' : ''}</strong>
+    const issue = aim.placed ? 'Choose the next site' : placement(w, type, { ...aim.pos, ...aim.params }, plannedSites(v.plans))
+    const label = aim.params.fit === 'waystation' ? 'Frontier Waystation' :
+      aim.params.fit === 'depot' ? 'Frontier Exchange Depot' : buildings[type].name
+    return `<div class="aim glass"><strong>${label}${multiple ? ' · Place Multiple' : ''}</strong>
       <small>${esc(issue || (speed ? 'Ready to build' : 'Build on resume'))}</small>
+      ${type === 'house' ? '<small>Nearby rest service · ' + spareService(w, aim.pos) + ' spare places. Unserved residents sleep 25% longer.</small>' : ''}
       <small>Click to place, or tap a site and confirm.</small>
       <div class="row">${btn(multiple ? 'Done' : 'Cancel', 'cancelAim')}${btn('Confirm', 'commit', {}, 'primary', !!issue)}</div></div>`
   }
@@ -531,6 +541,6 @@ export function markup(s: Session) {
     Boolean,
   )
   if (s.assignment && w)
-    return `<div id="app" class="${classes.join(' ')}">${assignmentPanel(w, s.assignment, s.speed)}</div>`
+    return `<div id="app" class="${classes.join(' ')}">${assignmentPanel(s.speed ? w : previewUpgrades(w, v.plans), s.assignment, s.speed)}</div>`
   return `<div id="app" class="${classes.join(' ')}">${w ? hud(s) : !v.panel ? titleScreen() : ''}${v.panel ? sheet(s) : ''}</div>`
 }

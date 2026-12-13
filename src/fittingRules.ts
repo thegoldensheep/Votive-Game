@@ -34,14 +34,14 @@ export const fittings: Record<Fitting, Specialization> = {
   },
   depot: {
     ...hub, name: 'Exchange Depot',
-    effect: 'Run two outbound transfers together. Storage halves when work begins.',
+    effect: 'Run one additional outbound transfer. Storage halves when work begins.',
   },
   waystation: {
     ...hub, name: 'Waystation',
-    effect: 'Dots can rest here on long journeys. Half storage and no resource dedication.',
+    effect: 'Rest stop on long journeys. Serves 12 residents within 150 units. Half storage and no resource dedication.',
   },
   tenement: { ...home, name: 'Tenement', effect: 'Twelve beds with ordinary sleep.' },
-  retreat: { ...home, name: 'Retreat', effect: 'Six beds. Residents sleep in half the time.' },
+  retreat: { ...home, name: 'Retreat', effect: 'Six beds with half sleep time. Serves 12 residents within 150 units.' },
   logistics: {
     tech: 'university', rank: 1, cost: { Fe: 8, Cu: 4 }, level: 2, time: 120,
     name: 'Logistics Hall', effect: 'Unlock Overflow routes. Retain basic research. Industry and military need another hall.',

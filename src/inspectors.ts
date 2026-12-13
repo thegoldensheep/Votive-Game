@@ -3,7 +3,10 @@ import {careerPanel} from './careers'
 import {fittingPanel} from './fittings'
 import { assignmentAvailability } from './assignments'
 import { actionLabel } from './assignmentSuggestions'
-import { maxEnergy, sleepTicks, unavailable } from './energy'
+import { outpostRange } from './frontier'
+import { renewalSeconds } from './regions'
+import { walkingSeconds } from './gates'
+import { maxEnergy, restCoverage, sleepTicks, unavailable } from './energy'
 import './inspectors.css'
 import { type World, type Entity, type Good, type DotType, live } from './model'
 import {
@@ -19,14 +22,14 @@ import {
   processors,
   schools,
 } from './data'
-import { availableWorker, capacity, canRekindle, canSurvey, canMine } from './economy'
+import { availableWorker, workRate, capacity, canRekindle, canSurvey, canMine } from './economy'
 import { canAttend, canEnroll, specialistType, slots, courses } from './education'
 import {
   dotName, fieldNames, isWingSeat, militaryCourses, militaryEffect, militaryNames, militaryTitles, stationOf,
 } from './military'
 import { casterPanel, wingRoster, wingStaffing, wingSupplies, wingTransfers } from './outpostPanels'
 import { manaFlow } from './progression'
-import { faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
+import { activePrayer, faithClassName, faithCourses, manaCap, prayerDiscounts } from './faith'
 import { godReason } from './focus'
 import { spawnStatus } from './sim'
 import { deletionPlan } from './displacement'
@@ -108,6 +111,25 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
   }
 }
 
+function surveyReport(w: World, e: Entity, actor: Entity) {
+  const home = w.entities[w.factions.p.temple]
+  const dot = actor.kind === 'dot' && actor.dotType === 'worker' ? actor :
+    live(w, 'p').find(d => d.kind === 'dot' && d.dotType === 'worker')
+  const renewal = renewalSeconds(e)
+  const rate = 60 / renewal
+  const refill = '<small>Renews 1 every ' + renewal + 's · ' + rate + ' units/min</small>'
+  if (!dot) return refill + '<small>Spawn a worker for hauling estimates.</small>'
+  const load = capacity(w, dot)
+  const mining = load / workRate(w, dot, 'mining')
+  const out = walkingSeconds(w, { ...dot, x: home.x, y: home.y }, e, 55, dot.r + e.r + 1)
+  const back = walkingSeconds(w, { ...dot, x: e.x, y: e.y }, home, 55, dot.r + home.r + 1,
+    w.tick + (out + mining) * 20)
+  const carried = load * 60 / (out + back + mining)
+  return refill + '<small>' + esc(dot.name) + ' · Temple round trip ~' + Math.ceil(out + back) +
+    's travel + ' + Math.ceil(mining) + 's to mine ' + load + '. Up to ' + carried.toFixed(1) +
+    '/min now, ~' + Math.min(rate, carried).toFixed(1) + '/min sustained before rest.</small>'
+}
+
 function deposit(w: World, e: Entity, actor: Entity) {
   const g = w.entities[w.factions.p.god],
     target = e.id,
@@ -120,6 +142,7 @@ function deposit(w: World, e: Entity, actor: Entity) {
   return `<div class="inspect-grid"><section><h3>${e.surveyed ? 'Surveyed' : 'Unsurveyed'} deposit</h3>
     <strong style="color:${colors[code]}">${goods[code]}</strong>
     <p>${code === 'N' ? 'Rare black diamond · Cannot be mined' : e.surveyed ? e.stock + ' of ' + e.cap + ' units remaining' : 'Survey to reveal the reserves.'}</p>
+    ${e.surveyed && code !== 'N' ? surveyReport(w, e, actor) : ''}
     ${locate(e)}</section>
     <section><h3>Extraction</h3>
     ${surveying ? '<strong>Survey in progress</strong>' + meter(g.task?.progress || 0, divineWork.surveySeconds) : !canSurvey(w, e) ? action('Eye', 'Survey with God', 'survey', { target }, 'primary') + '<small>' + divineWork.surveySeconds + ' seconds · ' + divineWork.survey + ' mana plus travel</small>' : ''}
@@ -192,7 +215,8 @@ function unit(w: World, e: Entity) {
     ${waiting?.jobs.some((job) => job.dot === e.id) ? '<small class="warn">Priority for a replacement post</small>' : ''}
     ${waiting?.classes.includes(e.id) ? '<small class="warn">Priority to resume class</small>' : ''}
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${Number((workRates[f.levels.efficiency || 0] * bonus(e, 'mining')).toFixed(3))}× mining · ${Number((speeds[f.levels.movement || 0] * bonus(e, 'movement')).toFixed(3))}× movement</p>` : ''}
-    ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e,w) / 20}s</small>
+    ${god ? '' : energyMeter(e, w) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e, w)) / 20)} / ${maxEnergy(e, w) / 20}s of activity · Sleep ${sleepTicks(e,w) / 20}s</small>
+    ${restCoverage(w).covered.has(e.id) ? '' : '<small class="warn">Home lacks rest service · +25% sleep</small>'}
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
     ${god ? '' : assignmentControls(w, e)}
     ${divineControls(w, e)}
@@ -283,6 +307,8 @@ function institution(w: World, e: Entity) {
       (d.post === e.id || (d.training?.reserved && d.training.post === e.id))),
     count = slots(w, e)
   const prayer = role === 'faith'
+  const active = prayer ? activePrayer(w) : []
+  const substitutes = active.filter((d) => w.entities[d.id] !== d)
   const station = e.type === 'station'
   const seats = Array.from({ length: count }, (_, seat) => {
     const d = list.find((x) => (x.post === e.id ? x.seat : x.training?.seat) === seat)
@@ -300,7 +326,9 @@ function institution(w: World, e: Entity) {
         )
   })
   return `<div class="catalog"><div class="inspect-grid"><section><h3>${prayer ? 'Main temple' : esc(e.name)}</h3>
-    ${prayer ? manaStatus(w) : ''}
+    ${prayer ? manaStatus(w) + '<small>Active worshippers · ' + active.length + '</small>' : ''}
+    ${substitutes.map((d) => '<div class="row"><small>Covering seat ' + (d.seat! + 1) + '</small>' +
+      dotDetails(w, d) + '<small>' + esc(output(w, d)) + '</small></div>').join('')}
     ${prayer && w.factions.p.displaced?.homes.length ?
       '<h4>Temporary shelter · Priority for beds</h4><div class="row">' +
         w.factions.p.displaced.homes.map((id) => dotDetails(w, w.entities[id])).join('') + '</div>' : ''}
@@ -352,11 +380,34 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
   )
 }
 
+function frontierPanel(w: World, e: Entity) {
+  if (!e.beacon || !e.defeated) return ''
+  const existing = live(w, 'p').find(b => b.frontier?.beacon === e.id)
+  if (existing) return '<h3>Frontier base</h3>' + details(existing)
+  const base = { type: 'storehouse', beacon: e.id }
+  return '<h3>Frontier base</h3><p>One per beacon, within ' + outpostRange +
+    ' units and outside Temple range. 8 iron, 2 copper · Builder II · 135s. Deliver 1 iron every 120s for service.</p>' +
+    (w.factions.p.levels.storage ?
+      '<div class="row">' + btn('Place Waystation', 'aim', { ...base, fit: 'waystation' }) +
+      btn('Place Exchange Depot', 'aim', { ...base, fit: 'depot' }) + '</div>' :
+      '<small>Research Storehouse capacity I first.</small>')
+}
+
+function housingPanel(w: World, e: Entity) {
+  const { covered, loads } = restCoverage(w)
+  const residents = roster(w).filter(d => d.home === e.id)
+  const delayed = residents.filter(d => !d.infinite && !covered.has(d.id)).length
+  return '<h3>' + (e.upgraded ? 12 : 6) + ' beds</h3>' +
+    (e.fit === 'retreat' ? '<small>Rest service · ' + (loads.get(e.id) ?? 0) + '/12</small>' : '') +
+    (delayed ? '<small class="warn">' + delayed + ' without service · +25% sleep. Build a Retreat or Waystation within 150 units.</small>' : '') +
+    '<div class="row">' + residents.map(d => dotDetails(w, d)).join('') + '</div>' + locate(e) + improvements(w, e)
+}
+
 export function inspect(w: World, e: Entity, actor: Entity) {
   if (e.kind === 'resource') return deposit(w, e, actor) + (e.type==='N'?nav('The Crucible','work'):'')
   if (e.kind === 'god' || e.kind === 'dot') return unit(w, e)+(e.kind==='dot'?careerPanel(w,e):'')
   if (e.kind === 'landmark')
-    return nav('The Great Work','work') + `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}`
+    return nav('The Great Work','work') + `<h3>Landmark</h3><p>${e.type === 'ruin' ? 'The remains of an abandoned temple.' : 'A temple belonging to another civilization.'}</p>${divineControls(w, e)}${locate(e)}${frontierPanel(w, e)}`
   const deletion = e.type === 'temple' || e.owner !== 'p' || e.dead ? '' :
     '<hr>' + btn('Delete Building', 'panel', { panel: 'demolish', id: e.id }, 'danger')
   if (!e.built) return construction(w, e, actor) + (schools[e.type] ? schoolSwitch(e) : '') + deletion
@@ -364,9 +415,7 @@ export function inspect(w: World, e: Entity, actor: Entity) {
   if (processors[e.type]) body = processor(w, e, actor)
   else if (schools[e.type]) body = school(w, e)
   else if (e.type === 'storehouse') body = storehouse(w, e, actor)
-  else if (e.type === 'house')
-    body = `<h3>${e.upgraded ? 12 : 6} beds</h3><div class="row">${roster(w).filter((d) => d.home === e.id).map((d) => dotDetails(w, d)).join('')}</div>
-      ${locate(e)}${improvements(w, e)}`
+  else if (e.type === 'house') body = housingPanel(w, e)
   else body = institution(w, e)
   return (e.upgrading ? construction(w, e, actor) + '<hr>' : '') + (e.type==='temple'?nav('The Great Work','work'):'') + body + fittingPanel(w,e) + (e.type==='storehouse'?nav('Supply network','network'):'') + deletion
 }
@@ -377,7 +426,7 @@ export function people(w: World) {
       const group = all.filter((d) => d.dotType === role)
       return `<div class="card"><h4>${icon(roles[role])}${title(role)} · ${group.length}</h4>
       ${group.map((d) => `<div class="between">
-        <div>${dotDetails(w, d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small>${energyMeter(d)}</div>
+        <div>${dotDetails(w, d)}<small>${!d.seated && d.dotType !== 'military' ? 'Level ' + ranks[d.level - 1] + ' · ' : ''}${esc(output(w, d))}</small>${energyMeter(d, w)}</div>
         <div class="row">${queueControl(w, d)}${focus('Locate', d.id)}</div></div>`).join('')}</div>`
     })
     .join('')

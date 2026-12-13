@@ -45,7 +45,7 @@ export function output(w: World, d: Entity) {
   const post = w.entities[d.post]
   if (schools[post.type] && d.training) {
     const left = timeLeft(trainingSeconds(d, post, d.training.course, w), trainingFraction(d))
-    return courseName(d, d.training.course) + ' · ' + left + 's left'
+    return courseName(d, d.training.course, w) + ' · ' + left + 's left'
   }
   if (d.dotType === 'faith' && post.type === 'temple')
     return rank + ' · +' + faithMana(d) + ' mana/s · +' + faithPonder(d) + ' pondering/s'
@@ -102,12 +102,13 @@ function schoolBlessings(w: World) {
     if (!tier) return ''
     return teachings[id].name + (teachings[id].costs.length > 1 ? ' ' + ranks[tier - 1] : '')
   }
-  const blessings = ['sacredHalls', 'instruction'].map(unlocked).filter(Boolean)
-  const classes = faithSchoolCourses.filter((course) => course !== 'level')
+  const blessings = ['sacredHalls', 'instruction', 'faithEnergy', 'faithSleep', 'faithInfinite'].map(unlocked).filter(Boolean)
+  const classes = faithSchoolCourses.filter((course) => course !== 'level' && !energyCourses.includes(course))
     .map((course) => isFieldCourse(course) ? levels[fieldUnlock[course]] && fieldNames[course] :
       unlocked(faithTeaching(course))).filter(Boolean)
   return `${blessings.length ? '<small class="good">' + blessings.join(' · ') + '</small>' : ''}
-    <small>${classes.length ? 'Unlocked classes · ' + classes.join(', ') : 'Only role training is available.'}</small>`
+    <small>Core classes · Role training, Energy reserves, Efficient sleep. Master both rest courses in Age II to choose a rest path.</small>
+    ${classes.length ? '<small>Unlocked classes · ' + classes.join(', ') + '</small>' : ''}`
 }
 
 export function school(w: World, b: Entity) {
@@ -181,7 +182,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
     return `<h3>${esc(dotName(w, d))}${role} ${ranks[d.level - 1]}</h3>
     <p>Work pauses while this dot studies. Pausing a course saves progress until the student starts a different course.</p>
     ${b.type === 'university' ? `<div class="row">${schoolResearch('university')}<small>Each scientist can learn all four electives.</small></div>` : ''}
-    ${faith ? `<div class="row">${ponderUpgrades()}<small>Unlock each tier at the Temple, then train each worshipper here.</small></div>` : ''}
+    ${faith ? `<div class="row">${ponderUpgrades()}<small>Energy and sleep classes need no teaching. Temple rest blessings benefit every Faith dot.</small></div>` : ''}
     ${!d.career && d.level >= (d.dotType === 'worker' ? 2 : 3) ?
       '<div class="row"><small>Choose a permanent specialty on this dot.</small>' + details(d) + '</div>' : ''}
     ${military ? `<div class="row">${schoolResearch('militarySchool')}<small>Promotion unlocks the next course tier. Veteran requires two tier I skills. Choose a Veteran specialty to unlock the higher skills needed for Elite.</small></div>` : ''}
@@ -199,7 +200,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
             ? !d.infinite : (learned ?? 0) < teachings[faithTeaching(course)].costs.length)
         const cost = isFieldCourse(course) && fieldCosts[course]
         const label = isScientistCourse(course) ? scientistNames[course] : course === 'level' && d.level < 4 ?
-          'Advance to level ' + ranks[d.level] + (military ? ' · ' + militaryTitles[d.level] : '') : courseName(d, course)
+          'Advance to level ' + ranks[d.level] + (military ? ' · ' + militaryTitles[d.level] : '') : courseName(d, course, w)
         const completed = isScientistCourse(course) && d.scientistCourses?.includes(course)
         return `<div class="card"><h4>${completed ? icon('Check', 16) : ''}${esc(label)}</h4>
         ${isScientistCourse(course) ? '<p>' + esc(scientistEffects[course]) + '</p>' : ''}
@@ -210,7 +211,7 @@ export function enrollment(w: World, b: Entity, candidate?: string, seat?: numbe
           blocked
             ? `<small class="${completed ? 'good' : ''}">${esc(blocked)}</small>${futureClass ? '<small>' + duration + 's of training</small>' : ''}`
             : `
-        ${resume ? meter(fraction, 1) : d.training ? '<p class="warn">Starting this course clears saved progress in ' + esc(courseName(d, d.training.course)) + '.</p>' : ''}
+        ${resume ? meter(fraction, 1) : d.training ? '<p class="warn">Starting this course clears saved progress in ' + esc(courseName(d, d.training.course, w)) + '.</p>' : ''}
         <div class="row">${btn((resume ? 'Resume' : 'Enroll') + ' · ' + duration + 's', 'assign', { actor: d.id, target: b.id, seat, course }, 'primary')}</div>`
         }</div>`
       })

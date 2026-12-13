@@ -1,9 +1,11 @@
+import { supplied } from './frontier'
 import { earnAP } from './growth'
+import { recordTrialDelivery } from './ascension'
 import { activeTide, courierCargo, districtStores, sites } from './campaign'
-import { goods, speeds } from './data'
+import { goods } from './data'
 import { walkingSeconds } from './gates'
-import { dist, live, log, uid, type Entity, type Good, type Task, type World } from './model'
-import { available, isPlant, operational, recipe, room, storageCapacity, total } from './production'
+import { dist, live, log, uid, type AssignmentAction, type Entity, type Good, type Task, type World } from './model'
+import { haulable, isPlant, operational, outstandingCost, recipe, refreshPledges, room, storageCapacity, total } from './production'
 
 export interface Route {
   id: string
@@ -38,13 +40,13 @@ export function acceptsStock(b: Entity, g: Good) {
 // District inventory is outside general storage. A return route may only
 // collect surplus after the active contract or casting operation is covered.
 export function routeStock(w: World, b: Entity, g: Good) {
-  if (b.kind === 'building') return available(b, g)
+  if (b.kind === 'building') return haulable(b, g)
   const work = w.factions.p.work!
   const site = sites.find((s) => work.sites[s].id === b.id)
   const order =
     work.jobs.find((j) => j.site === site) ??
     work.cycle?.parts.find((p) => p.site === site && p.stage === 'supply')
-  return Math.max(0, (b.inv[g] ?? 0) - (order?.cost[g] ?? 0))
+  return Math.max(0, (b.inv[g] ?? 0) - (order ? outstandingCost(order, g) : 0))
 }
 
 function blocked(w: World, r: Route, target: string) {
@@ -82,22 +84,36 @@ export function effectivePriority(w: World, r: Route) {
   return w.entities[r.source].fit === 'vault' ? Math.min(2, r.priority) : r.priority
 }
 
-// A material may fan out to different consumers, but never feed back into
-// itself, even if one of the links is an overflow or temporarily suspended.
-function loops(routes: Route[]) {
-  const outgoing = new Map<string, string[]>()
+// An upgrade's site stock is a sink even if the building also has a loading dock.
+type Haul = Extract<AssignmentAction, { kind: 'haul' }>
+type Link = Pick<Route, 'source' | 'target' | 'good' | 'overflow'>
+const isLink = (a: AssignmentAction): a is Haul =>
+  a.kind === 'haul' && !a.missing && !a.completed && !a.site
+
+function networkLinks(w: World, editing?: Entity) {
+  const result: Link[] = [...(w.factions.p.network?.routes ?? [])]
+  for (const d of live(w, 'p'))
+    if (d !== editing && d.assignment) result.push(...d.assignment.actions.filter(isLink))
+  return result
+}
+
+// Keep suspended routes and overflow paths in the graph so resuming a route
+// or filling a dock cannot cause a cycle. Different goods have separate nodes.
+type Graph = Map<string, string[]>
+function connect(graph: Graph, r: Link) {
+  const from = r.good + ':' + r.source
+  const destinations = graph.get(from) ?? []
+  destinations.push(r.good + ':' + r.target)
+  if (r.overflow) destinations.push(r.good + ':' + r.overflow)
+  graph.set(from, destinations)
+}
+
+function loops(routes: Link[]) {
+  const outgoing: Graph = new Map()
   const indegree = new Map<string, number>()
-  for (const r of routes) {
-    const from = r.good + ':' + r.source
-    const destinations = outgoing.get(from) ?? []
-    for (const id of [r.target, r.overflow])
-      if (id) {
-        const to = r.good + ':' + id
-        destinations.push(to)
-        indegree.set(to, (indegree.get(to) ?? 0) + 1)
-      }
-    outgoing.set(from, destinations)
-  }
+  for (const r of routes) connect(outgoing, r)
+  for (const targets of outgoing.values())
+    for (const to of targets) indegree.set(to, (indegree.get(to) ?? 0) + 1)
   // Topological sort is linear even for a very long chain in an imported save.
   const pending = [...outgoing.keys()].filter((id) => !indegree.has(id))
   while (pending.length) {
@@ -111,6 +127,69 @@ function loops(routes: Route[]) {
     }
   }
   return indegree.size > 0
+}
+
+// Existing links are acyclic. A new named haul is invalid exactly when
+// there is already a path from its destination back to its source.
+function closesLoop(graph: Graph, a: Haul) {
+  const goal = a.good + ':' + a.source
+  const reached = new Set([a.good + ':' + a.target])
+  for (const node of reached) {
+    if (node === goal) return true
+    for (const next of graph.get(node) ?? []) reached.add(next)
+  }
+  return false
+}
+
+export function circularHaul(w: World, d: Entity, draft: AssignmentAction[], a: Haul, stored: boolean) {
+  if (!isLink(a)) return false
+  const graph: Graph = new Map()
+  // Snapshot validation checks the combined graph once, after validating
+  // all individual actions and repairing conflicts from older revisions.
+  if (!stored) for (const link of networkLinks(w, d)) connect(graph, link)
+  for (const leg of draft) if (isLink(leg)) connect(graph, leg)
+  return closesLoop(graph, a)
+}
+
+// Revision 8 allowed cycles across dots and between assignments and routes.
+// Preserve routes, then earlier assignments, retaining every unrelated action.
+export function migrateLogistics9(w: World) {
+  const routes = w.factions.p.network?.routes ?? []
+  if (!loops(networkLinks(w))) return
+  const graph: Graph = new Map()
+  for (const r of routes) connect(graph, r)
+  const assigned = live(w, 'p').filter((d) => d.assignment)
+    .sort((a, b) => a.assignment!.revision - b.assignment!.revision)
+  for (const d of assigned) {
+    const area = d.assignment!
+    for (let i = 0; i < area.actions.length; i++) {
+      const leg = area.actions[i]
+      if (!isLink(leg)) continue
+      if (!closesLoop(graph, leg)) {
+        connect(graph, leg)
+        continue
+      }
+      if (leg.id === area.activeActionId || area.actions.length === 1) {
+        delete d.task
+        delete area.activeActionId
+        delete area.arriving
+        if (d.rest === undefined) d.status = 'Circular haul removed · cargo retained'
+      }
+      area.lastRun?.splice(i, 1)
+      area.actions.splice(i--, 1)
+      log(w, d.name + ' · Removed circular ' + goods[leg.good] + ' haul. Review this assignment.', d.id, 'alert')
+    }
+    if (!area.actions.length) delete d.assignment
+  }
+}
+
+// Moving surplus between stores alone is not productive work. Credit a
+// demand fulfilled, a processor cleared, or a new load delivered from a mine.
+export function usefulDelivery(w: World, to: Entity, good: Good, from?: Entity) {
+  if (!from || isPlant(from) || isPlant(to) || to.kind !== 'building') return true
+  const held = to.inv[good] ?? 0
+  return (to.keep?.[good] ?? 0) > held || !!w.factions.p.network?.routes.some((r) =>
+    r.target === to.id && r.good === good && r.supply > held && !r.suspended)
 }
 
 const quantity = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= 9999
@@ -135,7 +214,7 @@ export function routeIssue(w: World, r: Route) {
   const routes = w.factions.p.network?.routes ?? []
   if (routes.some((l) => l.source === r.source && l.target === r.target && l.good === r.good))
     return 'This route already exists'
-  if (loops([...routes, r])) return 'This would circulate the same goods back to their source'
+  if (loops([...networkLinks(w), r])) return 'This would circulate the same goods. Check assignments, supply lines and overflow.'
   return ''
 }
 
@@ -221,6 +300,10 @@ export function cmdNetwork(w: World, action: string, p: any): string | undefined
   return ''
 }
 
+export function outboundLimit(w: World, from: Entity) {
+  return 1 + (from.improvements?.storage ?? 0) + Number(from.fit === 'depot' && supplied(w, from))
+}
+
 // Called after explicit assignments but before the ordinary local planner.
 // Use its booking tables so a named dot, a construction job and a route
 // cannot all claim the same product on the same planning tick.
@@ -249,7 +332,7 @@ export function tickNetwork(w: World, crew = live(w, 'p'), claims?: Claims) {
     if (r.suspended || busy.has(r.id)) continue
     const from = w.entities[r.source]
     const jobs = departures.get(from.id) ?? 0
-    if (jobs >= (from.fit === 'depot' ? 2 : 1) || !routeStock(w, from, r.good) || claims?.booked(from, r.good))
+    if (jobs >= outboundLimit(w, from) || !routeStock(w, from, r.good) || claims?.booked(from, r.good))
       continue
     const to = destination(w, r)
     if (!to || claims?.claimed(to, r.good)) continue
@@ -299,10 +382,16 @@ export function driveRoute(
   if (!dock(w, u, to)) return
   const n = Math.min(u.inv[g] ?? 0, space)
   if (n) {
+    const from = w.entities[r.source]
+    const useful = to.id === r.target || usefulDelivery(w, to, g, from)
     to.inv[g] = (to.inv[g] ?? 0) + n
     u.inv[g]! -= n
     if (!u.inv[g]) delete u.inv[g]
-    earnAP(u, 'delivery')
+    refreshPledges(w)
+    if (useful) {
+      earnAP(u, 'delivery')
+      recordTrialDelivery(w, from, to)
+    }
     if (!u.history.some((s) => s.startsWith('First delivery')))
       u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + to.name)
   }
@@ -320,7 +409,7 @@ export function routeStatus(w: World, r: Route) {
       ? walkingSeconds(w, d, from) + walkingSeconds(w, { ...d, x: from.x, y: from.y }, destination)
       : walkingSeconds(w, d, destination)
     return (
-      d.name + ' → ' + destination.name + ' · ~' + Math.ceil(eta / speeds[w.factions.p.levels.movement ?? 0]) + 's'
+      d.name + ' → ' + destination.name + ' · ~' + Math.ceil(eta) + 's'
     )
   }
   if (r.suspended) return 'Suspended'
@@ -344,12 +433,12 @@ export function routeStatus(w: World, r: Route) {
   const busy = live(w, 'p').filter(
     (d) => d.task?.route && routes.some((l) => l.id === d.task!.route && l.source === r.source),
   )
-  return busy.length >= (from.fit === 'depot' ? 2 : 1)
+  return busy.length >= outboundLimit(w, from)
     ? 'Source busy · another route is running'
     : 'Waiting for a free carrier'
 }
 
-export function validNetwork(w: World) {
+export function validNetwork(w: World, includeAssignments = true) {
   const network = w.factions.p.network
   if (network !== undefined && !Array.isArray(network?.routes)) return false
   const routes = network?.routes ?? []
@@ -381,7 +470,7 @@ export function validNetwork(w: World) {
     links.add(key)
     byId.set(r.id, r)
   }
-  if (loops(routes)) return false
+  if (loops(includeAssignments ? networkLinks(w) : routes)) return false
   const busy = new Set<string>()
   for (const e of entities) {
     if (

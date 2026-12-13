@@ -48,6 +48,7 @@ export interface Gate {
   active: boolean
 }
 export interface Task {
+  blockedMana?: number
   finishUnit?: true
   quantity?: number
   district?: true
@@ -136,6 +137,7 @@ export interface Entity extends Point {
   career?: import('./careers').Career
   restPath?: import('./careers').RestPath
   shiftMate?: ID
+  advicePin?: ID
   craftStreak?: { site: ID; since: number; last: number }
   conversion?: number
   rest?: number // -1 while walking home, then remaining sleep time
@@ -165,6 +167,7 @@ export interface Entity extends Point {
   override?: string
 
   // Building inventory, production and upgrades
+  frontier?: import('./frontier').Frontier
   fit?: 'overdrive' | 'precision' | 'catalytic' | 'vault' | 'depot' | 'waystation' | 'tenement' | 'retreat' | 'logistics'
   dedicated?: Good
   pending?: Good
@@ -181,6 +184,7 @@ export interface Entity extends Point {
   gathering?: ID
   onDutyAt?: number
   pouch?: Cost
+  pouchMode?: Partial<Record<'Purple' | 'Lime', 'preload' | 'return'>>
   fieldMode?: FieldMode
   fieldCooldowns?: Partial<Record<FieldCourse, number>>
   fieldCastAt?: number
@@ -192,6 +196,7 @@ export interface Entity extends Point {
   fleetUntil?: number
   hasteUntil?: number
   hp?: number
+  crucibleCredit?: number // Highest 16-damage milestone reached at this deposit
   defeated?: boolean
   beacon?: boolean
   unitOrder?: Point & { kind: 'move' | 'patrol' | 'recall'; returning?: boolean }
@@ -258,7 +263,7 @@ export interface HistoryEvent {
 }
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8
+  revision?: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
   seed: string
   tick: number
   serial: number

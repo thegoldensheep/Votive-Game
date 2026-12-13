@@ -6,11 +6,11 @@ import { faith } from './curriculum'
 import { spells } from './divine'
 import { travelUnit } from './gates'
 import { delivery, unload, workerTrade } from './economy'
-import { beds, conversionTicks, energySeconds, sleepSeconds, maxEnergy, unavailable, useEnergy } from './energy'
+import { beds, conversionTicks, sleepTicks, maxEnergy, unavailable, useEnergy } from './energy'
 import { buildingName, dotNames } from './notices'
 import { isScientistCourse, scientistCourses, scientistEffects, scientistNames } from './university'
 import {
-  faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
+  activePrayer, faithClassName, faithCourses, faithNames, faithTeaching, isFaithCourse, schoolReduction, schoolSeats,
 } from './faith'
 import {
   fieldCourses, fieldNames, fieldUnlock, isFieldCourse, isMilitaryCourse, isWingSeat, maxHealth,
@@ -41,7 +41,7 @@ export const isEnergyCourse = (course: string) => course === 'infinite' || energ
 export const canAttend = (dot: Entity, school: Entity) =>
   (school.type === 'workerSchool' && dot.dotType !== 'faith') || schools[school.type] === dot.dotType
 
-export function courseName(dot: Entity, course: string) {
+export function courseName(dot: Entity, course: string, w?: World) {
   if (isScientistCourse(course)) return scientistNames[course] + ' · ' + scientistEffects[course]
   if (isFaithCourse(course)) return faithClassName(course, Math.min(3, (dot.faithRanks?.[course] ?? 0) + 1))
   if (isMilitaryCourse(course)) {
@@ -51,7 +51,8 @@ export function courseName(dot: Entity, course: string) {
   if (course === 'energy' || course === 'sleep') {
     const energy = course === 'energy'
     const rank = Math.min(2, ((energy ? dot.energyRank : dot.sleepRank) ?? 0) + 1)
-    const effect = energy ? energySeconds[rank] + 's of activity' : sleepSeconds[rank] + 's of sleep'
+    const effect = energy ? maxEnergy({ ...dot, energyRank: rank }, w) / 20 + 's of activity' :
+      sleepTicks({ ...dot, sleepRank: rank }, w) / 20 + 's of sleep'
     return courses[course] + ' ' + numerals[rank - 1] + ' · ' + effect
   }
   return courses[course]
@@ -144,13 +145,13 @@ export function courseIssue(f: Faction, dot: Entity, course: string) {
   if (course === 'energy' || course === 'sleep') {
     const rank = (course === 'energy' ? dot.energyRank : dot.sleepRank) ?? 0
     if (rank >= 2) return 'Maximum tier reached'
-    return rank >= f.age ? 'Reach Age II for tier II' : teachingIssue(f, dot, course, rank)
+    return rank >= f.age ? 'Reach Age II for tier II' : ''
   }
   if (course === 'infinite') {
     if (dot.infinite) return 'Course completed'
     if (dot.energyRank !== 2 || dot.sleepRank !== 2) return 'Complete Energy reserves II and Efficient sleep II'
     if (dot.training?.course !== 'infinite' || dot.restPath) return 'Choose an advanced rest path on this dot'
-    return teachingIssue(f, dot, course, 0)
+    return ''
   }
   if (course === 'level') {
     if (dot.level >= 4) return 'Maximum role level'
@@ -359,7 +360,7 @@ export function release(dot: Entity) {
 export function transferWarning(w: World, dot: Entity) {
   const f = w.factions.p
   if (dot.dotType !== 'faith' || dot.post !== f.temple) return ''
-  const others = live(w, 'p').filter((d) => d !== dot && d.post === f.temple && d.seated)
+  const others = activePrayer(w).filter((d) => d.id !== dot.id)
   const level = f.ponder && faith[f.ponder].levels[f.levels[f.ponder] ?? 0]
   const leader = level && dot.level >= level && !others.some((d) => d.level >= level)
   if (!others.length) return leader ? 'This transfer stops prayer and pauses pondering.' : 'This transfer stops prayer.'
@@ -448,7 +449,9 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     if (issue) return issue
     dequeue(f, dot.id)
     delete dot.assignment
+    const spent = maxEnergy(dot, w) - (dot.energy ?? maxEnergy(dot, w))
     dot.dotType = role
+    if (dot.energy !== undefined) dot.energy = maxEnergy(dot, w) - spent
     dot.level = 1
     dot.conversion = conversionTicks
     delete dot.training
@@ -510,15 +513,15 @@ function study(w: World, dot: Entity, school: Entity) {
     dot.faithRanks ??= {}
     dot.faithRanks[lesson.course] = (dot.faithRanks[lesson.course] ?? 0) + 1
   } else if (isEnergyCourse(lesson.course)) {
-    result = 'Completed ' + courseName(dot, lesson.course)
+    result = 'Completed ' + courseName(dot, lesson.course, w)
     if (lesson.course === 'energy') {
-      const spent = maxEnergy(dot) - (dot.energy ?? maxEnergy(dot))
+      const spent = maxEnergy(dot, w) - (dot.energy ?? maxEnergy(dot, w))
       dot.energyRank = (dot.energyRank ?? 0) + 1
-      dot.energy = maxEnergy(dot) - spent
+      dot.energy = maxEnergy(dot, w) - spent
     } else if (lesson.course === 'sleep') dot.sleepRank = (dot.sleepRank ?? 0) + 1
     else {
       dot.infinite = true
-      dot.energy = maxEnergy(dot)
+      dot.energy = maxEnergy(dot, w)
     }
   } else {
     dot.courses ??= []

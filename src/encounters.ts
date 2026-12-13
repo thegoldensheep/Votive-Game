@@ -1,8 +1,8 @@
-import { dist, live, log, type Entity, type World } from './model'
+import { dist, live, log, type Encounter, type Entity, type World } from './model'
 import { earnAP } from './growth'
 import { useEnergy, unavailable } from './energy'
 import { march, travelUnit } from './gates'
-import { contents, room, storageCapacity } from './production'
+import { contents, refreshPledges, room, storageCapacity } from './production'
 import { reveal } from './regions'
 import { maxHealth, soldierStats, stationOf } from './military'
 import { cmdUnit, mobilize, standDown, tickUnit, unitIssue, unitRoster } from './units'
@@ -108,7 +108,7 @@ function deliverLoot(w: World) {
   const f = w.factions.p
   if (!f.loot) return
   for (const b of live(w, 'p')) {
-    if (!storageCapacity(b)) continue
+    if (b.frontier || !storageCapacity(b)) continue
     for (const g of contents(f.loot)) {
       const n = Math.min(f.loot[g]!, room(b, g))
       if (!n) continue
@@ -117,6 +117,7 @@ function deliverLoot(w: World) {
       if (!f.loot[g]) delete f.loot[g]
     }
   }
+  refreshPledges(w)
   if (!contents(f.loot).length) delete f.loot
 }
 
@@ -200,6 +201,16 @@ export function tickEncounters(w: World) {
   const ruin = w.entities[battle.ruin]
   ruin.hp ??= guardianHP(w, ruin)
   if (battleWon(battle, ruin)) return finish(w, true)
+  const party = advanceEncounter(w, battle, ruin)
+  if (battle.legacy) return
+  if (battleWon(battle, ruin)) return finish(w, true)
+  for (const d of party) if (d.hp === 0) leaveEncounter(w, d)
+}
+
+// Shared by the live challenge and the station preview. Leave rewards,
+// recovery and resetting the guardian to the caller.
+export function advanceEncounter(w: World, battle: Encounter, ruin: Entity) {
+  const home = w.entities[w.factions.p.temple]
   const soldiers = battle.units.map((id) => w.entities[id])
   const casters = (battle.support ?? []).map((id) => w.entities[id])
   const party = [...soldiers, ...casters]
@@ -219,21 +230,22 @@ export function tickEncounters(w: World) {
     const speed = 55 * ((battle.swiftUntil ?? 0) > w.tick ? 1.25 : 1)
     if (battle.legacy) {
       party.forEach((d, i) => travelUnit(w, d, positions[i], speed))
-      return legacyFight(w, ruin)
+      legacyFight(w, ruin)
+      return party
     }
-    if (!march(w, party, positions, speed)) return
+    if (!march(w, party, positions, speed)) return party
     for (const d of party)
       d.status = d.dotType === 'faith' ? 'Supporting the expedition' : 'Facing the guardian'
     battle.engagedAt = w.tick
   }
   for (const d of casters) {
     fieldCast(w, battle, ruin, d, party)
-    if (battleWon(battle, ruin)) return finish(w, true)
+    if (battleWon(battle, ruin)) return party
   }
   for (const d of soldiers) {
     soldierAttack(w, battle, ruin, d)
-    if (battleWon(battle, ruin)) return finish(w, true)
+    if (battleWon(battle, ruin)) return party
   }
   enemyAttack(w, battle, ruin, soldiers, casters)
-  for (const d of party) if (d.hp === 0) leaveEncounter(w, d)
+  return party
 }

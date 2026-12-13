@@ -1,10 +1,11 @@
+import { claimIssue, supplyFrontier, type Frontier } from './frontier'
 import { walkingSeconds } from './gates'
 import { bonus, earnAP, workAP } from './growth'
 import { driveDistrict } from './campaign'
 import { casterStock } from './outpost'
 import { dispatch } from './logistics'
-import { cargoBonus, recordConstruction, workerRate } from './careers'
-import { awaitingCarrier, driveRoute, tickNetwork } from './network'
+import { cargoBonus, dispatchAdvice, recordConstruction, workerRate } from './careers'
+import { awaitingCarrier, driveRoute, tickNetwork, usefulDelivery } from './network'
 import {
   buildings,
   divineWork,
@@ -15,7 +16,6 @@ import {
   schools,
   serviceRadius,
   spawnIron,
-  speeds,
   workRates,
 } from './data'
 import { travelUnit, consecrationRadius } from './divine'
@@ -29,6 +29,8 @@ import { dist, live, log, move, spawn } from './model'
 import type { Entity, Faction, Good, Point, Task, World } from './model'
 import {
   cmdProduction,
+  haulable,
+  refreshPledges,
   available,
   isPlant,
   operational,
@@ -75,7 +77,7 @@ export function capacity(w: World, u: Entity) {
     : carries[w.factions.p.levels.logistics ?? 0] + (u.courses?.includes('hauling') ? 2 : 0) + cargoBonus(u) + bonus(u, 'carry')
 }
 
-export type PlannedSite = Point & { type: string; r: number; name: string }
+export type PlannedSite = Point & { type: string; r: number; name: string; beacon?: string }
 
 // Orders may have come from an imported view. Draw only recognized, finite sites.
 export function plannedSites(orders: { type: string; p: Record<string, unknown> }[]) {
@@ -85,7 +87,8 @@ export function plannedSites(orders: { type: string; p: Record<string, unknown> 
       continue
     if (typeof p.x !== 'number' || typeof p.y !== 'number' || !finite({ x: p.x, y: p.y })) continue
     const { r, name } = buildings[p.type]
-    sites.push({ type: p.type, x: p.x, y: p.y, r, name })
+    sites.push({ type: p.type, x: p.x, y: p.y, r, name,
+      ...(typeof p.beacon === 'string' ? { beacon: p.beacon } : {}) })
   }
   return sites
 }
@@ -120,13 +123,18 @@ export function buildIssue(w: World, type: string, planned: PlannedSite[] = []) 
   return ''
 }
 
-export function placement(w: World, type: string, p: Point, planned: PlannedSite[] = []) {
+export function placement(w: World, type: string, p: Point & Partial<Frontier>, planned: PlannedSite[] = []) {
   const issue = buildIssue(w, type, planned)
   if (issue) return issue
   if (type === 'faithSchool' && dist(w.factions.p.consecration!, p) > consecrationRadius)
     return 'Place on consecrated ground'
   if (!finite(p)) return 'Choose a position'
-  if (dist(p, temple(w)) > serviceRadius) return 'Build inside the temple service area'
+  if (p.beacon !== undefined || p.fit !== undefined) {
+    if (type !== 'storehouse' || !p.beacon || !p.fit) return 'Select a frontier storehouse and beacon'
+    const issue = claimIssue(w, p, { beacon: p.beacon, fit: p.fit })
+    if (issue) return issue
+    if (planned.some(b => b.beacon === p.beacon)) return 'A base is already planned at this beacon'
+  } else if (dist(p, temple(w)) > serviceRadius) return 'Build inside the temple service area'
   for (const gate of w.factions.p.gates ?? []) {
     if (Math.min(dist(gate.entrance, p), dist(gate.exit, p)) < buildings[type].r + 10)
       return 'Leave clearance around the gate'
@@ -201,6 +209,10 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
     })
     if (schools[p.type]) site.autoAssign = true
     if (p.type === 'faithSchool') delete f.consecration
+    if (p.beacon) {
+      site.frontier = { beacon: p.beacon, fit: p.fit }
+      site.name = p.fit === 'waystation' ? 'Frontier Waystation' : 'Frontier Exchange Depot'
+    }
     if (p.type === 'storehouse') {
       const taken = new Set(live(w, f.id).filter((b) => b.type === 'storehouse')
         .map((b) => Number(b.name.match(/\d+$/)?.[0])))
@@ -309,6 +321,7 @@ function pay(w: World, u: Entity, amount: number, starter = false) {
     return false
   }
   if (charge + (starter ? reserve : 0) < cost) {
+    if (u.task) u.task.blockedMana = cost / 40
     u.status = canRekindle(w) ? 'Low mana · rekindle at the temple' : 'Low mana · assign a dot to prayer'
     return false
   }
@@ -324,8 +337,7 @@ function travel(w: World, u: Entity, target: Point, range: number, starter = fal
   if (!isGod(u) && u.task) useEnergy(u)
   if (dist(u, target) <= range + 0.0001) return true
   if (!payRate(w, u, divineWork.flightPerSecond, starter)) return false
-  const speed = isGod(u) ? divineWork.speed : 55 * speeds[w.factions.p.levels.movement ?? 0]
-  return isGod(u) ? move(u, target, speed, range) : travelUnit(w, u, target, speed, range)
+  return isGod(u) ? move(u, target, divineWork.speed, range) : travelUnit(w, u, target, 55, range)
 }
 
 const dockRange = (u: Entity, b: Entity) => u.r + b.r + 1
@@ -340,9 +352,9 @@ function dock(w: World, u: Entity, b: Entity, starter = false) {
   return travel(w, u, { x: b.x + range * Math.cos(angle), y: b.y + range * Math.sin(angle) }, 0)
 }
 
-function workRate(w: World, u: Entity, course: 'mining' | 'craft') {
+export function workRate(w: World, u: Entity, course: 'mining' | 'craft', withAdvice = true) {
   if (isGod(u)) return course === 'craft' ? divineWork.constructionRate : divineWork.miningRate
-  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1) * workerRate(w, u, course) *
+  return workRates[w.factions.p.levels.efficiency ?? 0] * (u.courses?.includes(course) ? 1.25 : 1) * workerRate(w, u, course, withAdvice) *
     (course === 'mining' ? bonus(u, 'mining') : 1)
 }
 
@@ -372,7 +384,7 @@ function destinationFor(
   let best: Entity | undefined
   let score = Infinity
   for (const b of places) {
-    if (b === u || (storageOnly && !storageCapacity(b)) || !room(b, g) || reserved?.(b, g)) continue
+    if (b.frontier || b === u || (storageOnly && !storageCapacity(b)) || !room(b, g) || reserved?.(b, g)) continue
     const priority = isPlant(b) ? 0 : b.dedicated ? 1 : b.type === 'storehouse' ? 2 : 3
     const d = dist(u, b)
     const rank = priority + d / (1 + d)
@@ -411,7 +423,10 @@ export function unload(w: World, u: Entity, b = delivery(w, u)): boolean {
     if (!u.inv[g]) delete u.inv[g]
     manifest.push(n + ' ' + goods[g])
   }
-  if (manifest.length) earnAP(u, 'delivery')
+  if (manifest.length) {
+    refreshPledges(w)
+    earnAP(u, 'delivery')
+  }
   if (!isGod(u) && !u.history.some((item) => item.startsWith('First delivery')))
     u.history.push('First delivery · ' + manifest.join(', ') + ' to ' + b.name)
   return !total(u.inv)
@@ -505,11 +520,13 @@ function driveAssignment(w: World, u: Entity, t: Task) {
   }
   u.status = 'Delivering ' + goods[g] + ' to ' + b.name
   if (!dock(w, u, b)) return
+  const useful = a.site || usefulDelivery(w, b, g, a.kind === 'haul' ? w.entities[a.source] : undefined)
   const stock = a.site ? siteStock(b) : b.inv
   stock[g] = (stock[g] ?? 0) + n
   u.inv[g]! -= n
   if (!u.inv[g]) delete u.inv[g]
-  earnAP(u, 'delivery')
+  if (!a.site) refreshPledges(w)
+  if (useful) earnAP(u, 'delivery')
   if (a.site && ready(b)) b.status = 'Ready to build · worker level ' + siteLevel(b)
   if (!u.history.some((item) => item.startsWith('First delivery')))
     u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + b.name)
@@ -517,6 +534,7 @@ function driveAssignment(w: World, u: Entity, t: Task) {
 }
 
 function drive(w: World, u: Entity, t: Task) {
+  if (t.blockedMana !== undefined) delete t.blockedMana
   if (u.assignment) return driveAssignment(w, u, t)
   if (t.district) return driveDistrict(w, u, t, capacity(w, u), dock)
   if (t.route) return driveRoute(w, u, t, capacity(w, u), dock)
@@ -558,7 +576,9 @@ function drive(w: World, u: Entity, t: Task) {
 export function tickEconomy(w: World) {
   drain.set(w, 0)
   const own = live(w, 'p')
-  const places = own.filter(operational)
+  // Frontier stores are explicitly supplied by routes and local assignments.
+  for (const b of own) if (b.frontier) supplyFrontier(w, b)
+  const places = own.filter(b => !b.frontier && operational(b))
   tickProduction(w, places)
   const crew = own.filter((u) => isGod(u) || onWorkerDuty(u))
   const god = w.entities[w.factions.p.god]
@@ -607,6 +627,7 @@ export function tickEconomy(w: World) {
       }
     }
   }
+  dispatchAdvice(w, own, (site) => ({ ...constructionCrew(w, site, false), workLeft: siteTime(site) - site.work }))
   for (const u of crew) if (u.task) drive(w, u, u.task)
 }
 
@@ -617,7 +638,7 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
   const g = t.good!
   const free = capacity(w, u) - total(u.inv)
   const exchange = !isGod(u) && !u.assignment && storageCapacity(source) && !source.dedicated && !source.pending
-  const stock = t.staging === 'caster' ? casterStock(w, source, g) : available(source, g)
+  const stock = t.staging === 'caster' ? casterStock(w, source, g) : u.assignment ? haulable(source, g) : available(source, g)
   const n = Math.min(stock, t.quantity ?? Infinity, exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
   if (n <= 0) return finish(u)
   u.status = 'Fetching ' + goods[g] + ' from ' + source.name + ' for ' + b.name
@@ -635,6 +656,7 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
     swap -= count
   }
   u.inv[g] = (u.inv[g] ?? 0) + n
+  if (n > free) refreshPledges(w) // exchanged cargo just became available in storage
   if (t.quantity) t.quantity = n
   delete t.source
 }
@@ -649,7 +671,7 @@ function hasBuilder(crew: Entity[], b: Entity) {
 }
 
 // Quote the current crew only. Deliveries and builders still en route don't affect the estimate.
-export function constructionCrew(w: World, b: Entity) {
+export function constructionCrew(w: World, b: Entity, withAdvice = true) {
   if (!ready(b)) return { count: 0, divine: false, rate: 0, eta: null }
   const level = siteLevel(b)
   const workers = live(w, 'p').filter((u) => onWorkerDuty(u) && u.level >= level && assistingAt(u, b))
@@ -659,7 +681,7 @@ export function constructionCrew(w: World, b: Entity) {
   const divine =
     (level === 1 || workers.length > 0) && assistingAt(god, b) &&
     mana >= divineWork.constructionPerSecond / 20 && !savingForBirth(w, god, divineWork.constructionPerSecond / 20)
-  const rate = workers.reduce((n, u) => n + workRate(w, u, 'craft'), divine ? divineWork.constructionRate : 0)
+  const rate = workers.reduce((n, u) => n + workRate(w, u, 'craft', withAdvice), divine ? divineWork.constructionRate : 0)
   return { count: workers.length, divine, rate, eta: rate ? Math.ceil((siteTime(b) - b.work) / rate - 1e-9) : null }
 }
 
@@ -687,9 +709,13 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     b.work = duration
     const upgrade = b.upgrade && upgradeName(b, b.upgrade)
     completeAssignedSite(w, b)
-    if (b.upgrading) finishUpgrade(b)
+    if (b.upgrading) {
+      for (const advisor of live(w, 'p')) if (advisor.advicePin === b.id) delete advisor.advicePin
+      finishUpgrade(b)
+    }
     else {
       b.inv = {}
+      if (b.frontier) b.fit = b.frontier.fit
       if (b.type === 'house') b.completedAt = w.tick
     }
     b.built = true
@@ -761,6 +787,7 @@ function haul(w: World, u: Entity, t: Task, b: Entity) {
     b.inv[g] = (b.inv[g] ?? 0) + n
     u.inv[g]! -= n
     if (!u.inv[g]) delete u.inv[g]
+    refreshPledges(w)
     earnAP(u, 'delivery')
     if (!u.history.some((s) => s.startsWith('First delivery')))
       u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + b.name)

@@ -68,18 +68,18 @@ export const dotDetails = (w: World, d: Entity) =>
 export const title = (role: string) => role[0].toUpperCase() + role.slice(1)
 export const description: Record<string, string> = {
   temple: 'Seated worshippers restore mana and ponder together.',
-  house: 'Adds six beds. Research larger houses to double capacity.',
+  house: 'Adds six beds. After the first six dots, sleep takes 25% longer without a nearby Retreat or active Waystation (12 residents within 150 units).',
   hall: 'Two scientists can collaborate on one project or pursue separate discoveries.',
   station: 'Command up to four soldiers as one unit. Expand to six or eight seats and add two Faith positions with a Military Faith Outpost.',
-  storehouse: 'Holds 160 items at first. Upgrade for more room or dedicate it to one resource for 50% extra space.',
+  storehouse: 'Holds 160 items at first. Each upgrade adds space and one outbound line. Dedication gives 50% extra space. Build a frontier base from a secured beacon.',
   militarySchool: 'Promote soldiers and teach individual skills. Research each doctrine at a Military Science Hall.',
   workerSchool: 'Train builders and tradespeople. Workers, scientists and military dots can study energy and sleep here.',
   university: 'Train scientists to lead advanced projects. Research each elective at a standard or Industrial Science Hall, then teach it here.',
-  faithSchool: 'Train worshippers to lead advanced blessings. Ponder at the Temple to unlock classes, including energy and sleep, and improve every Faith School.',
+  faithSchool: 'Train worshippers in energy and sleep here. Ponder at the Temple to unlock specialist classes and improve every Faith School.',
 }
 
-export function energyMeter(d: Entity) {
-  const fraction = energyFraction(d)
+export function energyMeter(d: Entity, w: World) {
+  const fraction = energyFraction(d, w)
   const low = fraction <= 0.2 && d.rest === undefined
   const label = d.infinite ? 'Infinite energy' :
     (low ? 'Low energy' : 'Energy') + ' · ' + Math.ceil(fraction * 100) + '%'

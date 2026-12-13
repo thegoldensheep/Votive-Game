@@ -1,6 +1,6 @@
 import { districtNeeds, ownsPledge } from './campaign'
 import { needs, ready, siteCost, siteLevel } from './construction'
-import { goods, speeds } from './data'
+import { goods } from './data'
 import { capacity } from './economy'
 import { walkingSeconds } from './gates'
 import { dist, type Cost, type Entity, type Good, type Task, type World } from './model'
@@ -171,7 +171,7 @@ export function dispatch(
           const trip = source ? walkingSeconds(w, d, source) +
             walkingSeconds(w, { ...d, x: source.x, y: source.y }, target) : walkingSeconds(w, d, target)
           // Prefer idle workers, then near-term deliveries with useful capacity.
-          const time = (task ? 1e6 : 0) + trip / speeds[w.factions.p.levels.movement ?? 0] + 1 / n
+          const time = (task ? 1e6 : 0) + trip + 1 / n
           if (!best || time < best.time) best = { d, source, n, time }
         }
         if (d.inv[good] && (!r.sources || staging === 'caster')) {

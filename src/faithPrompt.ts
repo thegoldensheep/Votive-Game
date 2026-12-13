@@ -2,13 +2,25 @@ import { unavailable } from './energy'
 import { type World, type Entity, dist, live } from './model'
 import { conversionIssue, slots, staff } from './education'
 import { total } from './production'
+import { spawnStatus } from './spawning'
+import { divineWork, spawnMana } from './data'
+
+export function prayerNeed(w: World) {
+  const f = w.factions.p
+  const cost = w.entities[f.god].task?.blockedMana
+  if (cost && f.charge < cost)
+    return cost === divineWork.transfer ? 'A transfer needs ' + cost + ' mana' : 'God needs mana to continue working'
+  if (f.autoSpawn && f.charge < spawnMana && spawnStatus(w).readyExceptMana)
+    return 'Auto-spawn needs ' + spawnMana + ' mana'
+  return ''
+}
 
 export function faithCandidate(w: World, offered?: string) {
   const f = w.factions.p
-  if (f.faithPromptDone || f.charge >= 1) return
+  if (f.faithPromptDone || f.charge >= spawnMana) return
   const temple = w.entities[f.temple]
   const dots = live(w, f.id).filter((d) => d.kind === 'dot')
-  if (!slots(w, temple) || dots.some((d) => d.post === temple.id)) return
+  if (!slots(w, temple) || dots.some((d) => d.post === temple.id || (d.post && d.training?.post === temple.id)) || !prayerNeed(w)) return
 
   // Keep the offer steady as workers move. A free faith dot always takes
   // precedence over a permanent conversion, even if the offer was open.

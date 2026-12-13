@@ -4,7 +4,7 @@ import { science } from './curriculum'
 import { goods } from './data'
 import { walkingSeconds } from './gates'
 import { live, type AssignmentAction, type AssignmentArea, type Entity, type Good, type World } from './model'
-import { available, contents, isPlant, operational, outputLimit, recipe, room, storageCapacity } from './production'
+import { haulable, contents, isPlant, operational, outputLimit, recipe, room, storageCapacity } from './production'
 import { projectName } from './projectQueue'
 
 // Storehouses already have names with numbers. Most other buildings share a
@@ -106,7 +106,7 @@ export function suggestions(w: World, d: Entity, area: AssignmentArea, selected:
   // Include future output and planned stocks. A temporarily empty machine is
   // still a useful source when planning a chain before starting production.
   function sourceGoods(b: Entity) {
-    const stock = new Set(contents(b.inv).filter((g) => available(b, g)))
+    const stock = new Set(contents(b.inv).filter((g) => haulable(b, g)))
     if (isPlant(b)) stock.add(recipe(b).output)
     if (storageCapacity(b)) {
       const dedicated = b.dedicated ?? b.pending
@@ -133,7 +133,7 @@ export function suggestions(w: World, d: Entity, area: AssignmentArea, selected:
       const mine = !source && mines.find((e) => e.type === good)
       const output = source && isPlant(source) && recipe(source).output === good
       const fed = output && links.some((a) => a.target === source.id && !a.site && a.good === recipe(source).input)
-      const pickup = source ? available(source, good) : d.inv[good] ?? 0
+      const pickup = source ? haulable(source, good) : d.inv[good] ?? 0
       const base = source
         ? { kind: 'haul' as const, source: source.id }
         : { kind: 'deliver' as const }

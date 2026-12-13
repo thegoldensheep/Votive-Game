@@ -71,8 +71,15 @@ export function casterPanel(w: World, d: Entity, individual = false) {
   const blocked = onDuty && d.fieldSpells?.length && wingReadyIssue(w, d)
   const supply = onDuty && supplyIssue(w, d)
   return `<div class="wing-status">
-    <div class="row">${crystals.map((good) =>
-      `<strong style="color:${colors[good]}">${good} ${d.pouch?.[good] ?? 0}/${cap}</strong>`).join('')}</div>
+    ${crystals.map((good) => {
+      const setting = d.pouchMode?.[good] ?? 'auto'
+      return `<div class="row" role="group" aria-label="${good} pouch">
+        <strong style="color:${colors[good]}">${good} ${d.pouch?.[good] ?? 0}/${cap}</strong>
+        ${['auto', 'preload', 'return'].map(mode =>
+          `<button ${attr('pouchMode', { actor: d.id, good, mode })} aria-pressed="${mode === setting}"
+            class="${mode === setting ? 'selected' : ''}">${title(mode)}</button>`).join('')}</div>`
+    }).join('')}
+    <small>Auto fills for learned spells. Preload fills in advance. Return empties the pouch at nearby storage and stops refills.</small>
     <small>${individual && d.fieldSpells?.length
       ? d.fieldSpells.map((id) => fieldNames[id] + ' · ' + fieldEffect(id, d)).join('<br>')
       : spellList(d)}</small>
@@ -118,7 +125,7 @@ export function wingStaffing(w: World, b: Entity, seat: number, candidate?: stri
     const warning = transferWarning(w, d)
     return `<div class="card between"><div><h4>${icon('Triangle')}${esc(dotName(w, d))} · Faith ${ranks[d.level - 1]}</h4>
       <small>${esc(d.status)} · ${spellList(d)}</small>
-      ${energyMeter(d)}
+      ${energyMeter(d, w)}
       ${warning ? '<small class="warn">' + esc(warning) + '</small>' : ''}</div>
       <div class="row">${candidate
         ? btn('Cancel', 'prev') + btn(d.post ? 'Confirm transfer' : 'Assign to outpost', 'assign', {
