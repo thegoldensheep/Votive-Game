@@ -94,8 +94,6 @@ it.each(['faith', 'scientist', 'military'] as const)('teaches %s dots without gr
   const studySleep = () => command(w, 'assign', { actor: d.id, target: academy.id, course: 'sleep' })
   if (role === 'faith') {
     expect(enroll(d, 'sleep')).toMatch(/Faith School/)
-    expect(studySleep()).toMatch(/Ponder/)
-    f.levels.faithSleep = 1
   }
   if (role === 'scientist') d.override = 'copper'
   expect(enrollment(w, academy, d.id)).toContain('Efficient sleep I')

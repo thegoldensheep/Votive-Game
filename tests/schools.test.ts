@@ -242,6 +242,28 @@ it('keeps a worshipper praying below 25 mana, then trains for the Rite, unless e
   expect(b.post).toBe(chapel.id)
 })
 
+it('promotes a lone worshipper for the first waiting teaching with a safe mana buffer, then starts it', () => {
+  const { w, f, temple, school, dot } = settlement()
+  f.age = 2
+  f.gift = 'gates'
+  f.levels.reservoir = 2
+  school('faithSchool')
+  const priest = dot('faith', 0, temple)
+  priest.level = 2
+  expect(command(w, 'queueProject', { target: temple.id, id: 'reservoir', tier: 3 })).toBe('')
+  f.charge = 24.9
+  step(w)
+  expect(priest.post).toBe(temple.id)
+  f.charge = 25
+  step(w)
+  expect(priest.training?.course).toBe('level')
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  step(copy, 30 * 20)
+  expect(copy.entities[priest.id]).toMatchObject({ level: 3, post: temple.id, seated: true })
+  expect(copy.factions.p.ponder).toBe('reservoir')
+  expect(copy.factions.p.progress.reservoir).toBeGreaterThan(0)
+})
+
 it('chooses the nearest equally useful worker through active gates and leaves manual jobs alone', () => {
   const { w, f, dot, school } = settlement()
   const near = dot('worker', 80), far = dot('worker', -200), manual = dot('worker', 99)

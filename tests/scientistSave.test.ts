@@ -33,7 +33,7 @@ it('copies completed shared research once before validating old University insta
   school.materials = { Fe: 8, Cu: 4, Orange: 2 }
   school.upgradeQueue = [{ key: 'tuition', tier: 1 }]
   const copy = reload(w)
-  expect(copy.revision).toBe(8)
+  expect(copy.revision).toBe(9)
   expect(copy.entities).toEqual(w.entities)
   expect(copy.factions.p.levels).toEqual({ ...f.levels, universitySeats: 2, universityTuition: 1 })
   expect(copy.factions.p.progress).toEqual({ tuition: 145.25 })

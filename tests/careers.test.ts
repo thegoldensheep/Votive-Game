@@ -9,6 +9,7 @@ import { energyFraction, maxEnergy, sleepTicks, tickEnergy, useEnergy } from '..
 import { manaRate, ponderRate, scienceRate } from '../src/progression'
 import { prayerDiscounts } from '../src/faith'
 import { walkingSeconds } from '../src/gates'
+import { tickEconomy } from '../src/economy'
 import { enemyAttack, fieldCast, soldierAttack } from '../src/battle'
 import { worldWithoutConstruction } from './fixtures'
 
@@ -76,11 +77,64 @@ it('requires a continuous job for the artisan, and nets the installation, mining
   expect(workerRate(w, artisan, 'craft')).toBe(1)
   const advisor = dot('scientist')
   expect(pick(advisor, 'inventor')).toBe('')
-  tickCareers(w)
+  Object.assign(site, { upgrade: 'houses', materials: { Fe: 3, Cu: 2 } })
+  tickEconomy(w)
   expect(workerRate(w, artisan, 'craft')).toBe(1.5)
   expect(command(w, 'deleteBuilding', { target: site.id, confirm: true })).toBe('')
   expect(artisan.craftStreak).toBeUndefined()
   expect(() => encodeSnapshot(w)).not.toThrow()
+})
+
+it('sends Engineers to productive jobs, honors pins across reloads and waits without draining energy', () => {
+  const { w, f, build, dot, pick } = scenario()
+  f.levels.houses = 1
+  command(w, 'hold')
+  const site = (x: number, name: string) => Object.assign(build('house'), {
+    x, name, upgrade: 'houses', upgrading: true, materials: {}, work: 0,
+  })
+  const near = site(0, 'Near'), far = site(80, 'Far')
+  const builder = dot()
+  builder.x = far.x
+  far.materials = { Fe: 3, Cu: 2 }
+  expect(command(w, 'assist', { actor: builder.id, target: far.id })).toBe('')
+  const expert = dot('scientist')
+  expect(pick(expert, 'inventor')).toBe('')
+  step(w, 25)
+  expect(expert.status).toBe('Advising Far')
+  expect(far.work).toBeGreaterThan(25 / 20)
+  expect(near.work).toBe(0)
+  expect(careerPanel(w, expert)).toContain('Pin · Near')
+  const pin = { actor: expert.id, target: near.id }
+  expect(command(w, 'pinAdvice', pin)).toBe('')
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  const adviser = copy.entities[expert.id]
+  expect(adviser.advicePin).toBe(near.id)
+  step(copy, 100)
+  expect(adviser.energy).toBe(expert.energy)
+  expect(adviser.status).toContain('Waiting')
+  const next = copy.entities[near.id]
+  next.materials = { Fe: 3, Cu: 2 }
+  const worker = spawn(copy, { kind: 'dot', x: 0, y: 0, owner: 'p', home: f.temple, level: 2 })
+  expect(command(copy, 'assist', { actor: worker.id, target: near.id })).toBe('')
+  step(copy, 30)
+  expect(adviser.status).toBe('Advising Near')
+  expect(adviser.energy).toBe(expert.energy! - 30)
+  next.work = 59.99
+  step(copy)
+  expect(adviser.advicePin).toBeUndefined()
+  expect(command(copy, 'pinAdvice', pin)).toBeTruthy()
+  // The same delivery should attract an unpinned adviser when more work remains here.
+  expect(command(w, 'pinAdvice', { ...pin, target: '' })).toBe('')
+  near.materials = { Fe: 3, Cu: 2 }
+  far.work = 54
+  expect(command(w, 'assist', { actor: dot().id, target: near.id })).toBe('')
+  step(w, 25)
+  expect(expert.status).toBe('Advising Near')
+  expect(command(w, 'pinAdvice', pin)).toBe('')
+  expect(command(w, 'deleteBuilding', { target: near.id, confirm: true })).toBe('')
+  expect(expert.advicePin).toBeUndefined()
+  expert.advicePin = near.id
+  expect(() => encodeSnapshot(w)).toThrow(/career/)
 })
 
 it('does not stack prayer specialties and applies the strongest spell discount', () => {

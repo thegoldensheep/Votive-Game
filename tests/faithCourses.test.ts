@@ -3,6 +3,8 @@ import { spawn, type Entity } from '../src/model'
 import { command, step } from '../src/sim'
 import { canAttend, courseIssue, slots, trainingSeconds, trainingTicks } from '../src/education'
 import { faithCourses } from '../src/faith'
+import { maxEnergy, sleepTicks } from '../src/energy'
+import { decodeSnapshot, encodeSnapshot } from '../src/snapshot'
 import { worldWithoutConstruction } from './fixtures'
 
 function setup() {
@@ -90,16 +92,13 @@ it('preserves study progress when resuming after a school speed blessing', () =>
   expect(d.faithRanks?.devotion).toBe(1)
 })
 
-it('keeps earned energy upgrades and requires the next teaching for faith students, including bumps', () => {
+it('keeps earned energy upgrades and admits faith students without Temple rest teachings, including bumps', () => {
   const { w, f, school, workerSchool, worshipper } = setup()
   f.age = 2
   f.gift = 'gates'
   const d = Object.assign(worshipper(), { level: 4, energyRank: 1, sleepRank: 2 })
   const bump = () => command(w, 'schoolQueue', { actor: d.id, enabled: true })
   workerSchool.autoAssign = true
-  f.levels.faithEnergy = 1
-  expect(bump()).toBeTruthy()
-  f.levels.faithEnergy = 2
   expect(bump()).toBe('')
   step(w)
   expect(d.training).toBeUndefined()
@@ -112,8 +111,6 @@ it('keeps earned energy upgrades and requires the next teaching for faith studen
   step(w)
   expect(d.energyRank).toBe(2)
   const choose = () => command(w, 'career', { actor:d.id, path:'endurance', confirm:true })
-  expect(choose()).toMatch(/Ponder/)
-  f.levels.faithInfinite = 1
   step(w)
   expect(d.training).toBeUndefined()
   expect(d.restPath).toBeUndefined()
@@ -145,4 +142,35 @@ it('protects the last worshipper while prioritizing essential levels, lower tier
   novice.seated = true
   step(w)
   expect(novice.training?.course ?? priest.training?.course).toBe('contemplation')
+})
+
+it.each([true, false])('keeps rest training and shared blessings independent of conversion order (Faith first %s)', (early) => {
+  const { w, f, school, workerSchool, enroll } = setup()
+  f.age = 2
+  f.gift = 'gates'
+  const dot = spawn(w, { kind: 'dot', owner: 'p', x: 0, y: 0, home: f.temple })
+  const convert = () => {
+    expect(command(w, 'assign', { actor: dot.id, target: f.temple, confirm: true })).toBe('')
+    step(w, 16 * 20)
+  }
+  if (early) convert()
+  for (const course of ['energy', 'sleep', 'energy', 'sleep']) {
+    expect(enroll(dot, course, early ? school : workerSchool)).toBe('')
+    dot.seated = true
+    step(w, 150)
+  }
+  expect(command(w, 'career', { actor: dot.id, path: 'restoration', confirm: true })).toBe('')
+  if (!early) convert()
+  const copy = decodeSnapshot(encodeSnapshot(w)).world
+  const graduate = copy.entities[dot.id]
+  expect(graduate).toMatchObject({ dotType: 'faith', sleepRank: 2, energyRank: 2, restPath: 'restoration' })
+  expect(sleepTicks(graduate, copy)).toBe(15 * 20)
+  Object.assign(copy.factions.p.levels, { faithSleep: 2, faithEnergy: 2, faithInfinite: 1 })
+  expect(sleepTicks(graduate, copy)).toBe(13.5 * 20)
+  graduate.energy = maxEnergy(graduate, copy)
+  expect(graduate.energy).toBe(660 * 20)
+  expect(() => encodeSnapshot(copy)).not.toThrow()
+  Object.assign(graduate, { x: 140, y: 0, seated: false, rest: -1, energy: 0 })
+  step(copy)
+  expect(140 - graduate.x).toBeCloseTo(55 * 1.1 / 20)
 })

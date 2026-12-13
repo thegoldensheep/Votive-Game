@@ -1,7 +1,8 @@
 import { expect, it } from 'vitest'
 import { command, step } from '../src/sim'
 import { spawn } from '../src/model'
-import { spellTerms } from '../src/divine'
+import { canConsecrate, spellTerms } from '../src/divine'
+import { spellbook } from '../src/divineUI'
 import { manaCap, prayerDiscounts, schoolReduction } from '../src/faith'
 import { canUpgrade } from '../src/construction'
 import { slots } from '../src/education'
@@ -60,6 +61,38 @@ it('keeps the new Temple curriculum separate from industrial research and enforc
   expect(project('faithInfinite').blocked).toMatch(/Reserves II/)
   f.levels.faithSleep = f.levels.faithEnergy = 2
   expect(project('faithInfinite')).toMatchObject({ cost: 1944, blocked: '' })
+})
+
+it.each(['rest', 'class'])('counts one understudy during %s for prayer, teaching, price and consecration', (absence) => {
+  const { w, f, home, pray, build } = setup()
+  f.age = 2
+  f.gift = 'scholar'
+  Object.assign(f.levels, { revelation: 1, reservoir: 2, intercession: 3 })
+  pray(0)
+  const absent = pray(1)
+  if (absence === 'rest') Object.assign(absent, { seated: false, rest: 100, energy: 0 })
+  else expect(command(w, 'assign', { actor: absent.id, target: build('faithSchool').id })).toBe('')
+  const cover = spawn(w, {
+    x: 0, y: 0, kind: 'dot', owner: 'p', home: home.id, dotType: 'faith', level: 3,
+    career: 'revelation', faithRanks: { intercession: 3 },
+  })
+  expect(command(w, 'queueProject', { target: f.temple, id: 'reservoir', tier: 3 })).toBe('')
+  step(w)
+  expect(f.ponder).toBe('reservoir')
+  expect(cover.energy).toBe(5999)
+  expect(manaFlow(w).generated).toBe(2)
+  expect(spellTerms(w, 'revelation').mana).toBe(12)
+  expect(spellbook(w)).toContain('12 mana')
+  const point = { x: 40, y: 30 }
+  expect(canConsecrate(w, point)).toBe(true)
+  expect(canConsecrate(w, { x: 301, y: 0 })).toBe(false)
+  const before = f.charge
+  expect(command(w, 'cast', { id: 'revelation', ...point })).toBe('')
+  expect(f.charge).toBe(before - 12)
+  expect(f.consecration).toEqual(point)
+  Object.assign(cover, { rest: 5, energy: 0 })
+  expect(canConsecrate(w, point)).toBe(false)
+  expect(spellTerms(w, 'revelation').mana).toBe(20)
 })
 
 it('expands mana through real pondering, preserves the balance and clamps prayer and ice at each cap', () => {
@@ -133,7 +166,7 @@ it('migrates legacy faith study and school improvements without losing progress 
   d.training = { course: 'sleep', progress: 912, post: d.home, seat: 0 }
   d.energyRank = 1
   const copy = decodeSnapshot(encodeSnapshot(w)).world
-  expect(copy.revision).toBe(8)
+  expect(copy.revision).toBe(9)
   expect(copy.entities[d.id].post).toBeUndefined()
   expect(copy.entities[d.id].energyRank).toBe(1)
   expect(copy.entities[d.id].training).toEqual(d.training)

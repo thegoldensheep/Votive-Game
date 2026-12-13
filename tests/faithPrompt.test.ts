@@ -9,6 +9,7 @@ function setup() {
   const w = createWorld()
   const f = w.factions.p
   f.charge = 0
+  w.entities[f.god].inv.Fe = 2
   const dot = (x: number) => spawn(w, { kind: 'dot', owner: 'p', home: f.temple, x, y: 0 })
   const assign = (actor: string) => command(w, 'faithPrompt', { actor, confirm: true })
   return { w, f, dot, assign }
@@ -16,14 +17,14 @@ function setup() {
 
 const reload = (w: World) => decodeSnapshot(encodeSnapshot(w)).world
 
-it('offers help at displayed zero and sends just one worker to pray, even across saves', () => {
+it('offers help on a blocked birth and sends just one worker to pray, even across saves', () => {
   const { w, f, dot, assign } = setup()
   expect(faithCandidate(w)).toBeUndefined()
   const worker = dot(100)
   expect(command(w, 'hold')).toBe('') // Isolate prayer income from automatic work.
   worker.level = 2
   worker.courses = ['mining']
-  f.charge = 1
+  f.charge = 8
   expect(faithCandidate(w)).toBeUndefined()
   f.charge = 0.975
   expect(faithCandidate(w)).toBe(worker)
@@ -47,6 +48,7 @@ it('offers help at displayed zero and sends just one worker to pray, even across
 
 it('preserves manual orders, prioritizes training investment, then idleness and proximity', () => {
   const { w, dot } = setup()
+  spawn(w, { kind: 'building', owner: 'p', type: 'house', x: 90, y: 0 })
   const manual = dot(1)
   expect(command(w, 'hold', { actor: manual.id })).toBe('')
   Object.assign(dot(2), { energy: 0, rest: 100 })
@@ -77,7 +79,7 @@ it('rechecks the named dot, housing and temple before executing a paused command
   expect(assign(offered.id)).not.toBe('')
   expect(spare.dotType).toBe('worker')
   expect(f.faithPromptDone).toBeFalsy()
-  f.charge = 1
+  f.charge = 8
   expect(assign(spare.id)).not.toBe('')
   f.charge = 0
   offered.dotType = 'scientist'
@@ -93,7 +95,7 @@ it('does not offer another worker while a worshipper is on the way or already se
   const { w, f, dot } = setup()
   const priest = dot(80)
   dot(20)
-  f.charge = 5
+  f.charge = 8
   const order = { actor: priest.id, target: f.temple, confirm: true }
   expect(command(w, 'assign', order)).toBe('')
   expect(f.faithPromptDone).toBeFalsy()
@@ -130,4 +132,29 @@ it('shows the conversion warning only for workers and permanently honors dismiss
   expect(command(w, 'dismissFaithPrompt')).toBe('')
   expect(candidate.post).toBeUndefined()
   expect(faithCandidate(reload(w))).toBeUndefined()
+})
+
+it.each([0.9, 1.1, 1.5, 7.9])('only offers help for unaffordable actions at %s mana', (mana) => {
+  const { w, f, dot } = setup()
+  const worker = dot(20)
+  const god = w.entities[f.god]
+  f.charge = mana
+  expect(faithCandidate(w)).toBe(worker)
+  f.autoSpawn = false
+  expect(faithCandidate(w)).toBeUndefined()
+  god.x = god.y = 0
+  expect(command(w, 'unload', { actor: god.id, target: f.temple })).toBe('')
+  step(w)
+  expect(faithCandidate(w)).toBe(mana < 1.5 ? worker : undefined)
+  expect(faithCandidate(reload(w))?.id).toBe(mana < 1.5 ? worker.id : undefined)
+  f.autoSpawn = true
+  Object.assign(dot(0), { dotType: 'faith', post: f.temple, seat: 0, seated: true })
+  expect(faithCandidate(w)).toBeUndefined()
+})
+
+it('offers a recovery in the hands-off opening even at positive mana', () => {
+  const w = createWorld()
+  step(w, 4 * 60 * 20)
+  expect(w.factions.p.charge).toBeGreaterThan(0)
+  expect(faithCandidate(w)).toBeDefined()
 })
