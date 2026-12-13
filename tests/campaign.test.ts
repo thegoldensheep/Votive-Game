@@ -147,7 +147,7 @@ it('shelters a migrated world until acknowledged, forecasts a wave and lets the 
   delete w.factions.p.work
   const copy = reload(w),
     a = copy.factions.p.work!
-  expect(copy.revision).toBe(8)
+  expect(copy.revision).toBe(9)
   step(copy, 20)
   expect(a.tide).toBeUndefined()
   expect(a.blueprint).toBe('exchange')
@@ -184,6 +184,7 @@ it('allows only castings that fit and finishes a lone remaining socket after rel
 
 it('repairs a beacon for one automatic press bypass and completes a rolling delivery in three lots', () => {
   const { w, a, home } = fixture(2)
+  a.suppliers = { ember: true, verdant: true, astral: true }
   a.offerIndex = 1
   destination(w, 'reliquary').inv = { Fe: 4, Orange: 2 }
   expect(send(w, 'contract', { index: 0 })).toBe('')
@@ -206,6 +207,7 @@ it('repairs a beacon for one automatic press bypass and completes a rolling deli
 
 it('defers a winter delivery until six unreserved iron are available at home', () => {
   const { w, a, home } = fixture(2)
+  a.suppliers = { ember: true, verdant: true, astral: true }
   a.offerIndex = 5
   home.inv.Fe = 5
   destination(w, 'crucible').inv = { Ice: 3, Cu: 4 }

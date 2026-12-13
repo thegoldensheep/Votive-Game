@@ -22,13 +22,13 @@ function settlement() {
   return { w, f, base, home, hall, copper }
 }
 
-it.each(['training', 'plant', 'deliveries', 'mastery'])(
+it.each(['training', 'plant', 'deliveries', 'supply lines'])(
   'allows Ascension without %s, while insisting on the Rite and three current trials',
   (skip) => {
     const { w, f, base, home, copper } = settlement()
     if (skip === 'plant') delete copper.improvements
     if (skip === 'deliveries') f.work!.completed = 2
-    if (skip === 'mastery') delete f.levels.mastery
+    if (skip === 'supply lines') delete f.work!.lineTrial
     if (skip !== 'training') {
       expect(savingOffering(w)).toBe(false)
       for (const dotType of ['worker', 'scientist', 'faith'] as const)

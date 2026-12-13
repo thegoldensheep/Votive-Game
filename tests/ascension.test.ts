@@ -24,10 +24,13 @@ it.each(['gates', 'scholar', 'alchemy'])(
     })
     const plant = spawn(w, { kind: 'building', owner: 'p', home: home.id, type: 'copperPlant', x: -60, y: 0 })
     foundingTrials(w)
+    delete f.work!.lineTrial
     expect(ascend()).toMatch(/trials · 1\/3/)
     plant.improvements = { speed: 1 }
     expect(ascend()).toMatch(/trials · 2\/3/)
     Object.assign(f.levels, { copper: 1, speed: 1, industrial: 1, mastery: 1 })
+    expect(ascend()).toMatch(/trials · 2\/3/)
+    f.work!.lineTrial = true
     expect(ascend()).toMatch(/Rite/)
     f.levels.rite = 1
     expect(ascend()).toMatch(/ingots/)

@@ -1,12 +1,12 @@
 import { live, spawn, type World } from '../src/model'
 import { createWorld } from '../src/sim'
 
-// Supplies the external trial and the hall half of the industrial trial.
-// Callers supply the plant and research so milestone transitions stay testable.
+// Supply external and logistics trials and the hall half of the industrial trial.
 export function foundingTrials(w: World) {
   const f = w.factions.p
   f.work!.blueprint = 'exchange'
   f.work!.completed = 3
+  f.work!.lineTrial = true
   f.levels.industrial = 1
   return spawn(w, {
     kind: 'building', type: 'hall', branch: 'industrial', owner: 'p', home: f.temple, x: 100, y: 140,
