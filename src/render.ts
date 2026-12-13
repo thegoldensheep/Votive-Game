@@ -50,7 +50,7 @@ const sheetResize = new ResizeObserver(() => {
   bounds = undefined
 })
 export function playfield(s: Session, refresh = false) {
-  const sheet = s.v.panel && s.w ? document.getElementById('sheet') : null
+  const sheet = (s.v.panel || s.assignment) && s.w ? document.getElementById('sheet') : null
   if (!refresh && sheet && sheet === observedSheet && bounds) return bounds
   const header = document.querySelector<HTMLElement>('#app header')
   if (sheet !== observedSheet) {
@@ -65,7 +65,7 @@ export function playfield(s: Session, refresh = false) {
   return bounds
 }
 export function center(s: Session) {
-  if (s.v.panel && s.w) return playfield(s)
+  if ((s.v.panel || s.assignment) && s.w) return playfield(s)
   if (observedSheet) {
     sheetResize.disconnect()
     observedSheet = null
@@ -475,7 +475,9 @@ function renderMap(s: Session, t: number, alpha: number) {
     z = cam.z,
     origin = center(s)
   const at = (p: Point) => ({ x: origin.x + (p.x - cam.x) * z, y: origin.y + (p.y - cam.y) * z })
-  const sel = w.entities[v.selected],
+  const editor = s.assignment
+  const previewDot = editor && editor.step !== 'view' ? w.entities[editor.actor] : undefined
+  const sel = w.entities[editor?.actor ?? v.selected],
     god = w.entities[f.god],
     home = w.entities[f.temple]
   const seen = live(w).filter(
@@ -495,11 +497,11 @@ function renderMap(s: Session, t: number, alpha: number) {
   sky({ x: cam.x * z, y: cam.y * z }, t)
   const base = at(home)
   const regional = z < 0.4
-  const opening = f.lastSpawn === null && v.hints && !aim && !regional
+  const opening = !editor && f.lastSpawn === null && v.hints && !aim && !regional
   const needsOre =
     opening &&
     !seen.some((e) => e.type === 'ironPlant' && e.built && (e.inv.O ?? 0) + (e.inv.Fe ?? 0) * 4 >= 8)
-  const station = unitStation(w, sel)
+  const station = editor ? undefined : unitStation(w, sel)
   const squad = station && new Set(unitRoster(w, station))
   if (station?.unitOrder && squad?.size) {
     const order = station.unitOrder
@@ -538,6 +540,7 @@ function renderMap(s: Session, t: number, alpha: number) {
     portal(at(route.entrance), at(route.exit), Math.max(5, 11 * z), color, t, route.active)
   }
   for (const e of seen) {
+    if (e === previewDot) continue
     if (e.rest !== undefined) {
       if (e.rest < 0 && e === sel) dashed(at(e), at(w.entities[e.home]), f.color + '80')
       continue
@@ -568,6 +571,7 @@ function renderMap(s: Session, t: number, alpha: number) {
   const primary = foe && escortSlot >= 0 ? escortPositions(w, foe)[escortSlot] : foe
   seen.sort((a, b) => layers[a.kind] - layers[b.kind])
   for (const e of seen) {
+    if (e === previewDot) continue
     const { x, y } = at(interpolate(e, w.tick, alpha))
     const r = Math.max(e.kind === 'dot' ? 4.25 : 3, e.r * z)
     if (x < -r * 2 || x > W + r * 2 || y < -r * 2 || y > H + r * 2) continue
@@ -728,6 +732,36 @@ function renderMap(s: Session, t: number, alpha: number) {
     const r = Math.max(site.r * z, 3)
     structure(x, y, r, site.type, gold, false)
     outline(x, y, r + 4, gold)
+  }
+  if (editor) {
+    const { area } = editor
+    const { x, y } = at(area.center)
+    fill(x, y, area.radius * z, 'rgba(255,255,255,0.30)')
+    arc(x, y, area.radius * z, '#ffffffdd', 1.5)
+    // Mark the endpoints of existing work even after the player selects
+    // another object. Missing targets never receive a replacement marker.
+    const endpoints = new Set<string>()
+    for (const action of area.actions) {
+      if (action.completed || action.missing) continue
+      endpoints.add('post' in action ? action.post : action.kind === 'mine' ? action.resource : action.target)
+      if ('source' in action) endpoints.add(action.source)
+    }
+    if (editor.selected) endpoints.add(editor.selected)
+    for (const id of endpoints) {
+      const target = w.entities[id]
+      if (!target) continue
+      const p = at(target)
+      const r = Math.max(5, target.r * z) + 6
+      if (id === editor.selected) arc(p.x, p.y, r + 2, gold, 2.5)
+      else outline(p.x, p.y, r, dist(target, area.center) > area.radius ? danger : f.color)
+    }
+    if (previewDot) {
+      const r = Math.max(5, previewDot.r * z)
+      dot(previewDot, x, y, r, f.color, s.pref.outline)
+      outline(x, y, r + 8, ivory)
+    } else {
+      outline(x, y, 6, ivory)
+    }
   }
   if (aim) {
     const { x, y } = at(aim.pos)

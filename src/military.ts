@@ -86,4 +86,4 @@ export function stationOf(w: World, d: Entity): Entity | undefined {
   const b = id && w.entities[id]
   if (b && b.type === 'station' && b.improvements?.outpost && b.built && !b.dead) return b
 }
-export const dotName = (w: World, d: Entity) => d.name + (stationOf(w, d) ? ' · Faith Military' : '')
+export const dotName = (w: World, d: Entity) => (d.assignment ? 'Assigned ' : '') + d.name + (stationOf(w, d) ? ' · Faith Military' : '')

@@ -3,6 +3,7 @@ import { faith, science, type Subject, type Branch } from './curriculum'
 import { goods, numerals } from './data'
 import { stored } from './production'
 import { spells } from './divine'
+import { dotName } from './military'
 
 export function subject(id: string) {
   if (Object.hasOwn(science, id)) return science[id]
@@ -40,6 +41,34 @@ export function price(w: World, id: string, level: number, rank = w.factions.p.l
   if (crystal && (rank !== (w.factions.p.levels[id] ?? 0) || w.factions.p.progress[id] === undefined))
     return { crystal, count: level === 4 ? 6 : 3 }
 }
+
+// Named tiers have priority over general hall duty. Recheck shared progress:
+// another scientist may have finished a tier while this dot was away.
+export function assignedTier(w: World, d: Entity, skill = d.level) {
+  const plan = d.assignment
+  const hall = d.post && w.entities[d.post]
+  if (!plan || !hall || !isHall(hall) || plan.arriving) return
+  const f = w.factions.p
+  let best: Extract<typeof plan.actions[number], { kind: 'research' }> | undefined
+  let fraction = -1
+  for (const a of plan.actions) {
+    if (a.kind !== 'research' || a.missing || a.completed || a.post !== hall.id) continue
+    const def = science[a.project]
+    if (!def || !accepts(hall, def.branch) || (f.levels[a.project] ?? 0) + 1 !== a.tier) continue
+    const { level, age, cost } = requirement(f, a.project, def)
+    if (skill < level || prerequisite(f, a.project, def, age) || price(w, a.project, level)) continue
+    if (a.id === plan.activeActionId) return a
+    const progress = (f.progress[a.project] ?? 0) / cost
+    if (progress > fraction) {
+      best = a
+      fraction = progress
+    }
+  }
+  return best
+}
+
+export const followsHall = (dot: Entity) => !dot.assignment ||
+  dot.assignment.actions.some((a) => a.kind === 'hallDuty' && a.post === dot.post && !a.missing)
 
 export function crystalIssue(w: World, fee: NonNullable<ReturnType<typeof price>>) {
   const missing = fee.count - stored(w, fee.crystal, true)
@@ -166,6 +195,7 @@ export function projectQueueOrder(w: World, action: string, p: any) {
     const dot = p.actor === undefined ? undefined : w.entities[p.actor]
     if (p.actor !== undefined && (junior || !isHall(post) || !dot || dot.dead || dot.owner !== 'p' ||
       dot.kind !== 'dot' || dot.dotType !== 'scientist' || dot.post !== post.id)) return 'Choose a scientist at this hall'
+    if (dot?.assignment) return 'Edit or clear this scientist’s assignment first'
     const lane = laneFor(w, post, dot, junior)
     if (action === 'editProjectQueue') {
       const old = lane.queue[p.index]
@@ -204,9 +234,12 @@ export function projectBlocker(w: World, lane: Lane, item: QueuedProject, staff:
   const rank = numerals[level - 1]
   const ready = staff.filter((d) => d.seated && d.post === lane.post.id && d.level >= level)
   if (def.branch === 'faith') return ready.length ? '' : 'Seat a level ' + rank + ' worshipper at the Temple'
-  if (lane.dot) return ready.includes(lane.dot) ? '' : 'Seat ' + lane.dot.name + ' at level ' + rank + ' in this hall'
+  if (lane.dot?.assignment) return 'Personal orders paused during assignment'
+  if (lane.dot) return ready.includes(lane.dot) ? '' : 'Seat ' + dotName(w, lane.dot) + ' at level ' + rank + ' in this hall'
   if (!ready.length) return 'Seat a level ' + rank + ' scientist in this hall'
   const busy = (key: string | undefined, dot: Entity) => key && dot.level >= requirement(f, key, science[key]).level
-  if (ready.some((dot) => !busy(dot.override, dot) && !(lane.junior && busy(lane.post.project, dot)))) return ''
+  if (ready.some((dot) =>
+    (dot.assignment ? followsHall(dot) && !assignedTier(w, dot) : !busy(dot.override, dot)) &&
+    !(lane.junior && busy(lane.post.project, dot)))) return ''
   return 'Free a level ' + rank + ' scientist from ' + (lane.junior ? 'main or individual work' : 'individual work')
 }

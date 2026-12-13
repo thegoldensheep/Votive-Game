@@ -17,6 +17,7 @@ import { unavailable, useEnergy } from './energy'
 import { science } from './curriculum'
 import { buildingsPlural } from './notices'
 import { godPriorities } from './focus'
+import { activeWorkerAction, completeAssignedSite, demand, miningDemand, planAssignment } from './assignmentPlanner'
 import { dist, live, log, move, spawn } from './model'
 import type { Entity, Faction, Good, Point, Task, World } from './model'
 import {
@@ -55,8 +56,9 @@ export { population }
 const seconds = 1 / 20
 const temple = (w: World) => w.entities[w.factions.p.temple]
 const isGod = (e: Entity) => e.kind === 'god'
-export const availableWorker = (e: Entity) =>
+const onWorkerDuty = (e: Entity) =>
   e.kind === 'dot' && e.dotType === 'worker' && !e.post && !unavailable(e)
+export const availableWorker = (e: Entity) => onWorkerDuty(e) && !e.assignment
 const finite = (p: Point) =>
   Number.isFinite(p.x) && Number.isFinite(p.y) && Math.max(Math.abs(p.x), Math.abs(p.y)) < 1e12
 
@@ -164,6 +166,7 @@ function assign(u: Entity, task: Task, status: string) {
 }
 
 function finish(u: Entity, status = 'Idle') {
+  if (u.assignment) delete u.assignment.activeActionId
   delete u.task
   u.status = status
 }
@@ -210,9 +213,10 @@ export function cmdEconomy(w: World, f: Faction, action: string, p: any): string
     !u ||
     u.dead ||
     u.owner !== f.id ||
-    (u.id !== f.god && !availableWorker(u))
+    (u.id !== f.god && !onWorkerDuty(u))
   )
     return 'Choose God or an ordinary worker'
+  if (u.assignment) return 'Clear this assignment before giving a direct order'
   if (u.task?.kind === 'rekindle') return 'Returning to temple'
   switch (action) {
     case 'rekindle':
@@ -350,11 +354,13 @@ function starterOre(w: World, u: Entity, e: Entity) {
 
 // Within each priority choose the closest destination. A processor can receive
 // ore directly, avoiding a trip through a warehouse in the opening.
-function destinationFor(places: Entity[], u: Entity, g: Good, storageOnly = false) {
+function destinationFor(
+  places: Entity[], u: Entity, g: Good, storageOnly = false, reserved?: (b: Entity, g: Good) => boolean,
+) {
   let best: Entity | undefined
   let score = Infinity
   for (const b of places) {
-    if (b === u || (storageOnly && !storageCapacity(b)) || !room(b, g)) continue
+    if (b === u || (storageOnly && !storageCapacity(b)) || !room(b, g) || reserved?.(b, g)) continue
     const priority = isPlant(b) ? 0 : b.dedicated ? 1 : b.type === 'storehouse' ? 2 : 3
     const d = dist(u, b)
     const rank = priority + d / (1 + d)
@@ -447,7 +453,55 @@ function mine(w: World, u: Entity, e: Entity, t: Task) {
   if (isGod(u) && total(u.inv) >= capacity(w, u)) finish(u, 'Hold full · deliver your cargo')
 }
 
+// Assignment transfers are intentionally narrower than ordinary unload and
+// assist. Move only the authorized good. Never search for another destination,
+// exchange unrelated cargo or start building as a side effect of supplying.
+function driveAssignment(w: World, u: Entity, t: Task) {
+  const area = u.assignment!
+  if (t.kind === 'move' || area.arriving) {
+    u.status = 'Going to assignment center'
+    if (travel(w, u, area.center, 0)) {
+      if (area.arriving) delete area.arriving // edited during a named delivery
+      else finish(u, 'At assignment center')
+    }
+    return
+  }
+  const a = activeWorkerAction(w, area, t)
+  if (!a) return finish(u, 'Assignment target unavailable')
+  const b = w.entities[t.target!]
+  if (a.kind === 'mine') {
+    const g = b.type as Good
+    if (miningDemand(w, area, g).amount <= (u.inv[g] ?? 0)) return finish(u, 'Waiting for assigned delivery')
+    return mine(w, u, b, t)
+  }
+  if (a.kind === 'build') {
+    if (!ready(b)) return finish(u, 'Waiting for supplies at ' + b.name)
+    return assist(w, u, b, t)
+  }
+  if (t.source) return pickup(w, u, t, b, !!a.site)
+  const g = a.good
+  if (!u.inv[g]) return finish(u)
+  const n = Math.min(demand(b, a), u.inv[g]!)
+  if (!n) {
+    const status = 'Waiting for space at ' + b.name + ' · cargo retained'
+    if (a.kind === 'haul') u.status = status
+    else finish(u, status)
+    return
+  }
+  u.status = 'Delivering ' + goods[g] + ' to ' + b.name
+  if (!dock(w, u, b)) return
+  const stock = a.site ? siteStock(b) : b.inv
+  stock[g] = (stock[g] ?? 0) + n
+  u.inv[g]! -= n
+  if (!u.inv[g]) delete u.inv[g]
+  if (a.site && ready(b)) b.status = 'Ready to build · worker level ' + siteLevel(b)
+  if (!u.history.some((item) => item.startsWith('First delivery')))
+    u.history.push('First delivery · ' + n + ' ' + goods[g] + ' to ' + b.name)
+  if (a.kind !== 'haul' || !u.inv[g]) finish(u, 'Delivered ' + goods[g])
+}
+
 function drive(w: World, u: Entity, t: Task) {
+  if (u.assignment) return driveAssignment(w, u, t)
   const target = w.entities[t.target ?? '']
   switch (t.kind) {
     case 'rekindle': {
@@ -488,7 +542,7 @@ export function tickEconomy(w: World) {
   const own = live(w, 'p')
   const places = own.filter(operational)
   tickProduction(w, places)
-  const crew = own.filter((u) => isGod(u) || availableWorker(u))
+  const crew = own.filter((u) => isGod(u) || onWorkerDuty(u))
   const god = w.entities[w.factions.p.god]
   const resumeAt = god.task?.kind === 'hold' ? god.task.resumeAt : undefined
   const resume = resumeAt !== undefined && w.tick >= resumeAt
@@ -502,15 +556,35 @@ export function tickEconomy(w: World) {
     const gathering = new Set(own.flatMap((d) => d.gathering && !unavailable(d) ? [d.gathering] : []))
     if (!god.task || (!god.task.manual && god.task.kind === 'mine' && !god.task.progress))
       planGod(w, god, crew, places, sites, gathering)
-    if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && !u.task)) {
-      const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
+    if (w.tick % 5 === 0 && crew.some((u) => !isGod(u) && (!u.task || (u.assignment && u.task.kind === 'mine')))) {
       // An unfunded automatic pickup must not prevent a worker from
       // taking the load. Cargo already collected stays with God.
       const stalled = god.task?.good && !god.task.manual &&
         (w.factions.p.charge < divineWork.transfer || savingForBirth(w, god, divineWork.transfer))
       const carriers = stalled ? crew.filter((d) => d !== god) : crew
       if (stalled && god.task?.source) finish(god)
-      for (const u of carriers) if (!isGod(u) && !u.task) plan(w, u, carriers, places, sites, deposits, gathering)
+      const claims = reservations(w, carriers, gathering)
+      for (const u of carriers) {
+        if (!u.assignment) continue
+        if (u.task?.kind === 'mine') {
+          const g = w.entities[u.task.target!].type as Good
+          if ((u.inv[g] ?? 0) >= claims.limit(u)) finish(u)
+        }
+        if (u.task) continue
+        const task = planAssignment(w, u, capacity(w, u), claims, canMine)
+        if (task) {
+          assign(u, task, 'Starting assigned work')
+          claims.reserve(u)
+        }
+      }
+      if (carriers.some((u) => !isGod(u) && !u.assignment && !u.task)) {
+        const deposits = live(w).filter((e) => e.kind === 'resource' && e.stock >= 1 && !canMine(w, e))
+        for (const u of carriers) {
+          if (isGod(u) || u.assignment || u.task) continue
+          plan(w, u, carriers, places, sites, deposits, claims)
+          claims.reserve(u)
+        }
+      }
     }
   }
   for (const u of crew) if (u.task) drive(w, u, u.task)
@@ -522,7 +596,7 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
   const source = w.entities[t.source!]
   const g = t.good!
   const free = capacity(w, u) - total(u.inv)
-  const exchange = !isGod(u) && storageCapacity(source) && !source.dedicated && !source.pending
+  const exchange = !isGod(u) && !u.assignment && storageCapacity(source) && !source.dedicated && !source.pending
   const n = Math.min(available(source, g), exchange ? capacity(w, u) : free, site ? needs(b, g) : room(b, g))
   if (n <= 0) return finish(u)
   u.status = 'Fetching ' + goods[g] + ' from ' + source.name
@@ -544,18 +618,19 @@ function pickup(w: World, u: Entity, t: Task, b: Entity, site: boolean) {
 }
 
 const assistingAt = (u: Entity, b: Entity) =>
-  u.task?.kind === 'assist' && u.task.target === b.id && dist(u, b) <= dockRange(u, b) + 0.0001
+  u.task?.kind === 'assist' && u.task.target === b.id && (!u.assignment || !u.task.good) &&
+  dist(u, b) <= dockRange(u, b) + 0.0001
 
 function hasBuilder(crew: Entity[], b: Entity) {
   const level = siteLevel(b)
-  return crew.some((u) => availableWorker(u) && u.level >= level && assistingAt(u, b))
+  return crew.some((u) => onWorkerDuty(u) && u.level >= level && assistingAt(u, b))
 }
 
 // Quote the current crew only. Deliveries and builders still en route don't affect the estimate.
 export function constructionCrew(w: World, b: Entity) {
   if (!ready(b)) return { count: 0, divine: false, rate: 0, eta: null }
   const level = siteLevel(b)
-  const workers = live(w, 'p').filter((u) => availableWorker(u) && u.level >= level && assistingAt(u, b))
+  const workers = live(w, 'p').filter((u) => onWorkerDuty(u) && u.level >= level && assistingAt(u, b))
   const f = w.factions.p
   const god = w.entities[f.god]
   const mana = f.charge + (b.type === 'ironPlant' && !b.built && opening(w, god) ? f.kindling : 0)
@@ -587,6 +662,7 @@ function assist(w: World, u: Entity, b: Entity, t: Task) {
     if (b.work < duration - 1e-9) return
     b.work = duration
     const upgrade = b.upgrade && upgradeName(b, b.upgrade)
+    completeAssignedSite(w, b)
     if (b.upgrading) finishUpgrade(b)
     else {
       b.inv = {}
@@ -675,7 +751,7 @@ function planGod(w: World, u: Entity, crew: Entity[], places: Entity[], sites: E
   const plants = places.filter(isPlant)
   const { dots, beds } = population(w)
   const needBirth = solo && f.autoSpawn && dots < beds
-  const { claimed, booked } = reservations(crew, gathering)
+  const { claimed, booked } = reservations(w, crew, gathering)
   const sourceFor = (g: Good) => places.find((s) => available(s, g) && !booked(s, g))
   // The initial production run supplies two workers in case the first
   // goes straight to prayer. Rekindled mana may only cover the first.
@@ -766,19 +842,52 @@ function moveToStorage(u: Entity, places: Entity[], booked: (source: Entity, goo
   }
 }
 
-// Reserve each incoming load for this planning pass. The task itself is the
-// reservation, so redirects, saves and specialization cannot strand stock.
-function reservations(crew: Entity[], gathering: Set<string>) {
-  const claimed = (target: Entity, good: Good) =>
-    crew.some((d) => d.task?.target === target.id && (d.task.good === good || !!d.inv[good]))
-  const booked = (source: Entity, good: Good) =>
-    ((good === 'Purple' || good === 'Lime') && gathering.has(source.id)) ||
-    crew.some((d) => d.task?.source === source.id && d.task.good === good)
-  return { claimed, booked }
+// Rebuild once per planning pass, then index each new task as it is chosen.
+// A linked miner needs a destination before starting a load: otherwise two
+// miners can take the last input slot and leave no carrier free for output.
+function reservations(w: World, crew: Entity[], gathering: Set<string>) {
+  const incoming = new Set<string>(), outgoing = new Set<string>()
+  const assigned = new Map<string, Entity>(), limits = new Map<Entity, number>()
+  const reserved = (b: Entity, g: Good) => assigned.size > 0 && assigned.has(b.id + ':' + g)
+  const claimed = (b: Entity, g: Good, actor?: Entity) => {
+    const key = b.id + ':' + g
+    return incoming.has(key) || (assigned.has(key) && assigned.get(key) !== actor)
+  }
+  const booked = (b: Entity, g: Good) =>
+    ((g === 'Purple' || g === 'Lime') && gathering.has(b.id)) || outgoing.has(b.id + ':' + g)
+  function project(d: Entity, g: Good) {
+    const { amount, target } = miningDemand(w, d.assignment!, g, { claimed, booked })
+    if (target) assigned.set(target.id + ':' + g, d)
+    return amount
+  }
+  function reserve(d: Entity) {
+    const t = d.task
+    if (!t?.target) return
+    if (t.kind === 'mine' && d.assignment) {
+      limits.set(d, project(d, w.entities[t.target].type as Good))
+      return
+    }
+    if (t.source && t.good) outgoing.add(t.source + ':' + t.good)
+    if (t.good) {
+      const key = t.target + ':' + t.good
+      incoming.add(key)
+      if (d.assignment) assigned.set(key, d)
+    }
+    if (!d.assignment) for (const g of contents(d.inv)) if (d.inv[g]) incoming.add(t.target + ':' + g)
+  }
+  // Cargo already on its way has priority over projected mining demand.
+  for (const d of crew) if (!d.assignment || d.task?.kind !== 'mine') reserve(d)
+  // Between finishing a load and dispatching it the worker has no task.
+  for (const d of crew) if (d.assignment && !d.task)
+    for (const g of contents(d.inv)) if (d.inv[g]) project(d, g)
+  for (const d of crew) if (d.assignment && d.task?.kind === 'mine') reserve(d)
+  return { claimed, booked, reserved, reserve, limit: (d: Entity) => limits.get(d) ?? Infinity }
 }
 
-function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[], gathering: Set<string>) {
-  const { claimed, booked } = reservations(crew, gathering)
+function plan(
+  w: World, u: Entity, crew: Entity[], places: Entity[], sites: Entity[], deposits: Entity[],
+  { claimed, booked, reserved }: ReturnType<typeof reservations>,
+) {
   const mineCount = (g: Good) =>
     crew.reduce(
       (sum, d) =>
@@ -798,7 +907,7 @@ function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Enti
       { kind: site ? 'assist' : 'unload', target: target.id, source: source.id, good: g },
       'Fetching ' + goods[g],
     )
-  const supplied = sites.find((b) => useful(u.inv, b))
+  const supplied = sites.find((b) => contents(u.inv).some((g) => u.inv[g] && needs(b, g) && !reserved(b, g)))
   if (supplied) {
     const good = contents(u.inv).find((g) => u.inv[g] && needs(supplied, g))
     return assign(u, { kind: 'assist', target: supplied.id, good }, 'Helping at ' + supplied.name)
@@ -808,7 +917,7 @@ function plan(w: World, u: Entity, crew: Entity[], places: Entity[], sites: Enti
   if (total(u.inv)) {
     for (const g of contents(u.inv)) {
       if (!u.inv[g]) continue
-      const b = destinationFor(places, u, g)
+      const b = destinationFor(places, u, g, false, reserved)
       if (b) return assign(u, { kind: 'unload', target: b.id, good: g }, 'Delivering to ' + b.name)
     }
   }

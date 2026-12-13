@@ -31,6 +31,7 @@ export function cmdOutpost(w: World, action: string, p: Record<string, unknown>)
 }
 
 export function cancelRefill(dot: Entity) {
+  if (dot.gathering && dot.assignment) delete dot.assignment.activeActionId
   delete dot.gathering
 }
 
@@ -50,7 +51,7 @@ export function rankedCandidates(w: World, station: Entity) {
   const versatile = (d: Entity) => Number(colors.every((g) => d.fieldSpells?.some((id) => fieldCosts[id].good === g)))
   const energy = (d: Entity) => d.infinite ? Infinity : d.energy ?? maxEnergy(d)
   return live(w, f.id).filter((d) =>
-    d.kind === 'dot' && d.dotType === 'faith' && !unavailable(d) && !d.inBattle && !d.deployed && !d.returningHome &&
+    d.kind === 'dot' && d.dotType === 'faith' && !d.assignment && !unavailable(d) && !d.inBattle && !d.deployed && !d.returningHome &&
     (!d.post || d.post === f.temple) && !stationOf(w, d),
   ).sort((a, b) =>
     versatile(b) - versatile(a) || (b.fieldSpells?.length ?? 0) - (a.fieldSpells?.length ?? 0) ||
@@ -70,6 +71,7 @@ export function wingReadyIssue(w: World, dot?: Entity): string {
   if (!dot.seated) return 'Traveling to the station'
   if (!dot.fieldSpells?.length) {
     if (!fieldCourses.some((c) => w.factions.p.levels[fieldUnlock[c]])) return 'Ponder a field spell at the temple'
+    if (dot.assignment) return 'Clear this assignment to study a field spell'
     const schools = live(w, 'p').filter((b) => b.type === 'faithSchool' && b.built)
     if (!schools.length) return 'Build a Faith School'
     return schools.some((b) => b.autoAssign) ? 'Waiting for a field lesson' : 'Enroll at a Faith School'
@@ -83,13 +85,25 @@ export function wingReadyIssue(w: World, dot?: Entity): string {
   return 'Carry ' + options.join(' or ') + ' to cast'
 }
 
+// For an assigned dot, station duty alone does not grant crystal pickup. Each
+// source and color must be named, including when picking up at a mixed store.
+function refillAction(dot: Entity, source: Entity, good: Crystal) {
+  const plan = dot.assignment
+  if (!plan || dist(plan.center, source) > plan.radius) return
+  return plan.actions.find((a) => a.kind === 'resupply' && !a.missing &&
+    a.post === dot.post && a.source === source.id && a.good === good)
+}
+
 export function supplyIssue(w: World, dot: Entity): string {
   const station = stationOf(w, dot)
   if (!station) return ''
   const sources = live(w, 'p').filter((b) => b.kind === 'building' && dist(b, station) <= serviceRadius)
   return colors.flatMap((g) => {
     if ((dot.pouch?.[g] ?? 0) >= pouchCapacity(w)) return []
-    const stocked = sources.filter((b) => available(b, g))
+    const permitted = dot.assignment ? sources.filter((b) => refillAction(dot, b, g)) : sources
+    if (dot.assignment && !permitted.length) return ['No assigned ' + g + ' crystal source']
+    const stocked = permitted.filter((b) => available(b, g))
+    if (dot.assignment && !stocked.length) return ['Waiting for ' + g + ' crystals at assigned source']
     if (!stocked.length) return ['No ' + g + ' crystals within ' + serviceRadius]
     if (stocked.every(storageCapacity) && stored(w, g, true) <= reserveFor(w, g))
       return [g + ' protected by reserve of ' + reserveFor(w, g)]
@@ -103,6 +117,7 @@ export function tickOutposts(w: World) {
   const cap = pouchCapacity(w)
   const crew = own.filter((d) => d.kind === 'dot' && d.dotType === 'faith' && !unavailable(d) &&
     !d.inBattle && !d.deployed && !d.returningHome && d.post && stationOf(w, d)?.id === d.post &&
+    (!d.assignment || (!d.assignment.arriving && d.assignment.actions.some((a) => a.kind === 'resupply' && !a.missing))) &&
     (d.gathering || (d.seated && w.tick % 5 === 0 && colors.some((g) => (d.pouch?.[g] ?? 0) < cap))))
   if (!crew.length) return
 
@@ -122,24 +137,38 @@ export function tickOutposts(w: World) {
   crew.sort((a, b) => Number(!!b.gathering) - Number(!!a.gathering))
   for (const d of crew) {
     const station = w.entities[d.post!]
-    const amount = (b: Entity, g: Crystal) =>
+    const plan = d.assignment
+    const amount = (b: Entity, g: Crystal) => plan && !refillAction(d, b, g) ? 0 :
       Math.min(cap - (d.pouch?.[g] ?? 0), available(b, g), storageCapacity(b) ? surplus[g] : Infinity)
     const eligible = (b: Entity) =>
       !claimed.has(b.id) && dist(station, b) <= serviceRadius && colors.some((g) => amount(b, g) > 0)
 
     let source = d.gathering ? w.entities[d.gathering] : undefined
     if (!source || !eligible(source)) {
-      source = sources.filter(eligible).sort((a, b) => walkingSeconds(w, d, a) - walkingSeconds(w, d, b))[0]
+      const choices = plan ? plan.actions.flatMap((a) =>
+        a.kind === 'resupply' && !a.missing && w.entities[a.source] ? [w.entities[a.source]] : []) : sources
+      source = choices.filter(eligible).sort((a, b) => walkingSeconds(w, d, a) - walkingSeconds(w, d, b))[0]
     }
     if (!source) {
       if (d.gathering) {
         cancelRefill(d)
         d.status = 'Returning to station'
+      } else if (plan && !plan.activeActionId) {
+        const waiting = plan.actions.find((a) => a.kind === 'resupply' && !a.missing &&
+          (d.pouch?.[a.good] ?? 0) < cap)
+        if (waiting?.kind === 'resupply') {
+          const b = w.entities[waiting.source]
+          d.status = 'Waiting for ' + waiting.good + ' crystals at ' + b.name
+        } else d.status = 'On duty · Assigned supplies full'
       }
       continue
     }
     claimed.add(source.id)
     d.gathering = source.id
+    if (plan) {
+      const color = colors.find((g) => amount(source!, g) > 0)!
+      plan.activeActionId = refillAction(d, source, color)?.id
+    }
     d.seated = false
     d.status = 'Gathering crystals from ' + source.name
     useEnergy(d)

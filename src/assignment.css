@@ -1,0 +1,177 @@
+#app .assignment-head {
+  gap: 12px;
+  padding-left: 16px;
+}
+.assignment-head > svg { color: var(--tone) }
+.assignment-head > div { min-width: 0 }
+.assignment-head strong,
+.assignment-head small {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.assignment-head .strip {
+  margin-left: auto;
+  flex: none;
+}
+#app .assignment {
+  height: auto;
+  font-size: .94rem;
+}
+.assignment-place,
+.assignment-place > div:last-child,
+.assignment-place label,
+.assignment-view,
+.assignment-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.assignment-place, .assignment-view {
+  padding: 12px 18px;
+  overflow: auto;
+}
+#app .assignment[data-step=view] { max-height: 42% }
+.assignment-view { flex-shrink: 0; border-top: 1px solid var(--rule) }
+.assignment-view > div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.assignment-place label {
+  margin-inline: auto;
+  width: min(34vw, 30rem);
+  white-space: nowrap;
+}
+#app #assignment-radius {
+  margin: 0;
+  flex: 1;
+  background: transparent;
+  touch-action: none;
+}
+.assignment-place output {
+  width: 5.5em;
+  color: var(--gold);
+  text-align: right;
+  font-family: 'IBM Plex Mono', monospace;
+}
+#app .assignment[data-step=actions] {
+  height: clamp(260px, 39%, 26rem);
+}
+.assignment-columns {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.assignment-columns .body + .body {
+  border-left: 1px solid var(--rule);
+}
+.assignment-columns h3 { margin: .65rem 0 .4rem }
+.assignment-columns h3:first-child { margin-top: 0 }
+#app #assignment-target { margin: 0 0 7px }
+.assignment-add {
+  width: 100%;
+  justify-content: start;
+  text-align: left;
+  padding: 8px 10px;
+  margin-bottom: 6px;
+}
+.assignment-add svg { color: var(--tone) }
+.assignment-add small {
+  margin-top: 3px;
+  font-weight: 400;
+}
+.assignment ol {
+  padding: 0;
+  margin: 0;
+  counter-reset: actions;
+}
+.assignment li {
+  display: flex;
+  counter-increment: actions;
+  gap: 9px;
+  align-items: center;
+  min-height: 44px;
+  border-bottom: 1px solid var(--rule);
+}
+.assignment li::before {
+  content: counter(actions, decimal-leading-zero);
+  font: .85rem 'IBM Plex Mono', monospace;
+  color: var(--tone);
+}
+.assignment li span { flex: 1 }
+.assignment-hint { color: var(--gold) }
+.assignment-notes {
+  border-top: 1px solid var(--rule);
+  padding: 4px 16px;
+  max-height: 3.5rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.assignment-notes + .assignment-controls { border-top: none }
+.assignment-controls {
+  padding: 7px 16px;
+  border-top: 1px solid var(--rule);
+}
+.assignment-count { display: none }
+.assignment-controls strong {
+  margin-left: auto;
+  font: .9rem 'IBM Plex Mono', monospace;
+}
+.assignment-controls small { overflow: auto; max-height: 3em }
+@media (max-width: 940px) {
+  .assignment-place { flex-wrap: wrap }
+  .assignment-place label { width: 100%; order: -1 }
+  .assignment-place > div:first-child { flex: 1 1 8rem }
+  .assignment-place > div:last-child { margin-left: auto }
+}
+@media (max-width: 680px) {
+  #app .assignment[data-step=actions] { height: 48% }
+  .assignment-columns {
+    display: block;
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+  .assignment-columns .body { overflow: visible }
+  .assignment-columns .body + .body {
+    border-left: none;
+    border-top: 1px solid var(--rule);
+  }
+  .assignment-place, .assignment-view { padding: 7px 11px; gap: 4px }
+  .assignment-place > div:first-child strong { display: none }
+  .assignment-controls { padding: 5px 9px; gap: 5px }
+  .assignment-controls button { padding-inline: 8px }
+  .assignment-controls small, .assignment-controls strong { display: none }
+  .assignment-notes { padding: 4px 10px }
+  .assignment-count { display: block; margin-left: auto; white-space: nowrap }
+  #app .assignment-head { gap: 6px; padding-left: 10px }
+  .assignment-head > svg { display: none }
+  .assignment-head .strip { padding: 0 }
+  .assignment-head small { font-size: .76rem }
+}
+@media (max-height: 530px) {
+  #app .assignment[data-step=actions] { height: 50% }
+  #app .assignment-head { min-height: 44px }
+  .assignment-place { padding: 4px 8px }
+  .assignment-place > div:first-child { display: none }
+  .assignment-place label { flex: 1; width: auto }
+  .assignment-controls { padding-block: 3px }
+}
+
+@media (max-width: 420px) {
+  .large .assignment-head strong span { display: none }
+  .large .assignment-controls button { padding-inline: 4px; font-size: min(.91rem, 5vw) }
+  .assignment-head small { font-size: min(.76rem, 3.8vw) }
+}
+@media (max-height: 460px) {
+  .assignment-notes { max-height: 2rem }
+}
+
+@media (max-height: 610px) {
+  #app .assignment[data-step=actions] { height: 55% }
+  #assignment-choices h3 { margin: .2rem 0; font-size: min(.86rem, 15px) }
+}
+@media (max-height: 440px) {
+  #assignment-choices h3 { display: none }
+}

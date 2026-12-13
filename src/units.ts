@@ -46,6 +46,7 @@ export function unitStatus(w: World, station: Entity, members = unitRoster(w, st
 
 export function mobilize(d: Entity) {
   cancelRefill(d)
+  if (d.assignment) delete d.assignment.activeActionId
   d.seated = false
 }
 

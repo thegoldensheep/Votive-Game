@@ -83,6 +83,7 @@ export function validPostSeat(w: World, post: Entity, dot: Entity, seat: number)
 }
 
 export function trainingIssue(w: World, dot: Entity, school: Entity, course = 'level') {
+  if (dot.assignment) return 'Clear this dot’s assignment before enrolling in school'
   if (!schools[school.type] || !slots(w, school)) return 'Choose a completed school'
   if (isEnergyCourse(course)) {
     if (dot.dotType === 'faith') {
@@ -219,7 +220,7 @@ export function nextFieldLesson(w: World, dot: Entity) {
 // paused course when picking a lesson for an explicitly queued student.
 export function nextCourse(w: World, dot: Entity) {
   const f = w.factions.p
-  if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id) return
+  if (dot.kind !== 'dot' || dot.dead || dot.owner !== f.id || dot.assignment) return
   if (dot.post && schools[w.entities[dot.post].type]) return
   if (dot.training) return dot.training.course
   if (dot.dotType === 'faith') {
@@ -241,7 +242,8 @@ export function queueRole(dot: Entity, course?: string) {
   if (course) return isEnergyCourse(course) && dot.dotType !== 'faith' ? 'worker' : dot.dotType
 }
 
-export const canEnroll = (dot: Entity) => !unavailable(dot) && !dot.inBattle && !dot.deployed && !dot.patrol && !dot.returningHome
+export const canEnroll = (dot: Entity) =>
+  !dot.assignment && !unavailable(dot) && !dot.inBattle && !dot.deployed && !dot.patrol && !dot.returningHome
 
 export function queueInfo(w: World, dot: Entity) {
   const queue = w.factions.p.schoolQueue ?? []
@@ -251,7 +253,7 @@ export function queueInfo(w: World, dot: Entity) {
   return { eligible: !!role && canEnroll(dot), position }
 }
 
-function dequeue(f: Faction, id: string) {
+export function dequeue(f: Faction, id: string) {
   const index = f.schoolQueue?.indexOf(id) ?? -1
   if (index >= 0) f.schoolQueue!.splice(index, 1)
 }
@@ -308,6 +310,15 @@ export function openSeat(w: World, post: Entity, dot: Entity, seat?: number) {
   if (Number.isInteger(seat) && seat >= 0 && seat < slots(w, post)) return seat
 }
 
+// A class only holds its previous seat when explicitly reserved or when the
+// student belongs to the Faith wing. Ordinary previous seats can be occupied.
+export function assignmentSeat(w: World, post: Entity, dot: Entity) {
+  if (dot.post === post.id) return dot.seat
+  const prior = dot.training
+  if (prior?.post === post.id && (prior.reserved || stationOf(w, dot) === post)) return prior.seat
+  return openSeat(w, post, dot)
+}
+
 export function send(dot: Entity, post: Entity, seat: number) {
   delete dot.task
   delete dot.override
@@ -354,6 +365,7 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   if (unavailable(dot)) return 'Wait for this dot to finish training or resting'
   if (dot.inBattle || dot.deployed || dot.patrol || dot.returningHome) return 'Wait for this dot to return to its station'
   if (action === 'release') {
+    if (dot.assignment) return 'Clear this dot’s assignment before releasing its post'
     if (!dot.post) return 'This dot has no post'
     const station = stationOf(w, dot)
     const reserved = station ?? (dot.training?.reserved && dot.training.post && w.entities[dot.training.post])
@@ -379,6 +391,8 @@ export function staff(w: World, f: Faction, action: string, p: any) {
   const role = wing ? 'faith' : post && specialistType(post)
   if (!role || !slots(w, post)) return 'Choose a completed post'
   const school = schools[post.type]
+  if (dot.assignment && !school && dot.dotType !== 'worker')
+    return 'Edit or clear this dot’s assignment to change its post'
   if (dot.post && !school && !(wing && dot.post === f.temple)) return 'Release this dot from its post first'
   if (post.type === 'station' && isWingSeat(p.seat) && !wing) return 'Choose an existing faith dot'
   if (wing && !post.improvements?.outpost) return 'Install a Military Faith Outpost first'
@@ -409,9 +423,12 @@ export function staff(w: World, f: Faction, action: string, p: any) {
     }
   } else if (dot.dotType === 'worker') {
     if (p.confirm !== true) return 'Confirm permanent conversion to ' + role
+    if (p.confirmAssignment !== dot.assignment?.revision)
+      return 'Review this assignment again. Conversion permanently deletes all assigned actions.'
     const issue = conversionIssue(w, dot, role)
     if (issue) return issue
     dequeue(f, dot.id)
+    delete dot.assignment
     dot.dotType = role
     dot.level = 1
     dot.conversion = conversionTicks
@@ -511,7 +528,7 @@ function attend(w: World, dot: Entity, home: Entity, standby: number) {
   const atPost = point && dist(dot, point) <= 0.0001
   // Try to unload first. When every destination is full the student keeps
   // the cargo through class, so a full store cannot block all training.
-  if (!(atPost && dot.conversion) && Object.values(dot.inv).some(Boolean)) {
+  if (!dot.assignment && !(atPost && dot.conversion) && Object.values(dot.inv).some(Boolean)) {
     const destination = delivery(w, dot)
     if (destination && !unload(w, dot, destination)) return
   }
@@ -549,6 +566,18 @@ export function tickStaff(w: World, own: Entity[]) {
   for (const dot of own) {
     if (dot.kind !== 'dot' || (dot.dotType === 'worker' && !dot.post)) continue
     if (dot.rest !== undefined || dot.inBattle || dot.deployed || dot.patrol || dot.returningHome || dot.gathering) continue
+    if (dot.assignment) {
+      if (!dot.post) {
+        dot.status = 'Assignment needs a replacement post'
+        continue
+      }
+      if (dot.assignment.arriving) {
+        dot.status = 'Going to assignment center'
+        useEnergy(dot)
+        if (travelUnit(w, dot, dot.assignment.center)) delete dot.assignment.arriving
+        continue
+      }
+    }
     if (!dot.seated) attend(w, dot, home, dot.post ? 0 : standby++)
     if (dot.seated && dot.post && schools[w.entities[dot.post].type]) study(w, dot, w.entities[dot.post])
   }

@@ -1,4 +1,6 @@
 import { dist, type Entity, type World, type Cost, type Point, type Task } from './model'
+import { assignmentIssue } from './assignmentRules'
+import { matchesWorkerTask } from './assignmentPlanner'
 import { buildings, goods, divineWork, products, processors, schools, serviceRadius, studyCost } from './data'
 import { faithTeaching, isFaithCourse, manaCap } from './faith'
 import { science, faith, type Subject } from './curriculum'
@@ -110,6 +112,48 @@ function checkTask(w: World, e: Entity, task: Task | undefined) {
       bounded(task.progress, 0, task.kind === 'survey' ? divineWork.surveySeconds : 1),
       'job progress',
     )
+}
+
+// A blocked assignment can outlive a recipe, site or post. Its live job, however,
+// must still be an exact leg of an action that the player actually authorized.
+function checkAssignment(w: World, d: Entity) {
+  const a = d.assignment
+  if (a === undefined) return
+  requireValid(w.revision === 5 && d.kind === 'dot' && !d.dead && !d.conversion &&
+    record(a) && natural(a.revision) && bounded(a.revision, 1, w.serial), 'assignment owner or revision')
+  requireValid(!assignmentIssue(w, d, a, true), 'assignment actions')
+  requireValid(!d.training?.post && !d.training?.task && d.training?.override === undefined &&
+    !(d.post && schools[w.entities[d.post].type]), 'assignment and school')
+  requireValid(a.lastRun === undefined || (Array.isArray(a.lastRun) && a.lastRun.length === a.actions.length &&
+    a.lastRun.every((tick) => natural(tick) && tick <= w.tick)), 'assignment history')
+  const active = a.actions.find((action) => action.id === a.activeActionId)
+  requireValid(a.activeActionId === undefined || (active && !active.missing && !active.completed),
+    'active assignment action')
+  requireValid(a.postId === d.post && optionalFlag(a.arriving), 'assignment post')
+  if (d.dotType === 'worker') {
+    const task = d.task
+    requireValid(!a.arriving || (active?.kind === 'haul' && task && !task.source && task.kind !== 'move'),
+      'interrupted assignment delivery')
+    requireValid(!d.post && !task?.manual && !task?.returning, 'assigned worker')
+    if (task?.kind === 'move') {
+      requireValid(!active && task.x === a.center.x && task.y === a.center.y &&
+        task.target === undefined && task.good === undefined, 'assignment destination')
+    } else {
+      requireValid(task ? active && matchesWorkerTask(active, task) : !active, 'assignment job')
+      // A named pickup starts without that good on board. Only after the
+      // transfer is the source removed and the cargo committed for delivery.
+      if (task?.good)
+        requireValid(task.source ? !d.inv[task.good] : d.inv[task.good], 'assignment cargo')
+    }
+    return
+  }
+  requireValid(!d.task && a.actions.every((action) => 'post' in action &&
+    (d.post ? action.post === d.post : action.missing && !w.entities[action.post])),
+    'specialist assignment')
+  if (a.arriving) requireValid(d.post && !d.seated && !d.gathering, 'assignment arrival')
+  if (d.gathering)
+    requireValid(a.actions.some((action) => action.kind === 'resupply' && !action.missing &&
+      action.source === d.gathering && (!active || active === action)), 'assignment resupply')
 }
 
 function checkBuilding(e: Entity) {
@@ -233,7 +277,7 @@ function checkEnergy(w: World, e: Entity) {
   if (e.conversion !== undefined)
     requireValid(
       natural(e.conversion) &&
-        bounded(e.conversion, 1, w.revision === 4 ? conversionTicks : 600) &&
+        bounded(e.conversion, 1, w.revision >= 4 ? conversionTicks : 600) &&
         e.dotType !== 'worker' && e.level === 1 &&
         (e.post ? !schools[w.entities[e.post]?.type] : w.factions.p.displaced?.jobs.some((j) => j.dot === e.id)) &&
         !e.seated && !e.training && e.rest === undefined &&
@@ -451,7 +495,7 @@ function checkEntity(w: World, key: string, e: Entity, reserved: Set<string>) {
       }
     }
     requireValid(tr.post !== undefined || tr.seat === undefined, 'previous seat')
-    requireValid(tr.reserved === undefined || (tr.reserved === true && tr.post && w.revision === 4), 'reserved post')
+    requireValid(tr.reserved === undefined || (tr.reserved === true && tr.post && (w.revision ?? 0) >= 4), 'reserved post')
     checkTask(w, e, tr.task)
   }
   if (e.post && schools[w.entities[e.post].type]) requireValid(e.training, 'missing training')
@@ -597,20 +641,20 @@ function checkDisplaced(w: World) {
   const { displaced: q, temple, levels, age } = w.factions.p
   if (q === undefined) return
   const dot = (key: string) => id(key) && w.entities[key]?.kind === 'dot' && !w.entities[key].dead
-  requireValid(w.revision === 4 && record(q) && Array.isArray(q.jobs) &&
+  requireValid((w.revision ?? 0) >= 4 && record(q) && Array.isArray(q.jobs) &&
     Array.isArray(q.homes) && Array.isArray(q.classes), 'displacement queues')
   requireValid(new Set(q.homes).size === q.homes.length &&
     q.homes.every((key) => dot(key) && w.entities[key].home === temple), 'temporary shelter')
   requireValid(new Set(q.classes).size === q.classes.length && q.classes.every((key) => {
     const d = w.entities[key]
-    return dot(key) && d.training && !(d.post && schools[w.entities[d.post]?.type])
+    return dot(key) && !d.assignment && d.training && !(d.post && schools[w.entities[d.post]?.type])
   }), 'displaced classes')
   const waiting = new Set<string>()
   for (const job of q.jobs) {
     requireValid(record(job) && dot(job.dot) && !waiting.has(job.dot), 'displaced job')
     waiting.add(job.dot)
     const d = w.entities[job.dot]
-    requireValid(!d.training?.post && (!d.post || schools[w.entities[d.post]?.type]), 'displaced post')
+    requireValid(!d.assignment && !d.training?.post && (!d.post || schools[w.entities[d.post]?.type]), 'displaced post')
     if (d.dotType === 'scientist') {
       requireValid(job.branch === undefined || ['industrial', 'military'].includes(job.branch), 'displaced hall')
       if (job.override !== undefined) {
@@ -624,7 +668,7 @@ function checkDisplaced(w: World) {
 }
 
 function checkWorld(w: World) {
-  requireValid(w.revision === undefined || w.revision === 1 || w.revision === 2 || w.revision === 3 || w.revision === 4, 'unsupported world revision')
+  requireValid(w.revision === undefined || (natural(w.revision) && bounded(w.revision, 1, 5)), 'unsupported world revision')
   requireValid(w.seed.length <= 512 && natural(w.serial), 'seed or clock')
   requireValid(record(w.entities) && record(w.factions) && record(w.factions.p), 'entities or player')
   const f = w.factions.p
@@ -672,7 +716,7 @@ function checkWorld(w: World) {
         new Set(f.schoolQueue).size === f.schoolQueue.length &&
         f.schoolQueue.every((key) => {
           const d = w.entities[key]
-          return id(key) && d && (nextCourse(w, d) ||
+          return id(key) && d && !d.assignment && (nextCourse(w, d) ||
             (w.revision === 1 && d.kind === 'dot' && d.dotType === 'faith' && !d.dead &&
               !(d.post && schools[w.entities[d.post].type]) && !d.infinite))
         }),
@@ -711,6 +755,7 @@ function checkWorld(w: World) {
     )
   }
   for (const e of Object.values(w.entities)) {
+    checkAssignment(w, e)
     if (e.autoPaused !== undefined || e.temporaryProject !== undefined) {
       requireValid(e.built && e.kind === 'building' && (e.type === 'hall' || e.id === f.temple) &&
         optionalFlag(e.autoPaused) && (!e.autoPaused || (!e.temporaryProject && e.autoProjectAt === undefined)),
@@ -773,6 +818,8 @@ function checkWorld(w: World) {
     }
     w.revision = 4
   }
+  // Assignments are optional. Earlier worlds retain every existing job.
+  if (w.revision === 4) w.revision = 5
   checkHomes(w)
 }
 

@@ -2,10 +2,13 @@ import './style.css'
 import './hud.css'
 import morphdom from 'morphdom'
 import { canvas, resize, W, H, c } from './art'
-import { draw, picks, worldPos, screen, viewed, center, revealSelection } from './render'
+import { draw, picks, worldPos, screen, viewed, center, playfield, revealSelection } from './render'
 import { Session, View, markup, setup, settingsData, keymap, randomSeed } from './display'
 import { Point, World, dist, live } from './model'
 import { aimTarget, spellParams, editParty } from './divineUI'
+import { areaTarget, editorOrder, startEditor } from './assignmentUI'
+import { suggestions } from './assignmentSuggestions'
+import { assignmentAvailability } from './assignments'
 import { unitStation } from './units'
 import { canCast } from './divine'
 import { processors } from './data'
@@ -111,6 +114,7 @@ function rememberPanel(v: View) {
   if (v.stack.length > 10) v.stack.shift()
 }
 function reveal() {
+  if (s.assignment) return
   if (s.v.panel === 'inspect') revealSelection(s)
   if ((s.v.panel === 'ponder' || s.v.panel === 'research') && s.v.candidate)
     document.getElementById('projects-' + s.v.candidate)?.scrollIntoView({ block: 'start' })
@@ -213,6 +217,7 @@ function launch({ slot, world: w, view, readOnly }: Loaded, resume = true) {
     slot,
     readOnly,
     aim: undefined,
+    assignment: undefined,
     speed: readOnly ? 0 : resume ? 0 : 1,
   })
   latest = w.events[0]?.id || ''
@@ -236,7 +241,7 @@ async function save(manual = false) {
         actor: v.actor,
         plans: v.plans,
         follow: v.follow,
-        camera: { ...v.camera },
+        camera: { ...(s.assignment?.camera ?? v.camera) },
         hints: v.hints,
         pin: v.pin,
       },
@@ -277,10 +282,16 @@ function action(type: string, p: any = {}) {
   const w = s.w!
   if (s.readOnly) return false
   const order = ['move', 'survey', 'mine', 'assist', 'unload', 'rekindle', 'auto', 'hold'].includes(type)
+  const actor = w.entities[p.actor]
+  if (order && actor?.assignment && actor.dotType === 'worker') {
+    notify('Edit or clear this worker’s assignment to change its duties.')
+    return false
+  }
   if (!s.speed) {
     const plan = { type, p }
     s.v.plans.push(plan)
     notify('On resume · ' + planLabel(w, plan))
+    if (type === 'setAssignment' || type === 'clearAssignment') void save()
   } else {
     const error = issueOrder(w, type, p)
     if (error) {
@@ -291,6 +302,8 @@ function action(type: string, p: any = {}) {
       [
         'birth',
         'assign',
+        'setAssignment',
+        'clearAssignment',
         'fieldMode',
         'crystalReserve',
         'schoolAuto',
@@ -372,10 +385,99 @@ function choose(id: string, right = false) {
   if (s.v.follow !== id) s.v.follow = ''
   panel('inspect', id, true)
 }
+function fitAssignment() {
+  const editor = s.assignment!
+  const { top, bottom } = playfield(s, true)
+  const fit = Math.min(W, bottom - top) * (editor.step === 'place' ? .72 : .9) / (2 * editor.area.radius)
+  s.v.camera = { ...editor.area.center, z: clamp(fit, 0.045, 7) }
+}
+
+function editAssignment(a: string, p: any) {
+  const editor = s.assignment!, w = s.w!
+  const { actor, area } = editor, d = w.entities[actor]
+  switch (a) {
+    case 'zoom':
+      return zoom(p.by)
+    case 'assignmentFit':
+      return fitAssignment()
+    case 'assignmentList':
+      return app.querySelector('#assignment-list')?.scrollIntoView({ block: 'start' })
+    case 'assignmentSave': {
+      const order = editorOrder(w, editor)
+      if (!order || !action('setAssignment', order)) return
+      s.assignment = undefined
+      s.v.camera = editor.camera
+      panel('inspect', actor, true)
+      return
+    }
+    case 'assignmentCancel':
+      s.assignment = undefined
+      s.v.camera = editor.camera
+      update()
+      reveal()
+      return
+    case 'assignmentEdit':
+    case 'assignmentBack':
+      editor.step = 'place'
+      editor.selected = ''
+      break
+    case 'assignmentNext':
+      editor.step = 'actions'
+      break
+    case 'assignmentRadius':
+      area.radius = p.value
+      return update()
+    case 'assignmentTarget':
+      editor.selected = p.value
+      break
+    case 'assignmentAdd': {
+      const choice = suggestions(w, d, area, editor.selected)[p.index]
+      if (!choice || area.actions.length >= 10) return
+      area.actions.push(choice.action)
+      editor.selected = ''
+      break
+    }
+    case 'assignmentRemove':
+      area.actions.splice(p.index, 1)
+      editor.selected = ''
+      break
+    default:
+      return
+  }
+  update()
+  if (a === 'assignmentNext' || a === 'assignmentEdit' || a === 'assignmentBack') {
+    fitAssignment()
+    canvas.focus({ preventScroll: true })
+  }
+  // New recommendations always start at the top, including on the narrow
+  // single-column sheet where the action list shares this scroll area.
+  app.querySelector('.assignment-columns')?.scrollTo(0, 0)
+  app.querySelector('#assignment-choices')?.scrollTo(0, 0)
+  app.querySelector('#assignment-choices details')?.removeAttribute('open')
+}
+
 async function handle(a: string, p: any = {}) {
   const { v, w, o, pref } = s,
     f = w?.factions.p
+  if (s.assignment) return editAssignment(a, p)
   switch (a) {
+    case 'assignment':
+    case 'viewAssignment': {
+      if (!w || s.readOnly) return
+      const d = w.entities[p.actor]
+      if (!d || d.kind !== 'dot' || d.dead || d.owner !== 'p') return
+      const view = a === 'viewAssignment'
+      if (view && !d.assignment) return
+      const issue = !view && assignmentAvailability(w, d)
+      if (issue) return notify(issue)
+      clearPreview()
+      s.aim = undefined
+      s.assignment = startEditor(d, v.camera, view)
+      update()
+      fitAssignment()
+      canvas.focus({ preventScroll: true })
+      return
+    }
     case 'panel':
       if (p.panel === 'build' && p.blueprint) v.blueprint = p.blueprint
       panel(p.panel, p.id, false, { candidate: p.candidate, seat: p.seat })
@@ -388,6 +490,9 @@ async function handle(a: string, p: any = {}) {
     case 'inspectOrder':
       if (action(p.action, p)) panel('inspect', p.target, true)
       break
+    case 'clearAssignment':
+      if (action(a, p)) panel('inspect', p.actor, true)
+      return
     case 'deleteBuilding':
       if (action(a, p) && !s.speed) panel()
       break
@@ -680,7 +785,7 @@ function edit(ev: Event) {
   const el = ev.target as HTMLInputElement,
     d = el.dataset
   if (!d.a) return
-  const liveInput = ['search', 'setup', 'pref'].includes(d.a) && !['checkbox'].includes(el.type)
+  const liveInput = ['search', 'setup', 'pref', 'assignmentRadius'].includes(d.a) && !['checkbox'].includes(el.type)
   if ((ev.type === 'input') !== liveInput) return
   const value =
     el.type === 'checkbox' ? el.checked : ['range', 'number'].includes(el.type) ? +el.value : el.value
@@ -760,7 +865,7 @@ canvas.addEventListener('pointermove', (e) => {
   const prev = down.get(e.pointerId)
   if (!prev) {
     if (s.aim && e.pointerType === 'mouse') aimAt(worldPos(s, p))
-    if (!s.aim && !touches.size && e.pointerType === 'mouse') hoverAt(p)
+    if (!s.aim && !s.assignment && !touches.size && e.pointerType === 'mouse') hoverAt(p)
     return
   }
   down.set(e.pointerId, p)
@@ -774,7 +879,7 @@ canvas.addEventListener('pointermove', (e) => {
       })
       cam.x -= (p.x - prev.x) / cam.z / 2
       cam.y -= (p.y - prev.y) / cam.z / 2
-      s.v.follow = ''
+      if (!s.assignment) s.v.follow = ''
     }
     return
   }
@@ -785,7 +890,7 @@ canvas.addEventListener('pointermove', (e) => {
     aimAt(worldPos(s, { x: p.x, y: p.y - 58 }))
     return
   }
-  s.v.follow = ''
+  if (!s.assignment) s.v.follow = ''
   cam.x -= (p.x - prev.x) / cam.z
   cam.y -= (p.y - prev.y) / cam.z
 })
@@ -806,6 +911,14 @@ canvas.addEventListener('pointerup', (e) => {
     return
   const pos = worldPos(s, point(e)),
     v = s.v
+  if (s.assignment) {
+    const { step, area } = s.assignment
+    if (step === 'place') area.center = pos
+    if (step !== 'actions') return
+    const hit = picks(s, pos, e.pointerType === 'touch' ? 22 : 12).find((el) => areaTarget(el, area))
+    if (!hit) return notify('Select a resource or building inside the circle')
+    return run('assignmentTarget', { value: hit.id })
+  }
   if (s.aim) {
     aimAt(pos)
     if (e.pointerType === 'mouse') commit()
@@ -848,6 +961,24 @@ window.addEventListener('keydown', (e) => {
     v = s.v,
     w = s.w
   if (e.metaKey || e.altKey || e.ctrlKey) return
+  if (s.assignment) {
+    if (key === 'escape') {
+      e.preventDefault()
+      if (!e.repeat) run('assignmentCancel')
+    } else if (e.target === canvas) {
+      const editor = s.assignment
+      if (key === 'enter' && !e.repeat && editor.step === 'place') run('assignmentNext')
+      if (key.startsWith('arrow')) {
+        e.preventDefault()
+        const target = editor.step === 'place' ? editor.area.center : v.camera
+        const by = (e.shiftKey ? 2 : 16) / v.camera.z
+        target.x += (+(key === 'arrowright') - +(key === 'arrowleft')) * by
+        target.y += (+(key === 'arrowdown') - +(key === 'arrowup')) * by
+      }
+      if (key === s.pref.keys.in || key === s.pref.keys.out) zoom(key === s.pref.keys.in ? 1.25 : 0.8)
+    }
+    return
+  }
   if (mapping && !e.repeat) {
     e.preventDefault()
     if (key !== 'escape' && !['tab', 'enter'].includes(key)) {
@@ -979,7 +1110,7 @@ function loop(ms: number) {
   const dt = lastFrame ? ms - lastFrame : 0
   lastFrame = ms
   const w = s.w
-  if (w && s.speed && !s.readOnly) {
+  if (w && s.speed && !s.readOnly && !s.assignment) {
     acc += Math.min(dt, 250) * s.speed
     let n = 0
     const before = performance.now()
@@ -1000,18 +1131,18 @@ function loop(ms: number) {
     showNotices(groups)
   }
   const tracked = w?.entities[s.v.follow]
-  if (w && tracked && !tracked.dead && viewed(w, tracked)) {
+  if (!s.assignment && w && tracked && !tracked.dead && viewed(w, tracked)) {
     s.v.camera.x = tracked.x
     s.v.camera.y = tracked.y
-  } else s.v.follow = ''
+  } else if (!s.assignment) s.v.follow = ''
   if (!w && ms - lastDraw < (s.pref.motion ? 250 : 32)) return
   lastDraw = ms
-  if (ms - lastPaint > 190 && w) {
+  if (ms - lastPaint > 190 && w && !s.assignment) {
     update()
     lastPaint = ms
   }
   const before = performance.now()
-  draw(s, ms, mouse, s.speed ? Math.min(1, acc / 50) : 1)
+  draw(s, ms, mouse, s.speed && !s.assignment ? Math.min(1, acc / 50) : 1)
   frameTime = frameTime * 0.87 + (performance.now() - before) * 0.13
   if (s.pref.perf && w) {
     c.font = '12px monospace'

@@ -46,6 +46,18 @@ Research **Storehouse capacity** at an Industrial Science Hall, then install eac
 | II | 320 | 480 | 729 | 8 iron, 4 copper |
 | III | 480 | 720 | 1,215 | 12 iron, 6 copper, 4 Orange |
 
+### Dot assignments
+
+Select a dot on the map or in **Population**, then choose **Assignment**. The clock stops while you edit. Tap the map to move the preview dot and its circle, and use the slider to set a radius of 25–300 units. **Next** locks the circle. Select a resource or building, or choose it from the list if several objects overlap. Only discovered targets whose centers are in the circle can be used. **Back** lets you adjust the area again.
+
+For a complete iron route, include a surveyed iron deposit, a working Iron Processor and a Storehouse in the circle. Select the deposit and add **Mine iron ore**. Then use the suggested actions to deliver ore to your processor and haul its ingots to your Storehouse. Each link takes one slot. **Save** starts the assignment, or queues it for when you resume if you were already paused. The dot travels to the center, then works anywhere in the fixed circle. **Cancel** or Escape discards the preview.
+
+A dot picks from up to ten actions as conditions change. It can clear a processor's output, supply a hungry machine, or wait for storage space. **Deliver** uses cargo already carried, including mined resources. **Haul** picks up a specific material from a named building and takes it to a named destination. Mining alone fills the worker's inventory, then it waits. A full destination never sends a shipment to an unselected building.
+
+Specialists use one post per assignment. Scientists can work on specific unlocked tiers or follow a hall's projects. Pay required crystal fees through the research controls first. Faith dots can pray at the Temple or join a station's Faith wing and collect supplies from selected sources. Soldiers serve at a station. Unit commands, recovery and sleep can take a dot outside the area. Its duties resume on return.
+
+**Assigned** dots skip school and keep unfinished coursework. **View area** shows the chosen targets. Use **Edit** to replace missing targets or completed work. **Clear** restores normal duties and school eligibility. Renaming is safe. Confirming a permanent conversion deletes the worker's assignment.
+
 ### Roles and education
 
 | Shape | Role | Advancement |
@@ -219,7 +231,7 @@ God finishes your direct orders before resuming automatic work. Your build, upgr
 
 After a move, God waits 15 seconds of game time at the destination before resuming work. Choose **Stop** to stay there indefinitely. Select **Auto** in the unit panel to return God or a worker to automatic duties. The **Auto-spawn** switch controls births independently.
 
-Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
+Worlds live in IndexedDB in this browser profile and origin. The game pauses while hidden. **Saved Worlds** includes backups, export and import. Existing version 4 worlds retain their progress, including the percentages of unfinished research, construction and training. Revision 5 saves dot assignments, including interrupted deliveries. Older worlds start without assignments. Revision 4 keeps unfinished class percentages and halves the remaining specialist conversion time once. It saves upgrade queues, grouped messages and displaced dots. Revision 3 preserves ongoing guardian challenges under their original rules and caps any earlier project countdown at 15 remaining game seconds. Existing stations can install the new wing after research. Previously installed Faith School improvements remain local minimums and do not stack with blessings. A faith dot studying energy or sleep at a Worker Training School keeps its progress and can resume that class at a Faith School. Existing energy benefits carry over. Versions 1–3 remain available for export in their original form and require an earlier game build to play.
 
 ## Development
 
@@ -239,6 +251,8 @@ npx playwright install chromium webkit
 node tests/browser.mjs
 WEBKIT=1 node tests/browser.mjs
 node tests/buildSelection.mjs
+node tests/assignmentBrowser.mjs
+WEBKIT=1 node tests/assignmentBrowser.mjs
 ```
 
 Set `CHROMIUM` for an existing Chromium executable or `URL` for a different server. Production output is the static `dist/` directory.

@@ -20,7 +20,9 @@ type Need = { priority: number; reason: string; gap?: number; elective?: string 
 function assess(w: World, own: Entity[], role: DotType, project: Project) {
   const f = w.factions.p
   const team = own.filter((d) => d.kind === 'dot' && d.dotType === role && !unavailable(d))
-  const workers = role === 'worker' ? team.filter((d) => !d.post) : []
+  // A worker committed to a circle cannot cover a general vacancy while a
+  // different worker studies.
+  const workers = role === 'worker' ? team.filter((d) => !d.post && !d.assignment) : []
   const praying = role === 'faith' ? team.filter((d) => d.post === f.temple && d.seated) : []
   const contributors = new Map<string, number>()
   const incoming = new Set<string>()
@@ -36,6 +38,7 @@ function assess(w: World, own: Entity[], role: DotType, project: Project) {
   }
   let best = 0
   for (const d of team) {
+    if (role === 'worker' && d.assignment) continue
     if (role === 'faith' && stationOf(w, d)) continue
     const studying = d.post && schools[w.entities[d.post].type]
     if (role !== 'worker' && (!d.post || (studying && !d.training?.post))) continue

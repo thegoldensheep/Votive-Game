@@ -1,3 +1,4 @@
+import { assignmentPanel, type AssignmentEditor } from './assignmentUI'
 import { dotName } from './military'
 import { eventGroups } from './notices'
 import { unitCounts, unitRoster, unitStatus } from './units'
@@ -150,6 +151,7 @@ export interface Session {
   pref: Pref
   o: Setup
   speed: number
+  assignment?: AssignmentEditor
   aim?: {
     params: { type: string; spell?: string; actor?: string; multiple?: boolean }
     pos: Point
@@ -171,6 +173,10 @@ const guide = `<h3>Age I · First Light</h3>
 <h3>Unlock copper</h3>
 <p>Place a Science Hall, assign a scientist and research copper extraction. Place a Copper Processor near a copper deposit. God can survey and mine the ore needed for construction. Turn off auto-spawn to save ingots for later.</p>
 <p>Choose Place Once or Place Multiple in Build. Workers add their building speeds together. God builds as fast as four base workers.</p>
+<h3>Dot assignments</h3>
+<p>Select a dot and choose <strong>Assignment</strong>. The game pauses while you set up the work area. Tap the map to move the circle, adjust its radius and choose <strong>Next</strong>. The dot travels there after you save. If the game was already paused, the order starts on resume.</p>
+<p>Select objects inside the circle to add up to ten actions. For an iron route, select a surveyed iron deposit, add mining, choose a processor for the ore, then add a delivery from that processor to a storehouse. The dot chooses which job to do next. If nothing is ready, it waits and keeps its cargo.</p>
+<p>Specialists work at one compatible post. Station orders still apply to the whole unit. Assigned dots skip school and keep their class progress. Choose <strong>Edit</strong> to change their duties or <strong>Clear</strong> to restore normal work and school eligibility. Converting a worker deletes its assignment.</p>
 <h3>Work and rest</h3>
 <p>New specialists train for 15 seconds at their posts. Each school level takes 15 seconds and other classes take 7.5 seconds before discounts. After five minutes of activity, dots return to their assigned bed and sleep for one minute. Training and sleep use no energy.</p>
 <p>Faith dots study energy and sleep at the Faith School. Other dots take these classes at a Worker Training School. In Age II, master both tracks to qualify for Infinite Energy.</p>
@@ -180,7 +186,7 @@ const guide = `<h3>Age I · First Light</h3>
 <p>After 15 game seconds without work, seated scientists and worshippers start the cheapest eligible project. If your project stalls, they work on another until they can resume it. Background choices never spend crystals. Pause projects at a hall or pause pondering at the Temple to keep your selection on hold.</p>
 <h3>Prepare for Ascension</h3>
 <p>New schools automatically enroll dots who need training to advance your work. Choose <strong>Bump in school queue</strong> to give a dot priority for the next matching seat. Turn off <strong>Auto-assign students</strong> at a school to fill its seats yourself.</p>
-<p>Everyone can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
+<p>Any worker can haul supplies. A trained builder must work alongside God on advanced sites. Choose All halls to focus compatible Science Halls on one project. Junior projects and individual assignments stay in place.</p>
 <p>Learn Revelation and bring two worshippers together to consecrate a Faith School site. Open Goals at the top of the screen to track your next milestones and choose a permanent gift.</p>
 <h3>Age II · Awakening</h3>
 <p>Process ice to refuel mana at the temple. Orange crystals fuel industrial magic, purple powers attacks and lime heals or strengthens dots. Stored crystals are available to God across the map.</p>
@@ -502,5 +508,7 @@ export function markup(s: Session) {
   const classes = [s.pref.scale >= 130 && 'large', s.pref.left && 'left', w && v.panel && 'open'].filter(
     Boolean,
   )
+  if (s.assignment && w)
+    return `<div id="app" class="${classes.join(' ')}">${assignmentPanel(w, s.assignment, s.speed)}</div>`
   return `<div id="app" class="${classes.join(' ')}">${w ? hud(s) : !v.panel ? titleScreen() : ''}${v.panel ? sheet(s) : ''}</div>`
 }

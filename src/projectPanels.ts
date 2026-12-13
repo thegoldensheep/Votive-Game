@@ -6,10 +6,10 @@ import {
   accepts, editedQueue, laneFor, nextTier, price, projectBlocker, projectName, queueIssue, subject,
 } from './projectQueue'
 import { faithCourses } from './faith'
-import { fieldCourses, fieldNames, fieldUnlock } from './military'
+import { dotName, fieldCourses, fieldNames, fieldUnlock } from './military'
 import { autoProjectBlocker, projects, type Project } from './progression'
 import { action, btn, esc, go, icon, type Icon } from './ui'
-import { details, meter, roster } from './inspectorParts'
+import { details, dotDetails, meter, roster } from './inspectorParts'
 import { queueControl } from './trainingPanels'
 
 type Track = 'research' | 'ponder'
@@ -105,11 +105,11 @@ function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
   const staff = roster(w).filter((dot) => dot.post === post.id)
   const prayer = post.type === 'temple'
   const lanes = [laneFor(w, post)]
-  if (!prayer) lanes.push(laneFor(w, post, undefined, true), ...staff.map((d) => laneFor(w, post, d)))
+  if (!prayer) lanes.push(laneFor(w, post, undefined, true), ...staff.filter((d) => !d.assignment).map((d) => laneFor(w, post, d)))
   const notices = new Set<string>()
   const title = prayer ? 'Pondering blocked' : 'Research blocked'
   for (const lane of lanes) {
-    const prefix = lane.dot ? lane.dot.name + ' · ' : lane.junior ? 'Junior · ' : ''
+    const prefix = lane.dot ? dotName(w, lane.dot) + ' · ' : lane.junior ? 'Junior · ' : ''
     const active = lane.active && { id: lane.active, tier: (w.factions.p.levels[lane.active] ?? 0) + 1 }
     for (const item of [active, lane.queue[0]]) {
       if (!item) continue
@@ -119,7 +119,7 @@ function projectWarnings(w: World, post: Entity | undefined, list: Project[]) {
       notices.add(prefix + (item === active ? title : 'Queue blocked') + ' · ' + name + ' · ' + reason)
     }
   }
-  if (!notices.size && !post.temporaryProject && !lanes.some((lane) => lane.active || lane.queue.length)) {
+  if (!notices.size && !post.temporaryProject && !list.some((p) => p.contributing) && !lanes.some((lane) => lane.active || lane.queue.length)) {
     const unfinished = list.filter((item) => !item.done)
     const local = unfinished.some((item) => prayer || accepts(post, item.branch))
     const reason = local ? autoProjectBlocker(w, post, list) : unfinished[0]?.blocked
@@ -220,15 +220,19 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
       : `<div class="row">${details(post)}
       ${halls.length > 1 ? halls.map((h, i) => btn(h.name + ' ' + (i + 1), 'panel', { panel: 'research', id: h.id }, post === h ? 'selected' : '')).join('') : ''}</div>
     <div class="row">${switchTo('Main', !junior && !dot)}${switchTo('Junior', junior, 'fallback')}</div>
-    ${scientists.map((d) => `<div class="row">${switchTo(d.name + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat)}${queueControl(w, d)}</div>`).join('')}
+    ${scientists.map((d) => `<div class="row">${d.assignment ? dotDetails(w, d) :
+      switchTo(dotName(w, d) + ' · ' + ranks[d.level - 1], d === dot, undefined, d.seat) + queueControl(w, d)}</div>`).join('')}
     <small>Junior work is for scientists below the main project’s required level. A dot’s own project takes priority.</small>
     ${!junior && !dot ? '<small>Choose “All halls” to switch the main project in every compatible hall. Junior and individual projects stay in place.</small>' : ''}`
+
+  if (dot?.assignment)
+    return `<h3>${esc(dotName(w, dot))}</h3><p>Personal orders are paused while assigned. Edit or clear this scientist’s assignment to change their duties.</p>${controls}`
 
   function node(item: Project) {
     const active = item.id === current
     const temporary = post?.temporaryProject === item.id
     const block = item.blocked ||
-      (dot && dot.level < item.level ? 'Train ' + dot.name + ' to level ' + ranks[item.level - 1] : '')
+      (dot && dot.level < item.level ? 'Train ' + dotName(w, dot) + ' to level ' + ranks[item.level - 1] : '')
     const state = item.done ? 'complete' : item.active ? 'active' : block ? 'blocked' : 'ready'
     const all = !faith && !junior && !dot && item.availableHalls
       ? btn('All halls · ' + item.availableHalls, 'research', { id: item.id, all: true }, '', item.assignedHalls === item.availableHalls)
@@ -263,7 +267,7 @@ export function projectList(w: World, track: Track, id?: string, candidate?: str
       <ol>${nodes.map((n) => n.html).join('')}</ol></section>`
   })
   return `${projectWarnings(w, post, list)}<div class="inspect-grid"><section>
-    <h3>${faith ? 'Pondering' : dot ? esc(dot.name) : junior ? 'Junior project' : 'Main project'}</h3>
+    <h3>${faith ? 'Pondering' : dot ? esc(dotName(w, dot)) : junior ? 'Junior project' : 'Main project'}</h3>
     ${selected
       ? `<strong>${esc(selected.name)}</strong>${progress(w, selected, post?.autoPaused)}
       ${dot || junior ? btn(dot ? 'Use hall projects' : 'Clear junior', track, order('')) : ''}`

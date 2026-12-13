@@ -1,3 +1,4 @@
+import { cmdAssignment } from './assignments'
 import { log, spawn, type World } from './model'
 import { buildings, spawnIron, spawnMana } from './data'
 import { leaveEncounter } from './encounters'
@@ -27,7 +28,7 @@ export function createWorld(o: Options = {}): World {
     god = 'p-ship'
   const w: World = {
     version: 4,
-    revision: 4,
+    revision: 5,
     seed: o.seed || 'first-light',
     tick: 0,
     serial: 0,
@@ -141,6 +142,7 @@ export function command(w: World, type: string, p: Record<string, any> = {}, fac
     return ''
   }
   const error =
+    cmdAssignment(w, type, p) ??
     cmdFaithPrompt(w, type, p) ??
     cmdOutpost(w, type, p) ??
     cmdProgression(w, f, type, p) ??

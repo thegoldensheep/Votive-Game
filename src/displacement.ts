@@ -6,6 +6,7 @@ import { vacantBeds } from './energy'
 import { invalidate, live, log, type Entity, type Faction, type World } from './model'
 import { contents, operational, room, storageCapacity } from './production'
 import { accepts, trimScientistQueue } from './projectQueue'
+import { releaseWing } from './outpost'
 
 // Plan all moves against private inventories before touching the world. Use
 // restricted stores first so a flexible slot stays free for unmatched stock.
@@ -90,6 +91,30 @@ export function restoreDisplaced(w: World) {
   if (!q.jobs.length && !q.classes.length && !q.homes.length) delete f.displaced
 }
 
+// Retain the player's exact routes for repair. Even after pickup (when task.source
+// is gone), deleting an endpoint must cancel that trip without dropping cargo.
+function loseAssignmentTarget(w: World, d: Entity, b: Entity) {
+  const assignment = d.assignment!
+  for (const a of assignment.actions) {
+    if (!(('post' in a && a.post === b.id) || ('target' in a && a.target === b.id) ||
+      ('source' in a && a.source === b.id))) continue
+    a.missing ??= (b.name || b.type).slice(0, 150)
+    if (assignment.activeActionId !== a.id) continue
+    delete assignment.activeActionId
+    if (d.task) delete assignment.arriving
+    delete d.task
+    if (d.rest === undefined) d.status = 'Assignment target missing'
+  }
+  if (assignment.postId !== b.id) return
+  delete assignment.postId
+  delete assignment.arriving
+  if (d.dotType === 'faith') releaseWing(d)
+  const status = d.status
+  release(d)
+  if (d.dotType === 'scientist') trimScientistQueue(w, d)
+  d.status = d.rest === undefined ? 'Assignment needs a replacement post' : status
+}
+
 export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
   const b = typeof target === 'string' ? w.entities[target] : undefined
   const { issue, stock } = deletionPlan(w, b)
@@ -109,8 +134,9 @@ export function deleteBuilding(w: World, target: unknown, confirm: unknown) {
     }
     if (d.gathering === b.id) {
       delete d.gathering
-      d.status = 'Returning to station'
+      if (d.rest === undefined) d.status = 'Returning to station'
     }
+    if (d.assignment) loseAssignmentTarget(w, d, b)
     const tr = d.training
     if (tr?.task?.source === b.id || tr?.task?.target === b.id) delete tr.task
     if (tr?.post === b.id) {

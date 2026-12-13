@@ -1,7 +1,7 @@
 import { colors, numerals as ranks } from './data'
 import { canEnroll, fieldLevel, transferWarning } from './education'
 import { dotDetails, details, energyMeter, roster, title } from './inspectorParts'
-import { fieldCourses, fieldNames, fieldUnlock, stationOf } from './military'
+import { dotName, fieldCourses, fieldNames, fieldUnlock, stationOf } from './military'
 import { type World, type Entity, live } from './model'
 import { pouchCapacity, rankedCandidates, reserveFor, supplyIssue, wingReadyIssue } from './outpost'
 import { stored } from './production'
@@ -42,6 +42,7 @@ function reserveControls(w: World) {
 
 function firstLesson(w: World, d: Entity, individual: boolean) {
   if (d.fieldSpells?.length) return ''
+  if (d.assignment) return '<small>Clear the assignment before studying field spells.</small>'
   const schools = live(w, 'p').filter((b) => b.type === 'faithSchool' && b.built)
   const lessons = fieldCourses.filter((id) => w.factions.p.levels[fieldUnlock[id]])
   const note = !lessons.length ? 'Ponder a spell such as Divine Bolt or Mending Light to unlock a first lesson.'
@@ -76,7 +77,7 @@ export function casterPanel(w: World, d: Entity, individual = false) {
     ${blocked ? '<small class="warn">' + esc(blocked) + '</small>' : onDuty && d.fieldSpells?.length ? '<small class="good">Ready to cast</small>' : ''}
     ${supply && supply !== blocked ? '<small>' + esc(supply) + '</small>' : ''}
     ${d.post === station.id ? firstLesson(w, d, individual) : ''}
-    <div class="row" role="group" aria-label="${esc(d.name)} casting priority">
+    <div class="row" role="group" aria-label="${esc(dotName(w, d))} casting priority">
       ${['balanced', 'attack', 'support'].map((value) =>
         `<button ${attr('fieldMode', { actor: d.id, mode: value })} aria-pressed="${mode === value}"
           class="${mode === value ? 'selected' : ''}">${title(value)}</button>`).join('')}
@@ -94,7 +95,7 @@ export function wingRoster(w: World, b: Entity) {
       return `<div class="seat"><div>${dotDetails(w, d)}
         <small>Level ${ranks[d.level - 1]} · ${inSchool ? 'Seat reserved · ' : ''}${esc(output(w, d))}</small>
         ${casterPanel(w, d)}
-        <div class="row">${queueControl(w, d)}${btn(inSchool ? 'Pause training' : 'Release', 'release', { actor: d.id }, '', !canEnroll(d))}</div>
+        <div class="row">${queueControl(w, d)}${d.assignment ? btn('View area', 'viewAssignment', { actor: d.id }) : btn(inSchool ? 'Pause training' : 'Release', 'release', { actor: d.id }, '', !canEnroll(d))}</div>
         </div></div>`
     }).join('')}</div></section>`
 }
@@ -113,7 +114,7 @@ export function wingStaffing(w: World, b: Entity, seat: number, candidate?: stri
     return '<p>This Faith dot is no longer available.</p>' + details(b)
   return header + (eligible.filter((d) => !candidate || d.id === candidate).map((d) => {
     const warning = transferWarning(w, d)
-    return `<div class="card between"><div><h4>${icon('Triangle')}${esc(d.name)} · Faith ${ranks[d.level - 1]}</h4>
+    return `<div class="card between"><div><h4>${icon('Triangle')}${esc(dotName(w, d))} · Faith ${ranks[d.level - 1]}</h4>
       <small>${esc(d.status)} · ${spellList(d)}</small>
       ${energyMeter(d)}
       ${warning ? '<small class="warn">' + esc(warning) + '</small>' : ''}</div>

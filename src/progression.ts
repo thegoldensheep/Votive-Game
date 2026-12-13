@@ -10,7 +10,7 @@ import { faith, science, type Branch } from './curriculum'
 import { spells } from './divine'
 import { spendStock } from './production'
 import {
-  accepts, isHall, prerequisite, price, projectName, requirement, subject, crystalIssue,
+  accepts, isHall, prerequisite, price, projectName, requirement, subject, crystalIssue, assignedTier, followsHall,
   laneFor, setQueue, switchedQueue, projectQueueOrder, trimScientistQueue, projectBlocker,
 } from './projectQueue'
 import { useEnergy } from './energy'
@@ -44,10 +44,16 @@ function assignedScience(w: World, dot: Entity, skill = dot.level, temporary = f
   const hall = w.entities[dot.post]
   if (!isHall(hall) || hall.autoPaused) return ''
   const f = w.factions.p
-  for (const id of [dot.override, hall.project, hall.fallback, temporary && hall.temporaryProject]) {
+  if (dot.assignment) {
+    const tier = assignedTier(w, dot, skill)
+    if (tier) return tier.project
+    if (!followsHall(dot) || dot.assignment.arriving) return ''
+  }
+  for (const id of [!dot.assignment && dot.override, hall.project, hall.fallback, temporary && hall.temporaryProject]) {
     if (!id || !Object.hasOwn(science, id)) continue
     const def = science[id]
     const { level, age } = requirement(f, id, def)
+    if (dot.assignment && price(w, id, level)) continue
     if (skill >= level && accepts(hall, def.branch) && !prerequisite(f, id, def, age)) return id
   }
   return ''
@@ -152,6 +158,8 @@ export function projects(w: World, kind: Track, hall?: Entity): Project[] {
         active.add(entity.project)
         active.add(entity.fallback)
         active.add(entity.temporaryProject)
+      } else if (entity.assignment && entity.dotType === 'scientist') {
+        active.add(assignedTier(w, entity)?.project)
       } else if (entity.override) active.add(entity.override)
     }
   return Object.entries(kind === 'research' ? science : faith).map(([id, def]) => {
@@ -254,6 +262,7 @@ function researchOrder(w: World, p: any, automatic: boolean) {
       dot.owner !== 'p')
   )
     return 'Choose a scientist at this hall'
+  if (dot?.assignment) return 'Edit or clear this scientist’s assignment first'
   const lane = laneFor(w, hall, dot, !dot && p.slot === 'fallback')
   const queue = switchedQueue(w, lane, p.id)
   if (!queue) return switchIssue
@@ -318,11 +327,11 @@ function vacancy(w: World, post: Entity, staff: Entity[]) {
     if (prayerProject(w, level, false)) return
     return { level, temporary: !!w.factions.p.ponder || !!post.projectQueue?.length, junior: false }
   }
-  const idle = staff.filter((d) => !assignedScience(w, d))
+  const idle = staff.filter((d) => followsHall(d) && !assignedScience(w, d))
   if (!idle.length) return
   const junior = !!post.project && staff.some((d) => assignedScience(w, d) === post.project)
   const temporary = !!post.fallback || (!!post.project && !junior) || !!post.projectQueue?.length ||
-    !!post.juniorQueue?.length || idle.some((d) => !!d.override || !!d.projectQueue?.length)
+    !!post.juniorQueue?.length || idle.some((d) => !d.assignment && (!!d.override || !!d.projectQueue?.length))
   return { level: Math.max(...idle.map((d) => d.level)), temporary, junior }
 }
 
@@ -335,7 +344,7 @@ function automaticChoice(w: World, post: Entity, level: number, list: Project[])
   // Temporary work may fill idle seats but may not jump ahead in a player's queue.
   const waiting = new Set<string>()
   for (const owner of live(w, 'p')) {
-    if (owner !== post && owner.post !== post.id) continue
+    if (owner.assignment || (owner !== post && owner.post !== post.id)) continue
     for (const queue of [owner.projectQueue, owner.juniorQueue])
       for (const item of queue ?? []) waiting.add(item.id)
   }
@@ -355,6 +364,8 @@ function automaticChoice(w: World, post: Entity, level: number, list: Project[])
 
 export function autoProjectBlocker(w: World, post: Entity, list: Project[]) {
   const staff = live(w, 'p').filter((d) => d.kind === 'dot' && d.post === post.id && d.seated)
+  if (isHall(post) && staff.length && !staff.some(followsHall))
+    return 'Assign a scientist to follow hall projects or choose another research tier.'
   const available = vacancy(w, post, staff)
   return automaticChoice(w, post, available?.level ?? 0, list).reason
 }
@@ -412,6 +423,13 @@ function contribute(w: World, own: Entity[], id: string, rate: number) {
   // Completion is settlement-wide, including plans at paused halls and
   // absent scientists' personal orders. Never roll an order to a new tier.
   for (const owner of own) {
+    if (owner.assignment) {
+      for (const a of owner.assignment.actions) {
+        if (a.kind !== 'research' || a.project !== id || a.tier !== rank + 1 || a.missing) continue
+        a.completed = true
+        if (owner.assignment.activeActionId === a.id) delete owner.assignment.activeActionId
+      }
+    }
     for (const key of ['projectQueue', 'juniorQueue'] as const) {
       if (!owner[key]) continue
       const remaining = owner[key].filter((entry) => entry.id !== id || entry.tier !== rank + 1)
@@ -462,9 +480,37 @@ function startQueued(w: World, post: Entity, staff: Entity[]) {
     resetAutomation(post)
     logProjectStart(w, post, projectName(id, tier - 1), 'queued')
   }
-  for (const dot of staff) if (dot.projectQueue?.length) start(laneFor(w, post, dot))
+  for (const dot of staff) if (!dot.assignment && dot.projectQueue?.length) start(laneFor(w, post, dot))
   if (post.projectQueue?.length) start(laneFor(w, post))
   if (post.juniorQueue?.length) start(laneFor(w, post, undefined, true))
+}
+
+// Resolve the displayed action during the simulation, never from render-time
+// rate queries. Deployment, sleep and return trips own their own statuses.
+function specialistStatus(w: World, d: Entity) {
+  const plan = d.assignment
+  if (!plan || !d.post || d.dotType === 'worker' || d.gathering) return
+  if (!d.seated || plan.arriving) {
+    delete plan.activeActionId
+    return
+  }
+  const post = w.entities[d.post]
+  if (d.dotType === 'scientist') {
+    const project = scientistProject(w, d)
+    if (project) {
+      plan.activeActionId = assignedTier(w, d)?.id ?? plan.actions.find((a) => a.kind === 'hallDuty')?.id
+      d.status = 'Researching ' + projectName(project, w.factions.p.levels[project] ?? 0)
+    } else {
+      delete plan.activeActionId
+      d.status = post.autoPaused ? 'Hall projects paused' :
+        plan.actions.every((a) => a.completed) ? 'Assigned projects complete' : 'Waiting for an eligible project'
+    }
+    return
+  }
+  const kind = post.type === 'temple' ? 'pray' : 'stationDuty'
+  plan.activeActionId = plan.actions.find((a) => a.kind === kind && a.post === d.post && !a.missing)?.id
+  if (!plan.activeActionId && plan.actions.every((a) => a.missing))
+    d.status = 'Assignment needs a replacement supply source'
 }
 
 export function tickProgression(w: World) {
@@ -477,6 +523,7 @@ export function tickProgression(w: World) {
   for (const d of own) {
     // A graduate's old seat might have been taken while they studied.
     if (d.kind === 'dot' && d.projectQueue && !d.post && !d.training) trimScientistQueue(w, d)
+    if (d.assignment) specialistStatus(w, d)
     if (!d.seated || !d.post || (d.post !== f.temple && !isHall(w.entities[d.post]))) continue
     const staff = seated.get(d.post)
     if (staff) staff.push(d)

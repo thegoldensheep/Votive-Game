@@ -13,7 +13,7 @@ export function faithCandidate(w: World, offered?: string) {
   // Keep the offer steady as workers move. A free faith dot always takes
   // precedence over a permanent conversion, even if the offer was open.
   const available = dots.filter(
-    (d) => !unavailable(d) && !d.post && !d.inBattle && !d.patrol && !d.returningHome && !d.task?.manual,
+    (d) => !d.assignment && !unavailable(d) && !d.post && !d.inBattle && !d.patrol && !d.returningHome && !d.task?.manual,
   )
   const preferOffered = (a: Entity, b: Entity) => Number(b.id === offered) - Number(a.id === offered)
   const nearer = (a: Entity, b: Entity) => dist(a, temple) - dist(b, temple)

@@ -51,7 +51,7 @@ export function output(w: World, d: Entity) {
   if (d.dotType === 'scientist') {
     const id = scientistProject(w, d)
     const name = id && projects(w, 'research', post).find((item) => item.id === id)?.name
-    return rank + ' · ' + (name || 'Waiting for an eligible project')
+    return rank + ' · ' + (name || (d.assignment ? d.status : 'Waiting for an eligible project'))
   }
   return d.status
 }

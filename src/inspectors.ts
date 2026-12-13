@@ -1,3 +1,5 @@
+import { assignmentAvailability } from './assignments'
+import { actionLabel } from './assignmentSuggestions'
 import { maxEnergy, sleepTicks, unavailable } from './energy'
 import './inspectors.css'
 import { type World, type Entity, type Good, type DotType, live } from './model'
@@ -17,7 +19,7 @@ import {
 import { availableWorker, capacity, canRekindle, canSurvey, canMine } from './economy'
 import { canAttend, canEnroll, specialistType, slots, courses } from './education'
 import {
-  fieldNames, isWingSeat, militaryCourses, militaryEffect, militaryNames, militaryTitles, stationOf,
+  dotName, fieldNames, isWingSeat, militaryCourses, militaryEffect, militaryNames, militaryTitles, stationOf,
 } from './military'
 import { casterPanel, wingRoster, wingStaffing, wingSupplies, wingTransfers } from './outpostPanels'
 import { manaFlow } from './progression'
@@ -50,6 +52,7 @@ export { projectList } from './projectPanels'
 export { stock, buildList } from './industryPanels'
 
 export const inspectorTitles: Record<string, string> = {
+  clearPlan: 'Clear assignment',
   demolish: 'Delete Building',
   dedication: 'Dedicate storehouse',
   specialize: 'Specialize Science Hall',
@@ -62,7 +65,18 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
   const b = w.entities[id]
   if (!b) return
   switch (panel) {
+    case 'clearPlan': {
+      const plan = b.assignment
+      if (!plan) return details(b)
+      return `<div class="card"><h3>Clear the assignment for ${esc(b.name)}?</h3>
+        <p>This removes all ${plan.actions.length} assigned actions. Regular duties and school eligibility resume. Cargo and training progress are kept.</p>
+        <div class="row">${btn('Keep assignment', 'prev')}${btn('Confirm clear', 'clearAssignment', {
+          actor: id, expectedRevision: plan.revision, confirm: true,
+        }, 'danger')}</div></div>`
+    }
     case 'demolish': {
+      const affected = roster(w).filter((d) => d.assignment?.actions.some((a) =>
+        ('post' in a && a.post === id) || ('source' in a && a.source === id) || ('target' in a && a.target === id)))
       const { issue } = deletionPlan(w, b)
       const relocation = b.type === 'house' ? 'Residents move to open beds. The Temple shelters anyone still waiting and gives them priority for new beds.' :
         schools[b.type] ? 'Students transfer to another school of this type or get first priority for a seat. Class progress is saved.' :
@@ -70,6 +84,8 @@ export function inspectorPanel(w: World, panel: string, id: string, candidate?: 
         b.type === 'station' ? 'Soldiers and Faith dots transfer to compatible seats or get first priority when seats open.' : ''
       return `<div class="card"><h3>${b.built ? 'Delete' : 'Cancel construction of'} ${esc(b.name)}?</h3>
         ${relocation && b.built ? '<p>' + relocation + '</p>' : ''}
+        ${affected.length ? '<p class="warn">These dots will need a replacement target in their assignment · ' +
+          affected.map((d) => esc(dotName(w, d))).join(', ') + '</p>' : ''}
         <p>Stock and unused supplies move to storage. Spent materials are lost. Work and queues at this building are canceled.</p>
         ${issue ? '<p class="warn" role="alert">' + esc(issue) + '</p>' : ''}
         <div class="row">${btn('Cancel', 'prev')}${btn('Confirm deletion', 'deleteBuilding', { target: id, confirm: true }, 'danger', !!issue)}</div></div>`
@@ -139,6 +155,24 @@ function learnedCourses(d: Entity) {
   }).join('')
 }
 
+function assignmentControls(w: World, d: Entity) {
+  const plan = d.assignment
+  const reason = assignmentAvailability(w, d)
+  const edit = btn(plan ? 'Edit' : 'Assignment', 'assignment', { actor: d.id }, 'primary', !!reason)
+  const hint = reason ? '<small>' + esc(reason) + '</small>' : ''
+  if (!plan) return '<div class="row">' + edit + hint + '</div>'
+  const active = plan.actions.find((a) => a.id === plan.activeActionId)
+  const missing = plan.actions.some((a) => a.missing)
+  const done = plan.actions.every((a) => a.completed)
+  return `<h3>Assignment · ${plan.actions.length}/10 actions · ${plan.radius} units</h3>
+    ${active ? '<small>' + esc(actionLabel(w, active)) + '</small>' : ''}
+    ${missing ? '<small class="warn">Missing target · Edit to choose a replacement.</small>' : ''}
+    ${done ? '<small class="good">All actions complete</small>' : ''}
+    <small>School is paused while assigned.</small>
+    <div class="row">${btn('View area', 'viewAssignment', { actor: d.id })}${edit}
+      ${btn('Clear', 'panel', { panel: 'clearPlan', id: d.id }, '', !!reason)}</div>${hint}`
+}
+
 function unit(w: World, e: Entity) {
   const f = w.factions.p,
     god = e.kind === 'god',
@@ -157,6 +191,7 @@ function unit(w: World, e: Entity) {
     ${god ? `<p>${esc(godReason(w) || 'God helps build marked sites automatically. Your orders take priority.')}</p><small>${divineWork.miningRate}× mining · ${divineWork.constructionRate}× construction</small>` : worker ? `<p>${workRates[f.levels.efficiency || 0]}× work · ${speeds[f.levels.movement || 0]}× movement</p>` : ''}
     ${god ? '' : energyMeter(e) + (e.infinite ? '' : `<small>${Math.ceil((e.energy ?? maxEnergy(e)) / 20)} / ${maxEnergy(e) / 20}s of activity · Sleep ${sleepTicks(e) / 20}s</small>
     <div class="row">${nav('Home · ' + w.entities[e.home].name, 'inspect', e.home)}</div>`)}
+    ${god ? '' : assignmentControls(w, e)}
     ${divineControls(w, e)}
     ${wing ? casterPanel(w, e, true) : e.fieldSpells?.length ? '<small>Field magic · ' + e.fieldSpells.map((id) => fieldNames[id]).join(' · ') + '</small>' : ''}
     ${learnedCourses(e)}
@@ -166,7 +201,7 @@ function unit(w: World, e: Entity) {
     ${
       god || worker
         ? `<small>Cargo ${cargo(e)}/${capacity(w, e)} · ${manifest(e.inv)}</small>
-    ${cargo(e) && !unavailable(e) ? btn('Return and unload', 'unload', { actor }) : ''}`
+    ${cargo(e) && !e.assignment && !unavailable(e) ? btn('Return and unload', 'unload', { actor }) : ''}`
         : ''
     }</section>`
   if (god)
@@ -195,7 +230,9 @@ function unit(w: World, e: Entity) {
   return `<div class="inspect-grid">${status}
     <section><h3>${e.post ? 'Current post' : 'Available posts'}</h3>
       <div class="row">${
-        e.post
+        e.assignment && !worker
+          ? (e.post ? details(w.entities[e.post]) : '') + '<small>Edit the assignment to change posts.</small>'
+          : e.post
           ? details(w.entities[e.post]) +
             btn(
               training ? 'Pause training' : 'Release',
@@ -209,6 +246,7 @@ function unit(w: World, e: Entity) {
       }</div>
       ${wing && e.post !== wing.id ? '<div class="row">Reserved seat · ' + details(wing) + '</div>' : ''}
       <small>${training ? 'Pausing training preserves progress in the current course.' : worker ? 'Choosing a specialist role is permanent.' : 'This dot keeps its specialization when released.'}</small>
+      ${e.assignment && worker ? '<small class="warn">Converting this worker will permanently delete the assignment.</small>' : ''}
       ${wingTransfers(w, e)}
       ${!training && (queue || trainingOptions) ? '<h3>Training</h3><div class="row">' + queue + trainingOptions + '</div>' : ''}
       ${queue ? '<small>Bumped dots keep working until an automatic seat opens, even if their school hasn’t been built yet.</small>' : ''}
@@ -247,8 +285,8 @@ function institution(w: World, e: Entity) {
     return d
       ? `<div class="seat"><div>${dotDetails(w, d)}<small>${esc(output(w, d))}</small></div>
         <div class="row">${queueControl(w, d)}
-        ${role === 'scientist' ? btn(d.override ? 'Override' : 'Project', 'panel', { panel: 'research', id: e.id, seat }) : ''}
-        ${btn('Release', 'release', { actor: d.id }, '', !canEnroll(d))}</div></div>`
+        ${!d.assignment && role === 'scientist' ? btn(d.override ? 'Override' : 'Project', 'panel', { panel: 'research', id: e.id, seat }) : ''}
+        ${d.assignment ? btn('View area', 'viewAssignment', { actor: d.id }) : btn('Release', 'release', { actor: d.id }, '', !canEnroll(d))}</div></div>`
       : btn(
           'Assign ' + (prayer ? 'prayer' : role) + ' · ' + (seat + 1),
           'panel',
@@ -276,7 +314,7 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     dots = roster(w)
   if (dots.filter((d) => d.post === b.id && d.dotType === role).length >= slots(w, b))
     return '<p>All positions are occupied. Release a specialist to open a position.</p>' + details(b)
-  const eligible = dots.filter((d) => !unavailable(d) && !d.post && (d.dotType === 'worker' || d.dotType === role))
+  const eligible = dots.filter((d) => !unavailable(d) && !d.post && (d.dotType === 'worker' || (!d.assignment && d.dotType === role)))
   const header = `<h3>${esc(b.name)} · ${title(role)}</h3><p>${description[b.type]}</p>`
   if (candidate) {
     const dot = eligible.find((d) => d.id === candidate)
@@ -284,9 +322,14 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
     const convert = dot.dotType === 'worker'
     return (
       header +
-      `<div class="card"><h4>${icon(roles[role])} ${esc(dot.name)} → ${title(role)}</h4>
+      `<div class="card"><h4>${icon(roles[role])} ${esc(dotName(w, dot))} → ${title(role)}</h4>
       <p>${convert ? 'This permanently replaces the worker’s level and trade courses with a level I specialist. Energy and sleep upgrades carry over. Training takes 15s at the new post.' : 'This specialist will return to duty.'}</p>
-      <div class="row">${btn('Cancel', 'prev')}${btn(convert ? 'Confirm permanent change' : 'Assign to post', 'assign', { target: b.id, actor: dot.id, seat, confirm: true }, 'primary')}</div></div>`
+      ${dot.assignment ? `<p class="warn" role="alert"><strong>This dot has an active assignment.</strong>
+        Converting ${esc(dotName(w, dot))} permanently deletes the assignment and all ${dot.assignment.actions.length} assigned actions.</p>` : ''}
+      <div class="row">${btn(dot.assignment ? 'Keep assignment' : 'Cancel', 'prev')}
+      ${btn(dot.assignment ? 'Convert & delete assignment' : convert ? 'Confirm permanent change' : 'Assign to post',
+        'assign', { target: b.id, actor: dot.id, seat, confirm: true, confirmAssignment: dot.assignment?.revision },
+        dot.assignment ? 'danger' : 'primary')}</div></div>`
     )
   }
   return (
@@ -295,8 +338,8 @@ export function staffing(w: World, b: Entity, candidate?: string, seat?: number)
       ? eligible
           .map(
             (d) => `<div class="card between">
-    <div><h4>${icon(roles[d.dotType])}${esc(d.name)} · ${title(d.dotType)}</h4><small>${esc(d.status)}</small></div>
-    <div class="row">${btn('Choose ' + d.name, 'panel', { panel: 'convert', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
+    <div><h4>${icon(roles[d.dotType])}${esc(dotName(w, d))} · ${title(d.dotType)}</h4><small>${esc(d.status)}</small></div>
+    <div class="row">${btn('Choose ' + dotName(w, d), 'panel', { panel: 'convert', id: b.id, candidate: d.id, seat })}${queueControl(w, d)}</div></div>`,
           )
           .join('')
       : '<p>Spawn a new worker or release a compatible specialist first.</p>' +

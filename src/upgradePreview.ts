@@ -29,6 +29,13 @@ export function previewUpgrades(world: World, plans: Order[]) {
 // The pause menu may also contain orders from an imported save. Fall back
 // to a plain label for stale targets without evaluating an unknown tier.
 export function planLabel(w: World, { type, p }: Order) {
+  if (type === 'setAssignment' || type === 'clearAssignment') {
+    const d = typeof p.actor === 'string' ? w.entities[p.actor] : undefined
+    const name = d?.kind === 'dot' ? d.name : 'dot'
+    if (type === 'clearAssignment') return 'Clear assignment · ' + name
+    const n = Array.isArray(p.actions) ? p.actions.length : 0
+    return 'Assign ' + name + (n && n <= 10 ? ' · ' + n + (n === 1 ? ' action' : ' actions') : '')
+  }
   const b = typeof p.target === 'string' ? w.entities[p.target] : undefined
   const tier = typeof p.tier === 'number' && Number.isInteger(p.tier) && p.tier > 0 ? p.tier : 0
   if (type === 'build' && typeof p.type === 'string' && Object.hasOwn(buildings, p.type))

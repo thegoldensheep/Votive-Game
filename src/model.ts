@@ -10,6 +10,35 @@ export interface Point {
   x: number
   y: number
 }
+// Persistent permissions are separate from the current, interruptible task.
+type SiteWork = { upgrade?: string; tier?: number }
+export type AssignmentAction = {
+  id: ID
+  missing?: string
+  completed?: boolean
+} & (
+  | { kind: 'mine'; resource: ID }
+  | ({ kind: 'deliver'; good: Good; target: ID; site?: boolean } & SiteWork)
+  | ({ kind: 'haul'; good: Good; source: ID; target: ID; site?: boolean } & SiteWork)
+  | ({ kind: 'build'; target: ID } & SiteWork)
+  | { kind: 'research'; post: ID; project: string; tier: number }
+  | { kind: 'hallDuty'; post: ID }
+  | { kind: 'pray'; post: ID }
+  | { kind: 'stationDuty'; post: ID }
+  | { kind: 'resupply'; post: ID; source: ID; good: Good }
+)
+export interface AssignmentArea {
+  center: Point
+  radius: number
+  actions: AssignmentAction[]
+}
+export interface DotAssignment extends AssignmentArea {
+  revision: number
+  postId?: ID
+  activeActionId?: ID
+  arriving?: boolean
+  lastRun?: number[]
+}
 export interface Gate {
   entrance: Point
   exit: Point
@@ -85,6 +114,7 @@ export interface Entity extends Point {
   seated?: boolean
   level: number
   task?: Task
+  assignment?: DotAssignment
   work: number
 
   // Energy and rest are in simulation ticks. A missing reserve is full.
@@ -204,7 +234,7 @@ export interface HistoryEvent {
 }
 export interface World {
   version: 4
-  revision?: 1 | 2 | 3 | 4
+  revision?: 1 | 2 | 3 | 4 | 5
   seed: string
   tick: number
   serial: number
